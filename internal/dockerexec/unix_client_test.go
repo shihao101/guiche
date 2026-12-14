@@ -121,3 +121,50 @@ func TestUnixSocketClientRejectsInvalidInputBeforeDial(t *testing.T) {
 		t.Fatalf("invalid request should fail before IPC, got %v", err)
 	}
 }
+
+func TestServeUnixWithGroupSetsRestrictedDirectoryAndSocketModes(t *testing.T) {
+	t.Parallel()
+	socketPath := filepath.Join(t.TempDir(), "executor-group", "executor.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	executor := &fakeExecutorService{}
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- ServeUnixWithGroup(ctx, socketPath, executor, os.Getgid()) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		_, err := os.Stat(socketPath)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("group executor socket did not become ready: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	socketInfo, err := os.Stat(socketPath)
+	if err != nil {
+		t.Fatalf("stat group socket: %v", err)
+	}
+	if socketInfo.Mode().Perm() != 0660 {
+		t.Fatalf("group socket permissions = %o, want 660", socketInfo.Mode().Perm())
+	}
+	directoryInfo, err := os.Stat(filepath.Dir(socketPath))
+	if err != nil {
+		t.Fatalf("stat socket directory: %v", err)
+	}
+	if directoryInfo.Mode().Perm() != 0710 {
+		t.Fatalf("group socket directory permissions = %o, want 710", directoryInfo.Mode().Perm())
+	}
+
+	cancel()
+	select {
+	case err := <-serverDone:
+		if err != nil {
+			t.Fatalf("ServeUnixWithGroup shutdown: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("group executor server did not shut down")
+	}
+}
