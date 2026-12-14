@@ -44,9 +44,5 @@ func run(logger *slog.Logger) error {
 		slog.String("socket", socketPath),
 		slog.String("network", config.NetworkName),
 	)
-	err = server.Serve(ctx)
-	if errors.Is(err, context.Canceled) {
-		return nil
-	}
-	return err
+	return server.Serve(ctx)
 }
