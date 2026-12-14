@@ -464,6 +464,7 @@ func buildAgentAnalysisRequest(
 	payload := map[string]any{
 		"objective": task.Run.Objective,
 		"task": map[string]any{
+			"id": task.Task.ID,
 			"title": task.Task.Title, "description": task.Task.Description,
 			"domain": task.Task.Domain, "completion_criteria": task.Task.CompletionCriteria,
 			"target_refs": task.Task.TargetRefs,
