@@ -14,8 +14,8 @@ func TestLoadEmbeddedMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if len(loaded) != 14 {
-		t.Fatalf("migration count = %d, want 14", len(loaded))
+	if len(loaded) != 15 {
+		t.Fatalf("migration count = %d, want 15", len(loaded))
 	}
 	for i, migration := range loaded {
 		if migration.Version != expectedVersion(i+1) {
@@ -54,6 +54,6 @@ func TestLoadRejectsInvalidFilename(t *testing.T) {
 func expectedVersion(n int) string {
 	return []string{
 		"000001", "000002", "000003", "000004", "000005",
-		"000006", "000007", "000008", "000009", "000010", "000011", "000012", "000013", "000014",
+		"000006", "000007", "000008", "000009", "000010", "000011", "000012", "000013", "000014", "000015",
 	}[n-1]
 }
