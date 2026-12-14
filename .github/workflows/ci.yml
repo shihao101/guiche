@@ -2,7 +2,7 @@ name: Guiche CI
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "work/v1.0-foundation"]
   pull_request:
   workflow_dispatch:
 
@@ -68,7 +68,7 @@ jobs:
       - name: Download Go dependencies
         run: go mod download
       - name: Apply all migrations and verify database constraints
-        run: go test -tags integration -count=1 -v ./internal/database/migrate
+        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth
 
   python:
     name: Python protocol tests
