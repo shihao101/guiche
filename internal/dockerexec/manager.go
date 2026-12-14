@@ -139,11 +139,19 @@ func (m *Manager) environment() []string {
 }
 
 func validateExecution(input ExecutionInput) error {
-	for _, id := range []string{input.RequestID, input.ProjectID, input.EngagementID, input.TaskID, input.AgentRunID} {
-		if !uuidPattern.MatchString(id) { return ErrInvalidExecution }
+	for _, id := range []string{
+		input.RequestID, input.ToolRunID, input.PolicyDecisionID,
+		input.ProjectID, input.EngagementID, input.TaskID, input.AgentRunID,
+	} {
+		if !uuidPattern.MatchString(id) {
+			return ErrInvalidExecution
+		}
 	}
-	if input.ToolKey == "" || len(input.ToolKey) > 120 || strings.ContainsAny(input.ToolKey, "\r\n") ||
+	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" ||
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
+		return ErrInvalidExecution
+	}
+	if _, _, err := parseAuthorizedTargetRef(input.TargetRef, input.Target); err != nil {
 		return ErrInvalidExecution
 	}
 	return nil
