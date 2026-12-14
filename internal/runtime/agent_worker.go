@@ -729,6 +729,9 @@ func validateAgentOutput(task AgentTaskContext, evidenceIDs map[string]struct{},
 		}
 	}
 	for _, candidate := range output.Candidates {
+		if candidate.JudgeResult != nil {
+			return errors.New("Agent cannot supply an independent Finding Judge result")
+		}
 		if strings.TrimSpace(candidate.Title) == "" || len(candidate.Title) > 240 ||
 			(candidate.Severity != "CRITICAL" && candidate.Severity != "HIGH" && candidate.Severity != "MEDIUM" &&
 				candidate.Severity != "LOW" && candidate.Severity != "INFO") ||
