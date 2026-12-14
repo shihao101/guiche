@@ -436,15 +436,22 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("execute LLM-directed Agent, static API tool and Evidence analysis: %v", err)
 	}
 
-	var findingID, findingStatus string
+	var findingID, findingStatus, judgeModelID, judgePromptVersion string
+	var reviewedAt time.Time
 	if err := pool.QueryRow(ctx, `
-		SELECT id::text, status FROM findings
+		SELECT id::text, status, judge_model_id::text, judge_prompt_version, reviewed_at
+		FROM findings
 		WHERE engagement_id = $1 AND title = $2
-	`, readyEngagement.ID, "API operation has no declared security requirement").Scan(&findingID, &findingStatus); err != nil {
-		t.Fatalf("load persisted candidate Finding: %v", err)
+	`, readyEngagement.ID, "API operation has no declared security requirement").Scan(
+		&findingID, &findingStatus, &judgeModelID, &judgePromptVersion, &reviewedAt,
+	); err != nil {
+		t.Fatalf("load independently reviewed Finding: %v", err)
 	}
-	if findingStatus != "CANDIDATE" {
-		t.Fatalf("Agent Finding status = %s, want CANDIDATE", findingStatus)
+	if findingStatus != "UNDER_REVIEW" {
+		t.Fatalf("Finding status = %s, want UNDER_REVIEW because static schema evidence cannot prove runtime exploitability", findingStatus)
+	}
+	if judgeModelID == "" || judgePromptVersion != findingJudgePromptVersion || reviewedAt.IsZero() {
+		t.Fatalf("Finding Judge provenance is incomplete: model=%q prompt=%q reviewed_at=%v", judgeModelID, judgePromptVersion, reviewedAt)
 	}
 	var findingEvidenceCount int
 	if err := pool.QueryRow(ctx, `
