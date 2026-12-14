@@ -70,8 +70,7 @@ func (s *Service) CreateProvider(ctx context.Context, input ProviderInput) (Prov
 	if err := s.repository.CreateProvider(ctx, item); err != nil {
 		return Provider{}, err
 	}
-	item.CredentialCiphertext = nil
-	return item, nil
+	return s.GetProvider(ctx, id)
 }
 
 func (s *Service) ListProviders(ctx context.Context) ([]Provider, error) {
@@ -192,7 +191,7 @@ func (s *Service) CreateModel(ctx context.Context, input ModelInput) (Model, err
 		input.CapabilitySource = "ADMIN_DECLARED"
 	}
 	switch input.CapabilitySource {
-	case "ADMIN_DECLARED", "PROVIDER_METADATA", "PROBED", "OBSERVED":
+	case "ADMIN_DECLARED", "PROVIDER_METADATA":
 	default:
 		return Model{}, ErrInvalidModel
 	}
@@ -279,7 +278,13 @@ func (s *Service) Generate(ctx context.Context, request GenerateRequest) (Genera
 	if !model.Enabled {
 		return GenerateResponse{}, ErrProviderUnavailable
 	}
+	requiredCapabilities := make(map[string]struct{}, len(request.RequiredCapabilities)+2)
+	requiredCapabilities["TEXT_INPUT"] = struct{}{}
+	requiredCapabilities["TEXT_OUTPUT"] = struct{}{}
 	for _, capability := range request.RequiredCapabilities {
+		requiredCapabilities[capability] = struct{}{}
+	}
+	for capability := range requiredCapabilities {
 		if !model.Capabilities[capability] {
 			return GenerateResponse{}, ErrNoCapableModel
 		}
