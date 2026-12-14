@@ -38,7 +38,7 @@ func (a GeminiAdapter) ListModels(ctx context.Context, provider Provider, apiKey
 
 func (a GeminiAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
 	if err := validateGenerateRequest(request); err != nil { return GenerateResponse{}, err }
-	client, base, err := providerHTTPClient(provider)
+	client, base, err := providerHTTPClientWith(provider, a.ClientFactory)
 	if err != nil { return GenerateResponse{}, err }
 	contents := make([]map[string]any, 0, len(request.Messages))
 	systemParts := make([]map[string]string, 0)
