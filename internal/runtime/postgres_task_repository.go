@@ -439,7 +439,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	result.AgentRunID = lease.AgentRunID
 	result.AgentProfileID = lease.AgentProfileID
 
-	var targetRefs, requiredCapabilities, criteria, profileBudget []byte
+	var targetRefs, requiredCapabilities, criteria, profileBudget, profileSnapshotJSON, budgetSnapshotJSON []byte
 	err = r.pool.QueryRow(ctx, `
 		SELECT task.id::text, task.runtime_run_id::text, task.plan_revision_id::text,
 		       task.project_id::text, task.engagement_id::text, task.title, task.description,
@@ -447,6 +447,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		       task.target_refs, task.required_capabilities, task.completion_criteria,
 		       profile.name, profile.version, profile.description, profile.dynamic_instructions,
 		       profile.input_schema, profile.output_schema, profile.budget_defaults,
+		       agent_run.profile_snapshot, agent_run.budget_snapshot,
 		       engagement.authorization_id::text
 		FROM tasks task
 		JOIN agent_runs agent_run ON agent_run.id = $3
@@ -462,7 +463,8 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		&result.Task.Priority, &result.Task.AgentRole, &targetRefs,
 		&requiredCapabilities, &criteria, &result.AgentProfileName,
 		&result.AgentProfileVersion, &result.AgentProfileDescription, &result.AgentProfileInstructions,
-		&result.AgentInputSchema, &result.AgentOutputSchema, &profileBudget, &result.AuthorizationID,
+		&result.AgentInputSchema, &result.AgentOutputSchema, &profileBudget,
+		&profileSnapshotJSON, &budgetSnapshotJSON, &result.AuthorizationID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskContext{}, ErrTaskNotFound
@@ -480,7 +482,28 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		return AgentTaskContext{}, err
 	}
 	result.Task.Dependencies = []string{}
-	if err := json.Unmarshal(profileBudget, &result.BudgetDefaults); err != nil {
+	if len(profileSnapshotJSON) > 0 && string(profileSnapshotJSON) != "{}" {
+		var snapshot agentProfileSnapshot
+		if err := json.Unmarshal(profileSnapshotJSON, &snapshot); err != nil {
+			return AgentTaskContext{}, fmt.Errorf("decode immutable Agent Profile snapshot: %w", err)
+		}
+		if snapshot.ID != lease.AgentProfileID || snapshot.Version == "" || snapshot.Name == "" {
+			return AgentTaskContext{}, errors.New("immutable Agent Profile snapshot identity is invalid")
+		}
+		result.AgentProfileName = snapshot.Name
+		result.AgentProfileVersion = snapshot.Version
+		result.AgentProfileDescription = snapshot.Description
+		result.AgentProfileInstructions = snapshot.DynamicInstructions
+		result.AgentInputSchema = snapshot.InputSchema
+		result.AgentOutputSchema = snapshot.OutputSchema
+		if len(budgetSnapshotJSON) > 0 && string(budgetSnapshotJSON) != "{}" {
+			if err := json.Unmarshal(budgetSnapshotJSON, &result.BudgetDefaults); err != nil {
+				return AgentTaskContext{}, fmt.Errorf("decode immutable Agent budget snapshot: %w", err)
+			}
+		} else {
+			result.BudgetDefaults = snapshot.BudgetDefaults
+		}
+	} else if err := json.Unmarshal(profileBudget, &result.BudgetDefaults); err != nil {
 		return AgentTaskContext{}, fmt.Errorf("decode Agent budget defaults: %w", err)
 	}
 
