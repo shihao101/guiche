@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net"
 	"os"
@@ -20,6 +21,7 @@ type Config struct {
 	DatabaseURL         string
 	ProjectStorageRoots []string
 	AuthHMACKey         []byte
+	ModelEncryptionKey  []byte
 	CookieSecure        bool
 	ReadHeaderTimeout   time.Duration
 	ReadTimeout         time.Duration
@@ -46,6 +48,7 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		DatabaseURL:         valueOr(lookup, "GQ_DATABASE_URL", ""),
 		ProjectStorageRoots: filepath.SplitList(valueOr(lookup, "GQ_PROJECT_STORAGE_ROOTS", "./data/projects")),
 		AuthHMACKey:         []byte(valueOr(lookup, "GQ_AUTH_HMAC_KEY", "")),
+		ModelEncryptionKey:  decodeHexSecret(valueOr(lookup, "GQ_MODEL_ENCRYPTION_KEY_HEX", "")),
 		CookieSecure:        cfgCookieSecure(lookup, valueOr(lookup, "GQ_ENV", "development") == "production"),
 		ReadHeaderTimeout:   5 * time.Second,
 		ReadTimeout:         15 * time.Second,
@@ -92,6 +95,12 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.ServiceName) == "" {
 		return fmt.Errorf("GQ_SERVICE_NAME must not be empty")
+	}
+	if len(c.ModelEncryptionKey) > 0 && len(c.ModelEncryptionKey) != 32 {
+		return fmt.Errorf("GQ_MODEL_ENCRYPTION_KEY_HEX must be a 64-character hex encoding of 32 bytes")
+	}
+	if strings.TrimSpace(c.Environment) == "production" && len(c.ModelEncryptionKey) != 32 {
+		return fmt.Errorf("GQ_MODEL_ENCRYPTION_KEY_HEX is required in production")
 	}
 	if len(c.AuthHMACKey) > 0 && len(c.AuthHMACKey) < 32 {
 		return fmt.Errorf("GQ_AUTH_HMAC_KEY must contain at least 32 bytes")
@@ -160,4 +169,17 @@ func cfgCookieSecure(lookup lookupEnv, fallback bool) bool {
 		return fallback
 	}
 	return parsed
+}
+
+
+// decodeHexSecret decodes an optional hexadecimal key without echoing its value.
+func decodeHexSecret(value string) []byte {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	decoded, err := hex.DecodeString(strings.TrimSpace(value))
+	if err != nil {
+		return nil
+	}
+	return decoded
 }
