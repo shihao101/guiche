@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
+import { ProjectWorkspace } from "./projects/ProjectWorkspace";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
@@ -177,19 +178,7 @@ function Dashboard() {
               </div>
               <span className="subtle-label">主目录 · 子项目</span>
             </div>
-            <div className="directory-panel">
-              <div className="directory-root">
-                <div className="directory-root-icon"><Icon name="folder" /></div>
-                <div>
-                  <strong>项目主目录</strong>
-                  <span>项目创建后，每个项目拥有独立且不可变更的存储路径。</span>
-                </div>
-              </div>
-              <div className="directory-children">
-                <div className="directory-placeholder"><span>＋</span><strong>创建项目后显示子目录</strong></div>
-                <div className="directory-note">子项目目录可在主目录下横向浏览；项目文件、证据和报告仍按各自目录隔离存储。</div>
-              </div>
-            </div>
+            <ProjectWorkspace />
           </section>
 
           <footer className="page-footer">
