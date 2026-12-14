@@ -50,7 +50,7 @@ func (OpenAICompatibleAdapter) Generate(ctx context.Context, provider Provider, 
 		} "json:\"usage\""
 	}
 	started := time.Now()
-	headers, err := doJSON(ctx, client, http.MethodPost, endpoint(base, "chat/completions"), apiKey, nil, body, &payload)
+	_, err = doJSON(ctx, client, http.MethodPost, endpoint(base, "chat/completions"), apiKey, nil, body, &payload)
 	if err != nil { return GenerateResponse{}, err }
 	if len(payload.Choices) == 0 { return GenerateResponse{}, errors.New("provider response did not contain a completion") }
 	usage := TokenUsage{InputTokens: payload.Usage.PromptTokens, OutputTokens: payload.Usage.CompletionTokens,
