@@ -62,6 +62,7 @@ func persistTaskAgentResults(
 	findingCount := 0
 	for _, candidate := range output.Candidates {
 		candidate.Title = strings.TrimSpace(candidate.Title)
+		candidate.Domain = strings.ToUpper(strings.TrimSpace(candidate.Domain))
 		candidate.Category = strings.TrimSpace(candidate.Category)
 		candidate.Description = strings.TrimSpace(candidate.Description)
 		candidate.Impact = strings.TrimSpace(candidate.Impact)
@@ -206,12 +207,19 @@ func validCoverageResultStatus(status string) bool {
 }
 
 func persistAgentExecutionSteps(ctx context.Context, tx pgx.Tx, lease TaskLease, output TaskExecutionOutput) error {
+	var lockedAgentRun string
+	if err := tx.QueryRow(ctx, `
+		SELECT id::text FROM agent_runs
+		WHERE id = $1 AND project_id = $2
+		FOR UPDATE
+	`, lease.AgentRunID, lease.ProjectID).Scan(&lockedAgentRun); err != nil {
+		return fmt.Errorf("lock Agent Run for execution step sequence: %w", err)
+	}
 	var stepNumber int
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(step_number), 0)
 		FROM agent_execution_steps
 		WHERE agent_run_id = $1
-		FOR UPDATE
 	`, lease.AgentRunID).Scan(&stepNumber); err != nil {
 		return fmt.Errorf("lock Agent execution step sequence: %w", err)
 	}
