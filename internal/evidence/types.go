@@ -6,23 +6,23 @@ import (
 )
 
 type Record struct {
-	ID            string    `json:"id"`
-	ProjectID     string    `json:"project_id"`
-	EngagementID  string    `json:"engagement_id,omitempty"`
-	TaskID        string    `json:"task_id,omitempty"`
-	AssetID       string    `json:"asset_id,omitempty"`
-	SourceType    string    `json:"source_type"`
-	SourceRef     string    `json:"source_ref"`
-	Title         string    `json:"title"`
-	Summary       string    `json:"summary"`
-	ContentHash   string    `json:"content_hash"`
-	ContentType   string    `json:"content_type"`
-	SizeBytes     int64     `json:"size_bytes"`
-	RedactionState string   `json:"redaction_state"`
-	IntegrityState string   `json:"integrity_state"`
-	CollectedAt   time.Time `json:"collected_at"`
-	CreatedAt     time.Time `json:"created_at"`
-	FileKey       string    `json:"-"`
+	ID             string    `json:"id"`
+	ProjectID      string    `json:"project_id"`
+	EngagementID   string    `json:"engagement_id,omitempty"`
+	TaskID         string    `json:"task_id,omitempty"`
+	AssetID        string    `json:"asset_id,omitempty"`
+	SourceType     string    `json:"source_type"`
+	SourceRef      string    `json:"source_ref"`
+	Title          string    `json:"title"`
+	Summary        string    `json:"summary"`
+	ContentHash    string    `json:"content_hash"`
+	ContentType    string    `json:"content_type"`
+	SizeBytes      int64     `json:"size_bytes"`
+	RedactionState string    `json:"redaction_state"`
+	IntegrityState string    `json:"integrity_state"`
+	CollectedAt    time.Time `json:"collected_at"`
+	CreatedAt      time.Time `json:"created_at"`
+	FileKey        string    `json:"-"`
 }
 
 type SaveInput struct {

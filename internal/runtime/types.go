@@ -126,24 +126,23 @@ type PlannedTask struct {
 	TargetRefs           []string
 }
 
-
 type TaskLease struct {
-	TaskID        string
-	ProjectID     string
-	RuntimeRunID  string
-	EngagementID  string
-	OwnerUserID   string
-	TaskTitle     string
-	TaskDomain    string
-	TaskRole      string
-	TaskTargets   []string
+	TaskID               string
+	ProjectID            string
+	RuntimeRunID         string
+	EngagementID         string
+	OwnerUserID          string
+	TaskTitle            string
+	TaskDomain           string
+	TaskRole             string
+	TaskTargets          []string
 	RequiredCapabilities []string
-	AgentRunID    string
-	AgentProfileID string
-	WorkerID      string
-	Token         string
-	Generation    int64
-	ExpiresAt     time.Time
+	AgentRunID           string
+	AgentProfileID       string
+	WorkerID             string
+	Token                string
+	Generation           int64
+	ExpiresAt            time.Time
 }
 
 type AgentTaskContext struct {
@@ -163,21 +162,21 @@ type AgentTaskContext struct {
 }
 
 type TaskExecutionOutput struct {
-	Status       string         `json:"status"`
-	Summary      string         `json:"summary"`
-	Facts        []AgentFact    `json:"facts"`
-	Hypotheses   []AgentFact    `json:"hypotheses"`
-	Candidates   []FindingCandidate `json:"candidate_findings"`
-	EvidenceIDs  []string       `json:"evidence_ids"`
-	Coverage     []CoverageUpdate `json:"coverage_updates"`
-	Limitations  []string       `json:"limitations"`
-	Recommendations []string    `json:"recommendations"`
+	Status          string             `json:"status"`
+	Summary         string             `json:"summary"`
+	Facts           []AgentFact        `json:"facts"`
+	Hypotheses      []AgentFact        `json:"hypotheses"`
+	Candidates      []FindingCandidate `json:"candidate_findings"`
+	EvidenceIDs     []string           `json:"evidence_ids"`
+	Coverage        []CoverageUpdate   `json:"coverage_updates"`
+	Limitations     []string           `json:"limitations"`
+	Recommendations []string           `json:"recommendations"`
 }
 
 type AgentFact struct {
-	Statement      string   `json:"statement"`
-	EvidenceIDs    []string `json:"evidence_ids"`
-	Confidence     string   `json:"confidence"`
+	Statement   string   `json:"statement"`
+	EvidenceIDs []string `json:"evidence_ids"`
+	Confidence  string   `json:"confidence"`
 }
 
 type FindingCandidate struct {
@@ -193,11 +192,11 @@ type FindingCandidate struct {
 }
 
 type CoverageUpdate struct {
-	Domain       string `json:"domain"`
-	TestCaseKey  string `json:"test_case_key"`
-	Status       string `json:"status"`
-	Reason        string `json:"reason"`
-	EvidenceID   string `json:"evidence_id,omitempty"`
+	Domain      string `json:"domain"`
+	TestCaseKey string `json:"test_case_key"`
+	Status      string `json:"status"`
+	Reason      string `json:"reason"`
+	EvidenceID  string `json:"evidence_id,omitempty"`
 }
 
 type BudgetReservation struct {

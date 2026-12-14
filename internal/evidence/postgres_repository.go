@@ -21,9 +21,9 @@ import (
 
 var (
 	ErrRepositoryRequired = errors.New("evidence repository is required")
-	ErrInvalidEvidence   = errors.New("evidence metadata or content is invalid")
-	ErrEvidenceNotFound  = errors.New("evidence not found")
-	ErrEvidenceIntegrity = errors.New("evidence file failed integrity verification")
+	ErrInvalidEvidence    = errors.New("evidence metadata or content is invalid")
+	ErrEvidenceNotFound   = errors.New("evidence not found")
+	ErrEvidenceIntegrity  = errors.New("evidence file failed integrity verification")
 )
 
 const MaxEvidenceBytes = 16 << 20
@@ -181,7 +181,6 @@ func (r *PostgresRepository) ListForTask(ctx context.Context, projectID, taskID 
 	}
 	return items, nil
 }
-
 
 func (r *PostgresRepository) ListForEngagement(ctx context.Context, projectID, engagementID string, limit int) ([]Record, error) {
 	if projectID == "" || engagementID == "" {

@@ -124,11 +124,11 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		return nil, err
 	}
 	inputSnapshot, _ := json.Marshal(map[string]any{
-		"runtime_run_id": lease.RuntimeRunID,
-		"task_id": lease.TaskID,
-		"target_refs": lease.TaskTargets,
+		"runtime_run_id":        lease.RuntimeRunID,
+		"task_id":               lease.TaskID,
+		"target_refs":           lease.TaskTargets,
 		"required_capabilities": lease.RequiredCapabilities,
-		"domain": lease.TaskDomain,
+		"domain":                lease.TaskDomain,
 	})
 	_, err = tx.Exec(ctx, `
 		INSERT INTO agent_runs (
@@ -470,6 +470,6 @@ func verifyTaskLease(ctx context.Context, tx pgx.Tx, lease TaskLease, tokenHash 
 }
 
 var (
-	ErrTaskNotFound       = errors.New("runtime Task not found")
-	ErrTaskLeaseLost      = errors.New("runtime Task lease is expired or no longer owned by this worker")
+	ErrTaskNotFound  = errors.New("runtime Task not found")
+	ErrTaskLeaseLost = errors.New("runtime Task lease is expired or no longer owned by this worker")
 )
