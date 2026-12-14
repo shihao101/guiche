@@ -1,26 +1,33 @@
 [Unit]
 Description=Guiche V1.0 Orchestrator Worker
-After=network-online.target postgresql.service
+After=network-online.target
 Wants=network-online.target
-Requires=postgresql.service
 
 [Service]
 Type=simple
 User=guiche
 Group=guiche
 WorkingDirectory=/opt/guiche
-EnvironmentFile=/etc/guiche/guiche.env
+EnvironmentFile=/etc/guiche/worker.env
 ExecStart=/opt/guiche/bin/guiche-worker
 Restart=on-failure
 RestartSec=3
+TimeoutStopSec=30
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
 ReadWritePaths=/var/lib/guiche
 LockPersonality=true
 MemoryDenyWriteExecute=true
 RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictRealtime=true
 SystemCallArchitectures=native
 
