@@ -85,18 +85,58 @@ func (w *OrchestratorWorker) runOnce(ctx context.Context) (bool, error) {
 		slog.String("run_id", lease.Run.ID),
 		slog.Int64("lease_generation", lease.Generation),
 	)
-	_, _, err = w.planner.Plan(ctx, *lease)
-	if err != nil {
+	planErr := w.planWithHeartbeat(ctx, *lease)
+	if planErr != nil {
 		w.logger.WarnContext(ctx, "runtime planning failed",
 			slog.String("worker_id", w.workerID),
 			slog.String("run_id", lease.Run.ID),
-			slog.Any("error", err),
+			slog.Any("error", planErr),
 		)
-		return true, err
+		return true, planErr
 	}
 	w.logger.InfoContext(ctx, "runtime plan persisted",
 		slog.String("worker_id", w.workerID),
 		slog.String("run_id", lease.Run.ID),
 	)
 	return true, nil
+}
+
+func (w *OrchestratorWorker) planWithHeartbeat(parent context.Context, lease RunLease) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+
+	heartbeatInterval := time.Duration(w.leaseSeconds/3) * time.Second
+	if heartbeatInterval < time.Second {
+		heartbeatInterval = time.Second
+	}
+	heartbeatDone := make(chan error, 1)
+	go func() {
+		ticker := time.NewTicker(heartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				heartbeatDone <- nil
+				return
+			case <-ticker.C:
+				if _, err := w.repository.HeartbeatRun(ctx, lease, w.leaseSeconds); err != nil {
+					heartbeatDone <- err
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	_, _, planErr := w.planner.Plan(ctx, lease)
+	cancel()
+	heartbeatErr := <-heartbeatDone
+	if planErr != nil {
+		return planErr
+	}
+	// SavePlan releases the lease atomically when the plan is committed.
+	if heartbeatErr != nil && !errors.Is(heartbeatErr, ErrRunLeaseLost) {
+		return heartbeatErr
+	}
+	return nil
 }
