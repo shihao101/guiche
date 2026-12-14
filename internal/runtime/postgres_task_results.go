@@ -86,10 +86,66 @@ func persistTaskAgentResults(
 		if err != nil {
 			return findingCount, 0, err
 		}
+		findingStatus := "CANDIDATE"
+		judgeModelID := ""
+		judgePromptVersion := ""
+		var reviewedAt any
+		decisionState := "CANDIDATE_REQUIRES_INDEPENDENT_LLM_JUDGMENT"
+		judgeMetadata := map[string]any(nil)
+		if candidate.JudgeResult != nil {
+			judgment := candidate.JudgeResult
+			if judgment.Decision != "CONFIRMED" && judgment.Decision != "REJECTED" && judgment.Decision != "NEEDS_REVIEW" {
+				return findingCount, 0, errors.New("Finding Judge decision is invalid")
+			}
+			if strings.TrimSpace(judgment.Reasoning) == "" || len(judgment.Reasoning) > 4000 ||
+				!validFindingSeverity(judgment.Severity) || !validFindingConfidence(judgment.Confidence) ||
+				strings.TrimSpace(judgment.ModelID) == "" || judgment.PromptVersion != findingJudgePromptVersion {
+				return findingCount, 0, errors.New("Finding Judge metadata is incomplete or invalid")
+			}
+			candidateEvidence := make(map[string]struct{}, len(candidate.EvidenceIDs))
+			for _, id := range candidate.EvidenceIDs {
+				candidateEvidence[id] = struct{}{}
+			}
+			if len(judgment.EvidenceIDs) == 0 {
+				return findingCount, 0, errors.New("Finding Judge must cite supporting or contradictory Evidence")
+			}
+			for _, id := range judgment.EvidenceIDs {
+				if _, ok := validEvidence[id]; !ok {
+					return findingCount, 0, fmt.Errorf("Finding Judge referenced unvalidated Evidence %s", id)
+				}
+				if _, ok := candidateEvidence[id]; !ok {
+					return findingCount, 0, fmt.Errorf("Finding Judge referenced Evidence %s not linked to its candidate", id)
+				}
+			}
+			switch judgment.Decision {
+			case "CONFIRMED":
+				findingStatus = "CONFIRMED"
+			case "REJECTED":
+				findingStatus = "REJECTED"
+			case "NEEDS_REVIEW":
+				findingStatus = "UNDER_REVIEW"
+			}
+			candidate.Severity = judgment.Severity
+			candidate.Confidence = judgment.Confidence
+			judgeModelID = judgment.ModelID
+			judgePromptVersion = judgment.PromptVersion
+			reviewedAt = time.Now().UTC()
+			decisionState = "INDEPENDENT_LLM_JUDGMENT"
+			judgeMetadata = map[string]any{
+				"decision": judgment.Decision,
+				"reasoning": judgment.Reasoning,
+				"severity": judgment.Severity,
+				"confidence": judgment.Confidence,
+				"evidence_ids": judgment.EvidenceIDs,
+				"model_id": judgment.ModelID,
+				"prompt_version": judgment.PromptVersion,
+			}
+		}
 		reasoning, _ := json.Marshal(map[string]any{
 			"agent_summary": output.Summary,
 			"evidence_ids": candidate.EvidenceIDs,
-			"decision_state": "CANDIDATE_REQUIRES_INDEPENDENT_LLM_JUDGMENT",
+			"decision_state": decisionState,
+			"judge": judgeMetadata,
 			"runtime_run_id": lease.RuntimeRunID,
 			"task_id": lease.TaskID,
 			"agent_run_id": lease.AgentRunID,
@@ -98,15 +154,18 @@ func persistTaskAgentResults(
 			INSERT INTO findings (
 				id, project_id, engagement_id, title, description, domain,
 				vulnerability_category, severity, confidence, status,
-				affected_assets, reasoning, impact, remediation
+				affected_assets, reasoning, impact, remediation,
+				judge_model_id, judge_prompt_version, reviewed_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9, 'CANDIDATE',
-				$10, $11::text, $12, $13
+				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+				$11, $12::text, $13, $14, NULLIF($15, '')::uuid,
+				NULLIF($16, ''), $17
 			)
 		`, findingID, lease.ProjectID, lease.EngagementID,
 			candidate.Title, candidate.Description, taskDomain, candidate.Category,
-			candidate.Severity, candidate.Confidence, affectedAssets, string(reasoning),
-			candidate.Impact, candidate.Remediation)
+			candidate.Severity, candidate.Confidence, findingStatus, affectedAssets,
+			string(reasoning), candidate.Impact, candidate.Remediation,
+			judgeModelID, judgePromptVersion, reviewedAt)
 		if err != nil {
 			return findingCount, 0, fmt.Errorf("persist candidate Finding: %w", err)
 		}
