@@ -17,6 +17,8 @@ jobs:
   go:
     name: Go checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -35,6 +37,15 @@ jobs:
         run: go test -race ./...
       - name: Build
         run: go build -trimpath ./...
+      - name: Persist Go formatting and module checksums
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/work/v1.0-foundation'
+        run: |
+          git add go.mod go.sum ./cmd ./internal ./migrations
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: format Go sources and lock module checksums"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
       - name: Upload Go checksum and formatted sources
         if: always()
         uses: actions/upload-artifact@v4
@@ -52,6 +63,7 @@ jobs:
 
   database-integration:
     name: PostgreSQL 18 migration and integrity tests
+    needs: go
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -71,6 +83,8 @@ jobs:
       GQ_TEST_DATABASE_URL: postgres://guiche_test:guiche_test_password@127.0.0.1:5432/guiche_test?sslmode=disable
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27.5"
@@ -96,21 +110,41 @@ jobs:
 
   web:
     name: Web checks
+    needs: go
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-node@v6
         with:
           node-version: "26.13.1"
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
       - name: Type check
         run: npm run typecheck
       - name: Production build
         run: npm run build
+      - name: Persist npm lockfile on foundation branch
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/work/v1.0-foundation'
+        working-directory: ..
+        run: |
+          git add web/package-lock.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(web): lock npm dependency tree"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
       - name: Upload npm dependency lock
         if: always()
         uses: actions/upload-artifact@v4
