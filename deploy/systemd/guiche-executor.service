@@ -10,9 +10,10 @@ User=guiche
 Group=guiche
 SupplementaryGroups=docker
 WorkingDirectory=/opt/guiche
-EnvironmentFile=/etc/guiche/guiche.env
+EnvironmentFile=/etc/guiche/executor.env
 Environment=GQ_DOCKER_SOCKET=/var/run/docker.sock
 Environment=GQ_EXECUTOR_LISTEN_SOCKET=/run/guiche-executor/execute.sock
+Environment=GQ_KALI_WORK_ROOT=/var/lib/guiche/execution
 ExecStart=/opt/guiche/bin/guiche-executor
 Restart=on-failure
 RestartSec=3
@@ -28,7 +29,7 @@ MemoryDenyWriteExecute=true
 RestrictSUIDSGID=true
 RestrictRealtime=true
 SystemCallArchitectures=native
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
 [Install]
 WantedBy=multi-user.target
