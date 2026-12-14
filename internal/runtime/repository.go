@@ -7,6 +7,7 @@ type Repository interface {
 	GetRun(ctx context.Context, userID, projectID, runID string) (RuntimeRun, error)
 	ClaimNextRun(ctx context.Context, workerID string, leaseTTLSeconds int) (*RunLease, error)
 	HeartbeatRun(ctx context.Context, lease RunLease, leaseTTLSeconds int) (RunLease, error)
+	ReleaseRunLease(ctx context.Context, lease RunLease) error
 	GetPlanningContext(ctx context.Context, lease RunLease) (PlanningContext, error)
 	ValidatePlanProposal(ctx context.Context, context PlanningContext, proposal PlanProposal) error
 	SavePlan(ctx context.Context, lease RunLease, proposal PlanProposal) (PlanRevision, []PlannedTask, error)
