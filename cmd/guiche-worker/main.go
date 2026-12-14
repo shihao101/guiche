@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/dockerexec"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/knowledge"
@@ -110,7 +111,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
+	var kaliExecutor toolgateway.KaliExecutor
+	kaliConfig, kaliConfigErr := dockerexec.ConfigFromEnvironment()
+	if kaliConfigErr == nil {
+		manager, managerErr := dockerexec.NewManager(kaliConfig)
+		if managerErr != nil {
+			return fmt.Errorf("initialize Kali Docker executor: %w", managerErr)
+		}
+		kaliExecutor = manager
+	} else if !errors.Is(kaliConfigErr, dockerexec.ErrDisabled) {
+		return fmt.Errorf("validate Kali Docker executor configuration: %w", kaliConfigErr)
+	}
+	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool, kaliExecutor)
 	if err != nil {
 		return err
 	}
