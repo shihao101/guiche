@@ -563,14 +563,24 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	return nil
 }
 
+type taskModelBudgetReserver interface {
+	ReserveTaskModelBudget(context.Context, TaskLease, int64, string) (BudgetReservation, error)
+}
+
 type modelBudgetReservation struct {
 	CallID  string
 	TokenID string
 }
 
 func (w *AgentTaskWorker) reserveModelBudget(ctx context.Context, lease TaskLease, phase string, calls, tokens int64) (modelBudgetReservation, error) {
-	call, err := w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_CALLS", calls,
-		"agent:"+lease.AgentRunID+":"+phase+":calls")
+	var call BudgetReservation
+	var err error
+	if taskScoped, ok := w.repository.(taskModelBudgetReserver); ok {
+		call, err = taskScoped.ReserveTaskModelBudget(ctx, lease, calls, phase)
+	} else {
+		call, err = w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_CALLS", calls,
+			"agent:"+lease.AgentRunID+":"+phase+":calls")
+	}
 	if err != nil {
 		return modelBudgetReservation{}, err
 	}
