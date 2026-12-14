@@ -67,7 +67,7 @@ type Engagement struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
-type EngagementRepository interface {
-	CreateEngagement(ctx context.Context, userID string, input CreateEngagementInput) (Engagement, error)
-	ListEngagements(ctx context.Context, userID, projectID string) ([]Engagement, error)
+type Repository interface {
+	ProjectRepository
+	EngagementRepository
 }
