@@ -570,10 +570,15 @@ func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation mod
 func agentDecisionRoundLimit(limits map[string]int64) int {
 	limit := limits["max_iterations"]
 	if limit <= 0 {
-		return 1
+		limit = 1
 	}
 	if limit > 4 {
-		return 4
+		limit = 4
+	}
+	// Each Task needs one final evidence-analysis call after planning.
+	// Leave that call inside the task's configured model-call budget.
+	if modelCalls := limits["max_model_calls"]; modelCalls > 1 && limit > modelCalls-1 {
+		limit = modelCalls - 1
 	}
 	return int(limit)
 }
