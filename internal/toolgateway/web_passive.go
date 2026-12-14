@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,8 +122,12 @@ func inspectWebResponse(response *http.Response) map[string]any {
 	if hsts == "" {
 		add("HSTS_HEADER_MISSING", "Strict-Transport-Security", "The sampled HTTPS response did not include an HSTS header.")
 	} else {
-		lower := strings.ToLower(hsts)
-		if !strings.Contains(lower, "max-age=") || strings.Contains(lower, "max-age=0") {
+		maxAgeMatch := regexp.MustCompile(`(?i)(?:^|;)\\s*max-age\\s*=\\s*(\\d+)`).FindStringSubmatch(hsts)
+		maxAge := int64(0)
+		if len(maxAgeMatch) == 2 {
+			maxAge, _ = strconv.ParseInt(maxAgeMatch[1], 10, 64)
+		}
+		if maxAge <= 0 {
 			add("HSTS_MAX_AGE_WEAK", "Strict-Transport-Security", "The sampled HSTS value does not show a positive max-age.")
 		}
 	}
