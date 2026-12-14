@@ -96,7 +96,7 @@ func (r *PostgresRepository) CreateEngagement(ctx context.Context, userID string
 			id, actor_type, actor_id, action, subject_type, subject_id,
 			project_id_snapshot, outcome, reason_code, metadata
 		) VALUES ($1, 'USER', $2, 'ENGAGEMENT_CREATED', 'ENGAGEMENT', $3, $4,
-		          'SUCCESS', 'DRAFT_ONLY', jsonb_build_object('name', $5))
+		          'SUCCESS', 'DRAFT_ONLY', jsonb_build_object('name', $5::text))
 	`, auditID, userID, id, input.ProjectID, input.Name)
 	if err != nil {
 		return Engagement{}, fmt.Errorf("audit engagement creation: %w", err)
