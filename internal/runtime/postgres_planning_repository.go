@@ -428,6 +428,24 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
 		}
+		for criterionIndex, criterion := range task.CompletionCriteria {
+			coverageID, err := identity.NewUUID()
+			if err != nil {
+				return PlanRevision{}, nil, err
+			}
+			_, err = tx.Exec(ctx, `
+				INSERT INTO coverage_items (
+					id, project_id, engagement_id, domain, category,
+					test_dimension, test_case_key, description, priority,
+					status, latest_task_id
+				) VALUES ($1, $2, $3, $4, 'AI_TASK_CRITERION', $5, $6, $5, $7, 'PLANNED', $8)
+			`, coverageID, lease.Run.ProjectID, lease.Run.EngagementID,
+					strings.ToUpper(task.Domain), criterion,
+					fmt.Sprintf("%s:%d", taskID, criterionIndex+1), priority, taskID)
+			if err != nil {
+				return PlanRevision{}, nil, fmt.Errorf("persist coverage criterion for %s: %w", task.TemporaryID, err)
+			}
+		}
 		planned = append(planned, PlannedTask{
 			ID: taskID, RuntimeRunID: lease.Run.ID, PlanRevisionID: revisionID,
 			ProjectID: lease.Run.ProjectID, EngagementID: lease.Run.EngagementID,
