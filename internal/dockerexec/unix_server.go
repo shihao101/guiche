@@ -1,6 +1,7 @@
 package dockerexec
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,7 +34,16 @@ type executeResponse struct {
 func ServeUnix(ctx context.Context, socketPath string, executor interface {
 	Execute(context.Context, ExecutionInput) (ExecutionResult, error)
 }) error {
-	if socketPath == "" || !filepath.IsAbs(socketPath) || executor == nil {
+	return ServeUnixWithGroup(ctx, socketPath, executor, -1)
+}
+
+// ServeUnixWithGroup uses a private 0600 socket by default. A dedicated
+// client group may be granted access without adding the Worker to the Docker
+// group; the Docker socket remains reachable only by the Executor identity.
+func ServeUnixWithGroup(ctx context.Context, socketPath string, executor interface {
+	Execute(context.Context, ExecutionInput) (ExecutionResult, error)
+}, socketGID int) error {
+	if socketPath == "" || !filepath.IsAbs(socketPath) || executor == nil || socketGID < -1 {
 		return ErrInvalidConfig
 	}
 	socketDirectory := filepath.Dir(socketPath)
@@ -44,7 +54,16 @@ func ServeUnix(ctx context.Context, socketPath string, executor interface {
 	if err != nil || !directoryInfo.IsDir() || directoryInfo.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%w: executor socket parent must be a real directory", ErrInvalidConfig)
 	}
-	if err := os.Chmod(socketDirectory, 0700); err != nil {
+	directoryMode := os.FileMode(0700)
+	socketMode := os.FileMode(0600)
+	if socketGID >= 0 {
+		if err := os.Chown(socketDirectory, os.Getuid(), socketGID); err != nil {
+			return fmt.Errorf("set executor socket directory group: %w", err)
+		}
+		directoryMode = 0710
+		socketMode = 0660
+	}
+	if err := os.Chmod(socketDirectory, directoryMode); err != nil {
 		return fmt.Errorf("restrict executor socket directory: %w", err)
 	}
 	if info, err := os.Lstat(socketPath); err == nil {
@@ -66,7 +85,12 @@ func ServeUnix(ctx context.Context, socketPath string, executor interface {
 		_ = listener.Close()
 		_ = os.Remove(socketPath)
 	}()
-	if err := os.Chmod(socketPath, 0600); err != nil {
+	if socketGID >= 0 {
+		if err := os.Chown(socketPath, os.Getuid(), socketGID); err != nil {
+			return fmt.Errorf("set executor socket group: %w", err)
+		}
+	}
+	if err := os.Chmod(socketPath, socketMode); err != nil {
 		return fmt.Errorf("restrict executor socket permissions: %w", err)
 	}
 
@@ -97,10 +121,18 @@ func ServeUnix(ctx context.Context, socketPath string, executor interface {
 			_ = json.NewEncoder(w).Encode(executeResponse{Error: err.Error()})
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(executeResponse{Result: &result}); err != nil {
+		var response bytes.Buffer
+		if err := json.NewEncoder(&response).Encode(executeResponse{Result: &result}); err != nil {
+			http.Error(w, "failed to encode execution response", http.StatusInternalServerError)
 			return
 		}
+		if response.Len() > maxResponseBytes {
+			http.Error(w, "execution response exceeds the IPC size limit", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", response.Len()))
+		_, _ = w.Write(response.Bytes())
 	})
 	mux.HandleFunc("/health/ready", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -118,21 +150,24 @@ func ServeUnix(ctx context.Context, socketPath string, executor interface {
 		IdleTimeout:       10 * time.Second,
 		MaxHeaderBytes:    8 << 10,
 	}
+	serveCtx, serveCancel := context.WithCancel(ctx)
+	defer serveCancel()
 	shutdownDone := make(chan struct{})
-	stopShutdown := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
-		select {
-		case <-ctx.Done():
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			_ = server.Shutdown(shutdownCtx)
-		case <-stopShutdown:
-		}
+		<-serveCtx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdownCtx)
 	}()
 	err = server.Serve(listener)
-	close(stopShutdown)
-	<-shutdownDone
+	serveCancel()
+	select {
+	case <-shutdownDone:
+	case <-time.After(10 * time.Second):
+		_ = server.Close()
+		return errors.New("executor HTTP server shutdown timed out")
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
