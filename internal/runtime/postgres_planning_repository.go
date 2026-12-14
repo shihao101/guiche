@@ -109,6 +109,76 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	if included == 0 {
 		return PlanningContext{}, ErrAuthorizationLost
 	}
+
+	profileRows, err := r.pool.Query(ctx, `
+		SELECT name, domain, description, version, requested_capabilities, budget_defaults
+		FROM agent_profiles
+		WHERE enabled = TRUE
+		  AND (domain = ANY($1::text[]) OR domain = 'GENERAL')
+		ORDER BY domain, name
+	`, result.Domains)
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("load registered Agent profiles for planning: %w", err)
+	}
+	for profileRows.Next() {
+		var profile AgentProfileDefinition
+		var requestedCapabilities, budgetDefaults []byte
+		if err := profileRows.Scan(&profile.Name, &profile.Domain, &profile.Description,
+			&profile.Version, &requestedCapabilities, &budgetDefaults); err != nil {
+			profileRows.Close()
+			return PlanningContext{}, fmt.Errorf("scan Agent profile definition: %w", err)
+		}
+		if err := json.Unmarshal(requestedCapabilities, &profile.RequestedCapabilities); err != nil {
+			profileRows.Close()
+			return PlanningContext{}, fmt.Errorf("decode Agent profile capabilities: %w", err)
+		}
+		if err := json.Unmarshal(budgetDefaults, &profile.BudgetDefaults); err != nil {
+			profileRows.Close()
+			return PlanningContext{}, fmt.Errorf("decode Agent profile budget defaults: %w", err)
+		}
+		result.AvailableAgentProfiles = append(result.AvailableAgentProfiles, profile)
+	}
+	if err := profileRows.Err(); err != nil {
+		profileRows.Close()
+		return PlanningContext{}, fmt.Errorf("iterate registered Agent profiles: %w", err)
+	}
+	profileRows.Close()
+	if len(result.AvailableAgentProfiles) == 0 {
+		return PlanningContext{}, fmt.Errorf("%w: no enabled base Agent profiles are registered for the Engagement domains", ErrPlanInvalid)
+	}
+
+	capabilityRows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT capability.capability_key, capability.name, capability.description,
+		       capability.version, capability.effect_class, capability.risk_class
+		FROM capabilities capability
+		JOIN capability_tools mapping ON mapping.capability_id = capability.id
+		JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
+		JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
+		WHERE capability.enabled = TRUE
+		  AND capability.effect_class = 'READ_ONLY'
+		  AND capability.risk_class = 'R0'
+		ORDER BY capability.capability_key
+	`)
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("load registered read-only Capability definitions: %w", err)
+	}
+	for capabilityRows.Next() {
+		var capability CapabilityDefinition
+		if err := capabilityRows.Scan(&capability.Key, &capability.Name, &capability.Description,
+			&capability.Version, &capability.EffectClass, &capability.RiskClass); err != nil {
+			capabilityRows.Close()
+			return PlanningContext{}, fmt.Errorf("scan Capability definition: %w", err)
+		}
+		result.AvailableCapabilities = append(result.AvailableCapabilities, capability)
+	}
+	if err := capabilityRows.Err(); err != nil {
+		capabilityRows.Close()
+		return PlanningContext{}, fmt.Errorf("iterate registered Capabilities: %w", err)
+	}
+	capabilityRows.Close()
+	if len(result.AvailableCapabilities) == 0 {
+		return PlanningContext{}, fmt.Errorf("%w: no active read-only Capability implementation is registered", ErrPlanInvalid)
+	}
 	return result, nil
 }
 
@@ -185,13 +255,18 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 		if task.SuggestedAgentRole == "" {
 			return fmt.Errorf("%w: task must reference a registered base Agent role", ErrPlanInvalid)
 		}
+		requiredCapabilitiesJSON, err := json.Marshal(task.RequiredCapabilities)
+		if err != nil {
+			return fmt.Errorf("%w: cannot encode required Agent capabilities", ErrPlanInvalid)
+		}
 		var profileEnabled bool
-		err := r.pool.QueryRow(ctx, `
+		err = r.pool.QueryRow(ctx, `
 			SELECT EXISTS (
 				SELECT 1 FROM agent_profiles
 				WHERE name = $1 AND enabled = TRUE AND domain IN ($2, 'GENERAL')
+				  AND requested_capabilities @> $3::jsonb
 			)
-		`, task.SuggestedAgentRole, domain).Scan(&profileEnabled)
+		`, task.SuggestedAgentRole, domain, requiredCapabilitiesJSON).Scan(&profileEnabled)
 		if err != nil {
 			return fmt.Errorf("validate base Agent profile: %w", err)
 		}
