@@ -49,6 +49,9 @@ func (w *AgentTaskWorker) judgeFindings(
 	if len(candidates) > 40 {
 		return nil, "", errors.New("Finding Judge candidate count exceeds the V1.0 limit")
 	}
+	if strings.TrimSpace(model.ModelID) == "" {
+		return nil, "", errors.New("Finding Judge model selection did not include a persistent model ID")
+	}
 
 	evidenceIDs := make([]string, 0)
 	seenEvidence := make(map[string]struct{})
@@ -123,6 +126,9 @@ func (w *AgentTaskWorker) judgeFindings(
 	if err := validateFindingJudgeResponse(candidates, decoded); err != nil {
 		return nil, response.InvocationID, fmt.Errorf("reject independent Finding Judge response: %w", err)
 	}
+	if strings.TrimSpace(response.InvocationID) == "" {
+		return nil, "", errors.New("Finding Judge model response did not include an auditable invocation ID")
+	}
 
 	result := make([]FindingCandidate, len(candidates))
 	copy(result, candidates)
@@ -130,12 +136,16 @@ func (w *AgentTaskWorker) judgeFindings(
 		candidate := result[decision.CandidateIndex]
 		candidate.Severity = decision.Severity
 		candidate.Confidence = decision.Confidence
+		normalizedEvidenceIDs := make([]string, 0, len(decision.EvidenceIDs))
+		for _, id := range decision.EvidenceIDs {
+			normalizedEvidenceIDs = append(normalizedEvidenceIDs, strings.TrimSpace(id))
+		}
 		candidate.JudgeResult = &FindingJudgment{
 			Decision: decision.Decision,
 			Reasoning: strings.TrimSpace(decision.Reasoning),
 			Severity: decision.Severity,
 			Confidence: decision.Confidence,
-			EvidenceIDs: append([]string(nil), decision.EvidenceIDs...),
+			EvidenceIDs: normalizedEvidenceIDs,
 			ModelID: model.ModelID,
 			PromptVersion: findingJudgePromptVersion,
 		}
