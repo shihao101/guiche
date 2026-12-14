@@ -418,6 +418,10 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
 		t.Fatalf("Agent Task context lost profile, Turn or authorization scopes: %+v", agentContext)
 	}
+	assertPostgresKaliExecutionAuthorization(
+		t, ctx, pool, createdProject.ID, readyEngagement.ID,
+		activeAuthorization.ID, tasks[0].ID, secondAgentLease.AgentRunID,
+	)
 
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
 	if err != nil {
