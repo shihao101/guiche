@@ -23,6 +23,9 @@ var (
 	ErrInvalidTransition = errors.New("runtime run state transition is invalid")
 	ErrDuplicateRequest  = errors.New("idempotency key was already used for a different command")
 	ErrPlanInvalid       = errors.New("AI plan proposal did not pass deterministic validation")
+	ErrBudgetExhausted = errors.New("runtime budget exhausted")
+	ErrBudgetReservationNotFound = errors.New("runtime budget reservation not found")
+	ErrBudgetSettlementInvalid = errors.New("runtime budget settlement is invalid")
 )
 
 type PostgresRepository struct {
