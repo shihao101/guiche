@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -31,7 +30,7 @@ type Service struct {
 
 type CaptchaChallenge struct {
 	ID        string
-	ImageData string
+	ImageURL  string
 	ExpiresAt time.Time
 }
 
@@ -118,7 +117,7 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 		return CaptchaChallenge{}, err
 	}
 	if err := s.repository.CreateCaptchaChallenge(
-		ctx, challengeID, answerHash, bindingHash, ipAddress,
+		ctx, challengeID, answerHash, bindingHash, pngData, ipAddress,
 		s.config.CaptchaTTL, s.config.CaptchaMaxAttempts,
 	); err != nil {
 		return CaptchaChallenge{}, err
@@ -126,9 +125,17 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 
 	return CaptchaChallenge{
 		ID:        challengeID,
-		ImageData: "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngData),
+		ImageURL:  "/api/v1/auth/captcha/" + challengeID + "/image",
 		ExpiresAt: time.Now().Add(s.config.CaptchaTTL).UTC(),
 	}, nil
+}
+
+// GetCaptchaImage returns an image only while its challenge is pending and unexpired.
+func (s *Service) GetCaptchaImage(ctx context.Context, challengeID string) ([]byte, error) {
+	if strings.TrimSpace(challengeID) == "" {
+		return nil, errors.New("CAPTCHA challenge ID is required")
+	}
+	return s.repository.GetCaptchaImage(ctx, challengeID)
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, error) {
