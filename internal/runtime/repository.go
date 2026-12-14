@@ -4,6 +4,7 @@ import "context"
 
 type Repository interface {
 	StartUserRun(ctx context.Context, userID string, input StartRunInput) (RuntimeRun, error)
+	StartManualConsoleRun(ctx context.Context, userID string, input StartManualConsoleRunInput) (RuntimeRun, error)
 	GetRun(ctx context.Context, userID, projectID, runID string) (RuntimeRun, error)
 	ClaimNextRun(ctx context.Context, workerID string, leaseTTLSeconds int) (*RunLease, error)
 	HeartbeatRun(ctx context.Context, lease RunLease, leaseTTLSeconds int) (RunLease, error)
