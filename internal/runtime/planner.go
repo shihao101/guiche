@@ -80,6 +80,7 @@ func (s *PlannerService) Plan(ctx context.Context, lease RunLease) (PlanRevision
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_BUDGET_EXCEEDED", ErrBudgetExhausted)
 	}
 	if err := s.repository.CommitBudget(ctx, tokenReservation.ID, actualTokens); err != nil {
+		_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_SETTLEMENT_FAILED", err)
 	}
 
