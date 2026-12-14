@@ -218,4 +218,26 @@ func TestPostgres18ProviderVaultDiscoveryAndModelInvocation(t *testing.T) {
 	if invocations != 1 || usages != 1 {
 		t.Fatalf("model audit/usage rows = %d/%d, want 1/1", invocations, usages)
 	}
+
+	if _, err := service.CreateModel(ctx, ModelInput{
+		ProviderID: localProvider.ID, Name: "forged-capability-model", DisplayName: "Forged",
+		Capabilities: map[string]bool{"TEXT_INPUT": true, "TEXT_OUTPUT": true},
+		CapabilitySource: "PROBED", RoutingPriority: 1, Enabled: true,
+	}); !errors.Is(err, ErrInvalidModel) {
+		t.Fatalf("administrator supplied PROBED provenance error = %v, want ErrInvalidModel", err)
+	}
+
+	if _, err := pool.Exec(ctx, "UPDATE model_providers SET status = 'DISABLED' WHERE id = $1", localProvider.ID); err != nil {
+		t.Fatalf("disable test Provider: %v", err)
+	}
+	if _, err := service.TestProvider(ctx, localProvider.ID); err != nil {
+		t.Fatalf("test intentionally disabled Provider: %v", err)
+	}
+	disabled, err := repository.GetProvider(ctx, localProvider.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disabled.Status != "DISABLED" {
+		t.Fatalf("successful test unexpectedly re-enabled disabled Provider: status=%s", disabled.Status)
+	}
 }
