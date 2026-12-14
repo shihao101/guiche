@@ -28,7 +28,6 @@ MemoryDenyWriteExecute=true
 RestrictSUIDSGID=true
 RestrictRealtime=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-RestrictRealtime=true
 SystemCallArchitectures=native
 
 [Install]
