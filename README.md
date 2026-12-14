@@ -2,11 +2,11 @@
 
 鬼車是通用型、实战型 AI 自主渗透测试智能体。AI 负责理解目标、判断环境、制定和修订计划、选择 Skill/Capability/Tool、组织专业 Agent、分析真实 Evidence 并决定下一步；Go Runtime 负责授权门禁、执行状态、并发、预算、生命周期和审计。工具输出只作为证据来源，漏洞结论由 LLM Finding Judge 独立判断。
 
-> **当前状态：V1.0 NOT READY。** 23 份正式方案已进入主线代码整合。main 已包含动态 Agent Profile、Run/Task 预算、历史上下文与有界多轮决策、专用 Kali Executor、数据库最后授权校验、固定 R1 TCP 服务指纹能力及跨计划 Coverage 身份。完整六领域实战能力、Agent 间委派/消息协作、真实 Docker/Kali 运行验收、报告文件交付、浏览器全流程 E2E 仍未完成。
+> **当前状态：V1.0 NOT READY。** 23 份正式方案已进入主线代码整合。main 已包含动态 Agent Profile、Run/Task 预算、历史上下文与有界多轮决策、专用 Kali Executor、数据库最后授权校验、固定 R1 TCP 服务指纹能力及跨计划 Coverage 身份。Run 级自动 Coverage 缺口触发再规划、Agent 间委派/消息协作、六领域完整实战能力、真实 Docker/Kali 运行验收、报告文件交付和浏览器全流程 E2E 仍未完成。
 
 ## 核心结构
 
-- **AI Orchestrator**：LLM 生成计划，Go 校验项目/Engagement/授权目标、Capability、Agent Profile 和依赖；Run 级历史、Coverage、Evidence、Finding 被纳入自适应重规划上下文，并受 REPLAN_COUNT 预算约束。
+- **AI Orchestrator**：LLM 生成计划，Go 校验项目/Engagement/授权目标、Capability、Agent Profile 和依赖；历史计划、Coverage、Evidence、Finding 已形成重规划上下文，REPLAN_COUNT 预算字段已建立；但 Task 全部结束后自动评估 Coverage、递增预算并重入队的 Run 级触发器仍未接通。
 - **Agent Runtime**：固定基础 Definition + 项目/Run 作用域动态专业 Profile；Agent Run 固化 Profile、Capability 和预算快照；Agent 可在受限决策轮次内根据新 Evidence 决定是否调用下一项已授权 Capability。
 - **Skill / Knowledge / Memory**：7 个内置 Skill 通过严格 Manifest 与 Profile allowlist 装载；Skill/Knowledge/Memory 均为不可信上下文，不能授予权限或覆盖 Policy。
 - **Policy Engine / Tool Gateway**：拒绝优先；每次工具请求重新校验当前用户、项目、Engagement、授权 Scope、Risk Class、Capability 和预算。
