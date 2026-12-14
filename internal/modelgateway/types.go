@@ -109,11 +109,11 @@ type GenerateResponse struct {
 }
 
 type ProviderModel struct {
-	ID              string
-	DisplayName     string
-	Capabilities    map[string]bool
-	ContextWindow   int
-	MaxOutputTokens int
+	ID              string          `json:"id"`
+	DisplayName     string          `json:"display_name"`
+	Capabilities    map[string]bool `json:"capabilities"`
+	ContextWindow   int             `json:"context_window"`
+	MaxOutputTokens int             `json:"max_output_tokens"`
 }
 
 type Adapter interface {
