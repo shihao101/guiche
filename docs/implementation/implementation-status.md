@@ -1,60 +1,55 @@
 # 鬼車 V1.0 实施状态
 
-最后更新：2026-12-14
-研发分支：`work/v1.0-foundation`
-当前结论：**核心工程与 CI 基线已通过；完整 V1.0 业务验收仍未完成。**
+最后更新：2026-12-14  
+主线：`main`  
+整合记录：PR [#11](https://github.com/shihao101/guiche/pull/11) 已合并；后续稳定 Coverage 校验与部署配置修复直接提交到 main。  
+当前结论：**核心运行时已显著整合，但完整 V1.0 仍 NOT READY。**
 
 ## 阶段状态
 
 | 阶段 | 内容 | 当前状态 | 已验证边界 |
 |---|---|---|---|
-| P0 | 项目工程基线 | CI_VERIFIED / IN_PROGRESS | Go、Python、Web、PG18 工作流均通过；发布工程仍待验收 |
-| P1 | 基础设施和服务启动 | IN_PROGRESS | API、Worker、Executor 入口和健康检查已建立；生产运维验收未完成 |
-| P2 | 领域模型与 PostgreSQL 18 | CI_VERIFIED / IN_PROGRESS | 当前 27 组 Migration 在 PG18 CI 空库成功执行；完整业务数据模型仍需逐域验收 |
-| P3 | 身份认证与访问控制 | IN_PROGRESS | Argon2id、8 位密码、图形验证码、Session/CSRF 路由和 PG 集成测试已存在；浏览器 E2E 待做 |
-| P4 | Workspace、Project、Engagement | IN_PROGRESS | 服务、Repository、API 和生命周期集成测试已存在；完整 UI 流程待 E2E |
-| P5 | 授权与资产基础 | IN_PROGRESS | 授权上下文、目标范围和资产模块已接入；全部目标类型规范化与边界测试待补 |
-| P6 | Model Gateway | IN_PROGRESS | Provider/Model 管理、凭据加密、模型发现/测试/选择和适配器代码已存在；真实外部 Provider 联调未验证 |
-| P7 | AI Orchestrator | IN_PROGRESS | LLM 规划、计划校验、Plan/Task 持久化和 Worker 调度代码已存在；动态重规划与长期运行验收未完成 |
-| P8 | Agent Runtime | IN_PROGRESS | 固定 Agent Profile、Agent Task Worker、模型计划/执行/分析和独立 Finding Judge 已接入；多轮自主执行完整验收未完成 |
-| P9 | Skill 与 Knowledge | PARTIAL / CI_VERIFIED | 7 个内置 Skill 已有严格 Front Matter、Registry、Agent Profile 白名单和任务 Capability 匹配，并注入规划/分析上下文；动态导入、审批、版本与启停待验收 |
-| P10 | Policy Engine | IN_PROGRESS | Go 确定性拒绝优先策略和 R0/R1/R2/R3 风险边界已建立；全量绕过与安全回归测试待完成 |
-| P11 | Scheduler 与 Tool Gateway | IN_PROGRESS | Gateway 对授权、项目/用户状态、能力映射、预算、策略、执行和 Evidence 进行门禁；全量能力映射和决策审计待验收 |
-| P12 | Docker、Kali 与 Executor | PARTIAL / CI_VERIFIED | 专用 Go Executor + Unix Socket + 固定单主机 TCP Top-100 指纹能力已接通；真实 Docker Daemon/Kali 镜像尚未运行验证 |
-| P13 | 六大领域能力 | PARTIAL | 已有 Web 被动元数据与一个受控主动 TCP 指纹能力；API、Cloud、APP、小程序、LLM 以静态制品审查为主，不能视为完整实战能力 |
-| P14 | Evidence、Finding、Coverage、Report | IN_PROGRESS | Evidence 哈希/完整性、Coverage、候选 Finding 与独立 LLM Judge 已有实现；生产级报告文件生成与交付闭环待完成 |
-| P15 | Web UI 联调与发布验收 | IN_PROGRESS | 中文 React/TypeScript 工作台、项目/证据/发现/覆盖视图及 API 已建立，CI 构建通过；浏览器全流程与实时事件验收待做 |
+| P0 | 工程基线与 CI | IN_PROGRESS | Go、Python、Web、PG18 CI 工作流存在；最近 Coverage 主线修复仍在重新验证，不能沿用旧 SHA 的成功结果 |
+| P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | main 当前有 29 组 Migration；最新稳定 Coverage/数据库集成修复需在当前 HEAD 重新通过 PG18 |
+| P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
+| P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
+| P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
+| P6 | Model Gateway | PARTIAL | Provider/Model 管理、凭据加密、模型能力路由和调用适配器已存在；真实外部 Provider 端到端验证未完成 |
+| P7 | AI Orchestrator | PARTIAL | LLM 计划生成/校验/持久化、历史上下文、Coverage/Evidence/Finding 输入与有界 Run 级重规划已接入；连续多轮真实模型 E2E 仍需验收 |
+| P8 | Agent Runtime | PARTIAL | 固定基础 Definition、Run 作用域动态 Profile、不可变 Agent Snapshot、有界多轮模型/工具决策和预算已接入；Agent-to-Agent Delegation/Messaging、Checkpoint/Recovery 尚未完成 |
+| P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill 有严格 Registry、Profile allowlist 和不可信上下文隔离；用户 Skill 导入/审批/版本/隔离执行与完整 Memory 生命周期仍待验收 |
+| P10 | Policy Engine | PARTIAL | 拒绝优先 R0/R1/R2/R3 决策、R1 门禁及 Executor 数据库最后授权核验已接入；全工具面绕过测试仍待完成 |
+| P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
+| P12 | Docker / Kali / Executor | PARTIAL | 独立 Go Executor、Unix Socket、只读 DB 授权复核、DNS 固定 IPv4 和单一固定 Nmap Profile 已实现；真实 Docker/Kali 部署 E2E 未完成 |
+| P13 | 六大领域能力 | PARTIAL | Web 被动元数据和一个受控主动 TCP 指纹能力；API/Cloud/APP/小程序/LLM 以静态制品审查为主，不代表六领域完整实战 |
+| P14 | Evidence / Finding / Coverage / Report | PARTIAL | Evidence 完整性、候选 Finding、独立 LLM Judge、稳定跨计划 Coverage Key 和报告上下文存在；报告文件渲染/下载及完整闭环 E2E 未完成 |
+| P15 | 中文 Web 工作台与实时事件 | PARTIAL | React/TypeScript 工作台、项目/资产/发现/覆盖视图和活动事件基础存在；全流程浏览器 E2E、SSE 断线续传/实时 UI 验收未完成 |
 
-## 已完成并有自动化验证证据的事项
+## 主线已整合的关键实现
 
-- 已核实 `docs/specifications/` 中编号连续的 23 份正式方案；保留 `main` 规范基线，研发提交位于独立分支。
-- Go API、Orchestrator Worker、Agent Worker、专用 Executor 命令入口及 React/TypeScript/Python 工程均可由 CI 检查。
-- PostgreSQL 18 CI 空库成功执行当前全部 27 组 Migration，并通过现有认证、项目、模型与 Runtime 集成测试。
-- 认证基础包括 Argon2id、最低 8 位密码策略、一次性图形验证码、服务端 Session、CSRF 与验证码限速；尚未完成浏览器 E2E。
-- Model Gateway 已具备 Provider/Model 管理、凭据加密、模型发现、Provider 测试、模型能力选择与适配器调用代码；测试环境使用确定性模型/Stub，不代表已使用用户的真实 API Key。
-- Orchestrator 生成结构化计划，Go 代码校验任务 Agent Profile、Capability 和授权 Target；Agent Worker 通过 Tool Gateway 请求工具执行。
-- Finding 不由工具输出直接确认为漏洞：Agent 只能提交候选项；独立 Finding Judge 读取完整性有效的 Evidence 后由 LLM 作出 CONFIRMED / REJECTED / NEEDS_REVIEW 判断。
-- Skill Runtime：7 个内置 Skill 文档通过严格 Front Matter 校验，Agent Profile `allowed_skills` 是唯一加载白名单；只加载当前 Task 已声明 Capability 对应的 Skill，并在规划/分析提示词中作为不可信流程指导传入，不能授权、增加 Capability 或覆盖 Policy。
-- Tool Gateway 保存工具输出 Evidence 并记录哈希；策略采用确定性 Go 门禁，不将 LLM 输出当成授权。
-- 新增专用 `guiche-executor` 进程。Worker 只连接受权限保护的 Unix Socket；Docker Socket 只由专用 Go Docker Manager 进程访问，不挂载给 Agent、Python Executor 或 Kali 容器。
-- 新增一个固定参数、单一授权主机的 TCP Top-100 Nmap Service Fingerprint 能力。目标来自有效授权 Scope；忽略模型传入的命令/目标参数；不开放通用 Shell、漏洞利用脚本、UDP、口令攻击或 DoS。
-- API/Worker 不直接打开 Docker Engine Socket；Executor 通过固定结构请求调用 Manager，Unix Socket 使用受限路径和文件权限。
-- 当前 CI #666 全部通过：Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web checks。该运行包含 Skill Registry、Agent Prompt 信任边界测试、PG18 七个 Agent Profile 的 Skill 白名单断言。证据索引记录了运行链接和提交 SHA。
+- PR #11 已将整合分支合入 main；旧 PR #7/#9 已关闭并标记为 superseded，避免将过时的 Profile 实现或重复 Migration 再合并。
+- 29 组 PostgreSQL Migration：包括内置 Skill allowlist、项目/Run 作用域动态 Agent Profile，以及受限多轮决策预算。
+- Planner 将历史计划、既有 Task、Coverage、Evidence、Finding 摘要带入重规划；REPLAN_COUNT 有明确预算上限。
+- 动态专业 Agent 从静态基础 Definition 继承 Capability/Skill/Schema/预算，只能收窄；Agent Run 使用不可变 Profile、Capability、Budget 快照。
+- Agent 在受限轮次内读取最新 Tool Result/Evidence，再决定下一项已注册 Capability 或停止；模型调用同时受 Task 与 Runtime 预算约束。
+- Coverage 采用与 Task UUID 无关的稳定 Key；Agent 输出校验将 Key 绑定到当前 Task 的 Domain、TargetRefs 和 CompletionCriteria，跨计划不会重新生成同一测试维度的身份。
+- 独立 Executor 从只读 DB 角色重新验证 Tool Run、Policy Decision、Lease、授权与精确 INCLUDE/EXCLUDE；域名必须解析到唯一 IPv4，解析 IP 也必须明确授权，Nmap 不进行容器内 DNS 解析。
+- Executor 和 Worker 的 systemd 配置分开管理环境文件；Executor 专属 Docker 组只通过其 systemd 单元授予，不应把服务账号持久加入宿主 Docker 组。
 
-## 尚未达到 V1.0 的关键事项
+## 尚未达到 V1.0 的关键缺口
 
-1. 六大领域必须从当前静态审查/单个 Web 主动能力，扩展为逐领域、可复现、受授权控制、证据闭环的能力矩阵。
-2. 实际 Kali 镜像须由构建流程生成、扫描、固定 Digest，并在真实 Docker Daemon 上测试容器网络、代理、隔离、资源上限、停止和清理。
-3. 真实模型 Provider 需配置后测试结构化规划、工具调用决策、重规划、独立 Finding Judge 与预算路由。
-4. Agent Runtime 需补齐覆盖缺口驱动的多轮规划、停止条件、动态专家 Agent 生命周期、并发调度与恢复验收。
-5. Skill 导入/审核/版本/激活、Knowledge 信任与检索、Memory 生命周期需按第 17 份方案完整验收。
-6. 统一活动时间线需完成 Outbox 发布、SSE 断线恢复、顺序/游标和 UI 实时联调。
-7. Report/Artifact 需完成快照一致性与 Markdown/HTML/PDF/DOCX 等实际文件生成、哈希和下载流程。
-8. 完成真实浏览器 E2E、项目删除、安装/升级/故障恢复和整体安全加固。
-9. 当前会话没有连接用户本地 Docker/Kali/网络环境，因此不记录任何本地真实目标测试为通过。真实目标测试由用户在其本地、对明确授权的目标执行。
+1. 六大领域需有逐领域的实战能力矩阵、可复现测试、Evidence 和 Coverage 验收。
+2. 真实 Digest 固定 Kali 镜像、Docker Daemon 网络/代理/资源限制/停止/清理尚未在用户部署环境验证。
+3. 真实模型供应商和长流程模型路由、预算、超时/重试/错误回退尚未完成用户环境 E2E。
+4. Agent-to-Agent Parent/Child/Peer 委派、消息信任级别、循环检测、深度预算、取消/暂停/Checkpoint/Recovery 尚未完成。
+5. 用户 Skill ZIP 导入、审核、版本管理、启停、隔离执行及完整 Memory 生命周期尚未完成。
+6. 报告 Snapshot 与 Markdown/HTML/PDF/DOCX 文件实际生成、哈希、权限及下载闭环尚未完成。
+7. 浏览器登录、三栏工作台、SSE 实时事件、断线续传、窄屏布局和全流程 E2E 尚未完成。
+8. 目标 Linux 的安装/升级/服务故障恢复、最终安全审计与真实 Docker/Kali E2E 尚未完成。
 
 ## 验收原则
 
-- `IMPLEMENTED` 表示代码存在；`CI_VERIFIED` 只表示表中列出的自动化工作流通过；二者均不自动等于完整模块 `VERIFIED`。
-- Fake Engine、Stub Model、静态制品审查不得冒充真实 Docker、真实模型、动态实测或全领域覆盖。
-- 本文件未将任何完整 P0–P15 阶段标记为最终 `VERIFIED`。完整 V1.0 发布门禁继续由 `release-readiness.md` 控制。
+- `IMPLEMENTED` 表示代码存在；`CI_VERIFIED` 只表示指定 SHA 的指定自动化工作流成功；两者都不等于完整业务模块 `VERIFIED`。
+- Fake Engine、Stub Model 和静态制品分析不得冒充真实 Docker、真实模型、动态实测或全领域覆盖。
+- 当前任何 P0–P15 阶段都不得仅因整合完成而自动标记最终 `VERIFIED`。
