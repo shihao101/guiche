@@ -1,16 +1,16 @@
 # 鬼車 V1.0 测试证据索引
 
 最后更新：2026-12-14
-研发分支：`work/v1.0-foundation`
+主线：`main`
 
 本文件只记录实际执行过的测试与可复核证据。源码存在、Mock 成功或 CI 某一 Job 通过，不代表完整产品模块已验收。
 
 | 证据编号 | 模块 | 命令 / 工作流 | 状态 | 证据与边界 |
 |---|---|---|---|---|
-| GQ-EVID-P00-001 | Go 工程、静态检查、Race 单测和构建 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；提交 `9322b1c7d2b6a52cbea41c8096c30874d37d5678` |
+| GQ-EVID-P00-001 | Go 工程、静态检查、Race 单测和构建 | GitHub Actions Guiche CI | PASSED | [CI](https://github.com/shihao101/guiche/actions/runs/49316714894)；提交 `9322b1c7d2b6a52cbea41c8096c30874d37d5678` |
 | GQ-EVID-P00-002 | Python Executor 协议 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；严格请求协议测试，不代表真实目标执行 |
 | GQ-EVID-P00-003 | Web 类型检查与生产构建 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；无浏览器 E2E |
-| GQ-EVID-P02-001 | PostgreSQL 18 Migration 与既有集成测试 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；当前 27 组 Migration 在 CI 空库执行成功 |
+| GQ-EVID-P02-001 | PostgreSQL 18 Migration 与既有集成测试 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；当前 29 组 Migration 在 CI 空库执行成功 |
 | GQ-EVID-P12-001 | Docker Manager 固定工具参数、输入拒绝与容器生命周期 | `go test -race ./internal/dockerexec`（CI #666） | PASSED | 使用 Fake Engine；未连接真实 Docker Daemon |
 | GQ-EVID-P12-002 | Kali Tool Gateway 授权范围门禁 | `go test -race ./internal/toolgateway`（CI #666） | PASSED | 测试未授权/多目标/排除范围/模型伪造参数拒绝 |
 | GQ-EVID-P12-003 | 专用 Executor Unix Socket 协议 | `go test -race ./internal/dockerexec`（CI #666） | PASSED | 测试 UDS 往返、0660 权限、活动 Socket 不可替换、关闭清理、未知 JSON 字段拒绝 |
