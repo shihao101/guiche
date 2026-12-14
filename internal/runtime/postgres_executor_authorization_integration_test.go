@@ -142,9 +142,9 @@ func assertPostgresKaliExecutionAuthorization(
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", excludedScopeID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", excludedIPScopeID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "UPDATE tasks SET target_refs = $3::jsonb, required_capabilities = $4::jsonb WHERE id = $1 AND project_id = $2",
-			taskID, projectID, originalTaskTargets, originalTaskCapabilities)
+			taskID, projectID, string(originalTaskTargets), string(originalTaskCapabilities))
 		_, _ = pool.Exec(cleanupCtx, "UPDATE agent_runs SET capability_snapshot = $3::jsonb WHERE id = $1 AND project_id = $2",
-			agentRunID, projectID, originalAgentCapabilities)
+			agentRunID, projectID, string(originalAgentCapabilities))
 	})
 
 	authorizer, err := dockerexec.NewPostgresExecutionAuthorizer(pool)
