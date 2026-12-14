@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -191,14 +190,14 @@ func assertPostgresKaliExecutionAuthorization(
 	`, taskID, projectID, agentRunID).Scan(&restoredTargets, &restoredTaskCapabilities, &restoredAgentCapabilities); err != nil {
 		t.Fatalf("verify test fixture restoration: %v", err)
 	}
-	if !jsonEqual(restoredTargets, originalTaskTargets) ||
-		!jsonEqual(restoredTaskCapabilities, originalTaskCapabilities) ||
-		!jsonEqual(restoredAgentCapabilities, originalAgentCapabilities) {
-		t.Fatal(fmt.Sprintf("authorization integration test failed to restore Task/Agent snapshots"))
+	if !executorAuthorizationJSONEqual(restoredTargets, originalTaskTargets) ||
+		!executorAuthorizationJSONEqual(restoredTaskCapabilities, originalTaskCapabilities) ||
+		!executorAuthorizationJSONEqual(restoredAgentCapabilities, originalAgentCapabilities) {
+		t.Fatal("authorization integration test failed to restore Task/Agent snapshots")
 	}
 }
 
-func jsonEqual(left, right []byte) bool {
+func executorAuthorizationJSONEqual(left, right []byte) bool {
 	var leftValue any
 	var rightValue any
 	if json.Unmarshal(left, &leftValue) != nil || json.Unmarshal(right, &rightValue) != nil {
