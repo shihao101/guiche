@@ -12,7 +12,7 @@ type DecisionType string
 
 const (
 	DecisionAutoAllowed       DecisionType = "AUTO_ALLOWED"
-	DecisionApprovalRequired DecisionType = "APPROVAL_REQUIRED"
+	DecisionApprovalRequired  DecisionType = "APPROVAL_REQUIRED"
 	DecisionDenied            DecisionType = "DENIED"
 	DecisionDeniedUnsupported DecisionType = "DENIED_UNSUPPORTED"
 )
@@ -31,12 +31,12 @@ const (
 type OperationClass string
 
 const (
-	OperationReadOnly       OperationClass = "READ_ONLY"
-	OperationControlled     OperationClass = "CONTROLLED_ACTIVE"
-	OperationStateChanging  OperationClass = "STATE_CHANGE"
-	OperationDestructive    OperationClass = "DESTRUCTIVE"
+	OperationReadOnly        OperationClass = "READ_ONLY"
+	OperationControlled      OperationClass = "CONTROLLED_ACTIVE"
+	OperationStateChanging   OperationClass = "STATE_CHANGE"
+	OperationDestructive     OperationClass = "DESTRUCTIVE"
 	OperationDenialOfService OperationClass = "DENIAL_OF_SERVICE"
-	OperationCredential     OperationClass = "CREDENTIAL_ATTACK"
+	OperationCredential      OperationClass = "CREDENTIAL_ATTACK"
 	OperationOTICS           OperationClass = "OT_ICS"
 	OperationUnknown         OperationClass = "UNKNOWN"
 )
@@ -67,11 +67,11 @@ type ApprovalSnapshot struct {
 // It must not be populated from an LLM plan without independent validation.
 type EvaluationInput struct {
 	PrincipalAuthenticated bool
-	ProjectActive           bool
-	AuthorizationActive     bool
-	CapabilityRegistered    bool
-	ToolRegistered          bool
-	BudgetAvailable         bool
+	ProjectActive          bool
+	AuthorizationActive    bool
+	CapabilityRegistered   bool
+	ToolRegistered         bool
+	BudgetAvailable        bool
 
 	ProjectID       string
 	AuthorizationID string
@@ -90,19 +90,19 @@ type EvaluationInput struct {
 }
 
 type Decision struct {
-	Type                DecisionType
-	ReasonCode          string
-	Reason              string
-	PolicyVersion       string
-	RequestFingerprint  string
-	TargetFingerprint   string
-	EvaluatedAt         time.Time
-	ApprovalRequired    bool
+	Type               DecisionType
+	ReasonCode         string
+	Reason             string
+	PolicyVersion      string
+	RequestFingerprint string
+	TargetFingerprint  string
+	EvaluatedAt        time.Time
+	ApprovalRequired   bool
 }
 
 type Engine struct {
-	policyVersion  string
-	r2AllowedKeys  map[string]struct{}
+	policyVersion string
+	r2AllowedKeys map[string]struct{}
 }
 
 func NewEngine(policyVersion string, r2AllowedCapabilityKeys []string) *Engine {

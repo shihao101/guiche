@@ -31,11 +31,11 @@ func TestValidatePasswordMaximumAndUTF8(t *testing.T) {
 func TestArgon2idHashAndVerify(t *testing.T) {
 	t.Parallel()
 	params := Argon2Params{
-		MemoryKiB:  8 * 1024,
-		Iterations: 1,
+		MemoryKiB:   8 * 1024,
+		Iterations:  1,
 		Parallelism: 1,
-		SaltLength: 16,
-		KeyLength:  32,
+		SaltLength:  16,
+		KeyLength:   32,
 	}
 	hash, err := hashPasswordWithParams("my-strong-password", params)
 	if err != nil {
@@ -66,11 +66,11 @@ func TestArgon2idRejectsMalformedOrExcessiveHashParameters(t *testing.T) {
 func TestPasswordHashUsesUniqueSalts(t *testing.T) {
 	t.Parallel()
 	params := Argon2Params{
-		MemoryKiB:  8 * 1024,
-		Iterations: 1,
+		MemoryKiB:   8 * 1024,
+		Iterations:  1,
 		Parallelism: 1,
-		SaltLength: 16,
-		KeyLength:  32,
+		SaltLength:  16,
+		KeyLength:   32,
 	}
 	first, err := hashPasswordWithParams("my-strong-password", params)
 	if err != nil {

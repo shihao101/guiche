@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	ErrLoginRejected     = errors.New("login failed; check the credentials and CAPTCHA, then try again")
-	ErrLoginRateLimited  = errors.New("login rate limit exceeded; try again later")
+	ErrLoginRejected      = errors.New("login failed; check the credentials and CAPTCHA, then try again")
+	ErrLoginRateLimited   = errors.New("login rate limit exceeded; try again later")
 	ErrCaptchaRateLimited = errors.New("CAPTCHA request rate limit exceeded; try again later")
 )
 

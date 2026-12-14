@@ -137,7 +137,6 @@ func durationOr(lookup lookupEnv, key string, fallback time.Duration) (time.Dura
 	return parsed, nil
 }
 
-
 // cfgCookieSecure defaults to Secure cookies in production while keeping local
 // HTTP development usable unless the operator explicitly overrides it.
 func cfgCookieSecure(lookup lookupEnv, fallback bool) bool {

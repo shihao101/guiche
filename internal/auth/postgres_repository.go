@@ -21,7 +21,7 @@ const (
 )
 
 var (
-	ErrUserNotFound               = errors.New("user not found")
+	ErrUserNotFound                = errors.New("user not found")
 	ErrBootstrapAlreadyInitialized = errors.New("initial platform owner is already configured")
 )
 
@@ -99,6 +99,7 @@ func (r *PostgresRepository) CreateCaptchaChallenge(
 	committed = true
 	return nil
 }
+
 // GetCaptchaImage exposes only a pending, unexpired challenge image.
 func (r *PostgresRepository) GetCaptchaImage(ctx context.Context, id string, clientBindingHash []byte) ([]byte, error) {
 	if id == "" || len(clientBindingHash) != 32 {
