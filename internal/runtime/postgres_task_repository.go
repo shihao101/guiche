@@ -112,6 +112,11 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	if err := json.Unmarshal(capabilitiesJSON, &lease.RequiredCapabilities); err != nil {
 		return nil, fmt.Errorf("decode required Task capabilities: %w", err)
 	}
+	var profileBudgetDefaults map[string]int64
+	if err := json.Unmarshal(profileBudgetJSON, &profileBudgetDefaults); err != nil {
+		return nil, fmt.Errorf("decode Agent execution budget snapshot: %w", err)
+	}
+	lease.AgentBudget = executionBudgetFromProfile(profileBudgetDefaults)
 
 	var previousAgentRunID string
 	oldLeaseErr := tx.QueryRow(ctx, `
