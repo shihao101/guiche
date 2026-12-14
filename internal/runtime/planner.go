@@ -140,7 +140,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 		"constraints": []string{
 			"Only use exact target_ref values from included_targets.",
 			"Never add an excluded or unknown target.",
-			"Do not plan destructive, intrusive, brute-force, denial-of-service or high-volume tests.",
+			"Do not plan destructive, exploit, brute-force, denial-of-service, credential-attack or high-volume tests. A registered CONTROLLED_ACTIVE/R1 Capability may be planned only for an exact included authorization target and remains subject to a fresh Policy Engine decision immediately before execution.",
 			"Only use capability keys from available_capabilities. For each Task choose a suggested_agent_role from available_agent_profiles whose requested_capabilities include every task capability.",
 			"Create a dynamic_agent specialization only when it materially improves the Task. Its suggested_agent_role must name the exact base_definition; Go will generate a project- and Run-scoped profile.",
 			"A dynamic_agent may narrow but must never expand the base Definition capabilities or budget_defaults. It cannot add tools, skills, permissions, policies, shell commands, code, or network privileges.",
