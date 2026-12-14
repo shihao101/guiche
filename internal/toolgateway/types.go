@@ -8,6 +8,12 @@ import (
 	"github.com/shihao101/guiche/internal/evidence"
 )
 
+type TargetScope struct {
+	TargetType string
+	TargetValue string
+	NormalizedValue string
+}
+
 type Request struct {
 	RequestID          string
 	RuntimeRunID       string
@@ -24,8 +30,8 @@ type Request struct {
 	RequiredCapabilities []string
 	TargetRefs         []string
 	TaskTargetRefs     []string
-	IncludedScopes     []evidence.ScopeReference
-	ExcludedScopes    []evidence.ScopeReference
+	IncludedScopes     []TargetScope
+	ExcludedScopes    []TargetScope
 	Evidence           []evidence.Record
 	Parameters         map[string]any
 }
