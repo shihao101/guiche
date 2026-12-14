@@ -34,10 +34,10 @@
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
 | GQ-P03-AUTH-001 | Argon2id 密码哈希与 8 位最小密码策略 | CI_VERIFIED | 单元与 PostgreSQL 集成测试通过 CI #666；浏览器 E2E 待做 |
-| GQ-P03-AUTH-002 | 图形验证码生成、PNG 持久化、一次性消费 | IMPLEMENTED | 独立图片端点、客户端绑定，等待 PostgreSQL 18 集成 |
-| GQ-P03-AUTH-003 | 服务端 Session / CSRF Repository | IMPLEMENTED | 仅持久化 Token Hash；HTTP Cookie/CSRF 路由已写，等待集成验收 |
+| GQ-P03-AUTH-002 | 图形验证码生成、PNG 持久化、一次性消费 | CI_VERIFIED / IN_PROGRESS | 独立图片端点、客户端绑定和 PG18 集成测试通过；真实浏览器 E2E 待做 |
+| GQ-P03-AUTH-003 | 服务端 Session / CSRF Repository | CI_VERIFIED / IN_PROGRESS | 仅持久化 Token Hash；PG18 集成通过；Cookie/CSRF 浏览器 E2E 待做 |
 | GQ-P03-AUTH-004 | 首次管理员本地 CLI 初始化 | IMPLEMENTED | 无默认账号密码；需要 PostgreSQL 迁移完成 |
-| GQ-P03-AUTH-005 | CAPTCHA、登录、会话恢复、登出 HTTP API | IMPLEMENTED | 路由、Cookie、CSRF 已写；等待真实 PG18 + 浏览器 E2E |
+| GQ-P03-AUTH-005 | CAPTCHA、登录、会话恢复、登出 HTTP API | CI_VERIFIED / IN_PROGRESS | PG18 集成测试通过；完整浏览器 E2E 待做 |
 
 ## P10：Policy Engine（先行实现核心门禁）
 

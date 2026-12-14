@@ -7,9 +7,9 @@
 ## 核心运行与工程
 
 - [x] Go checks：格式化、Vet、Race 单测与构建通过 GitHub Actions CI #666。
-- [x] React + TypeScript：类型检查和生产构建通过 CI #610。
-- [x] Python Executor 请求协议测试通过 CI #610。
-- [x] PostgreSQL 18：当前 27 组 Migration 在 CI 空库执行成功；现有认证、项目、模型和 Runtime 集成测试通过 CI #610。
+- [x] React + TypeScript：类型检查和生产构建通过 CI #666。
+- [x] Python Executor 请求协议测试通过 CI #666。
+- [x] PostgreSQL 18：当前 27 组 Migration 在 CI 空库执行成功；现有认证、项目、模型和 Runtime 集成测试通过 CI #666。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
