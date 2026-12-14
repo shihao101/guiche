@@ -205,3 +205,10 @@ func ensureAuthorizationReference(input CreateAuthorizationInput) error {
 func newAuthorizationScopeID() (string, error) {
 	return identity.NewUUID()
 }
+
+func (s *Service) CheckProjectPermission(ctx context.Context, userID, projectID, permissionKey string) error {
+	if userID == "" || projectID == "" || permissionKey == "" {
+		return ErrInvalidInput
+	}
+	return s.repository.CheckProjectPermission(ctx, userID, projectID, permissionKey)
+}
