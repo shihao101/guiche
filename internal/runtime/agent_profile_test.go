@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/shihao101/guiche/internal/evidence"
@@ -133,7 +134,7 @@ func TestAgentToolCallFingerprintChangesWhenEvidenceChanges(t *testing.T) {
 
 func TestCompactAgentToolResultsBoundsPriorRoundContext(t *testing.T) {
 	results := []agentToolResult{
-		{CapabilityKey: "web.passive_surface_review", Status: "COMPLETED", Output: json.RawMessage(`{"detail":"` + string(make([]byte, 9000)) + `"}`)},
+		{CapabilityKey: "web.passive_surface_review", Status: "COMPLETED", Output: json.RawMessage(`{"detail":"` + strings.Repeat("x", 9000) + `"}`)},
 	}
 	compacted := compactAgentToolResults(results)
 	if len(compacted) != 1 || len(compacted[0].Output) >= len(results[0].Output) {
