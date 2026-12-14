@@ -11,6 +11,7 @@ func validAgentProfileTask() TaskProposal {
 			Objective: "Review the supplied API schema for authorization declarations and evidence gaps.",
 			InputRequirements: []string{"task", "authorization_scopes", "existing_evidence", "coverage_test_cases"},
 			RequiredCapabilities: []string{"api.schema_review"},
+			OutputSchema: "agent_task_execution.v1",
 		},
 	}
 }
