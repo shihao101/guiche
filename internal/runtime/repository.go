@@ -53,6 +53,7 @@ type ModelRequest struct {
 
 type ModelResponse struct {
 	RequestID    string
+	InvocationID string
 	Content      string
 	InputTokens  int64
 	OutputTokens int64
