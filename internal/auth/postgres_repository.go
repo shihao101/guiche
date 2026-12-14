@@ -535,3 +535,24 @@ func (r *PostgresRepository) BootstrapInitialAdmin(
 		WorkspaceID: input.WorkspaceID,
 	}, nil
 }
+
+func (r *PostgresRepository) HasPermission(ctx context.Context, userID, permissionKey string) (bool, error) {
+	var allowed bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM user_roles ur
+			JOIN roles role ON role.id = ur.role_id
+			JOIN role_permissions rp ON rp.role_id = role.id
+			JOIN permissions permission ON permission.id = rp.permission_id
+		WHERE ur.user_id = $1
+		  AND role.scope = 'PLATFORM'
+		  AND role.status = 'ACTIVE'
+		  AND permission.permission_key = $2
+		)
+	`, userID, permissionKey).Scan(&allowed)
+	if err != nil {
+		return false, fmt.Errorf("check platform permission: %w", err)
+	}
+	return allowed, nil
+}
