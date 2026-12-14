@@ -228,7 +228,7 @@ func (r *PostgresRepository) CreateCandidate(ctx context.Context, input Candidat
 
 func (r *PostgresRepository) ReviewCandidate(
 	ctx context.Context,
-	reviewerUserID, candidateID, decision, reason string,
+	reviewerUserID, projectID, candidateID, decision, reason string,
 ) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -239,8 +239,14 @@ func (r *PostgresRepository) ReviewCandidate(
 	err = tx.QueryRow(ctx, `
 		SELECT memory_id::text FROM memory_candidates
 		WHERE id = $1 AND review_status = 'PENDING'
+		  AND EXISTS (
+			SELECT 1 FROM memory_records memory
+			WHERE memory.id = memory_candidates.memory_id
+			  AND memory.project_id = $2
+		  AND memory.scope_type <> 'GLOBAL'
+		)
 		FOR UPDATE
-	`, candidateID).Scan(&memoryID)
+	`, candidateID, projectID).Scan(&memoryID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
