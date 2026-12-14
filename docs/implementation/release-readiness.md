@@ -2,14 +2,14 @@
 
 **当前结论：NOT READY**
 
-当前 main 已整合 29 组 Migration、动态 Agent Profile、Run 历史重规划及独立 Kali Executor；最近 Coverage 主线修复正在重新运行 CI，但六大领域实战能力、真实 Docker/Kali、真实模型、完整 Agent 多轮自主闭环、实时事件、报告交付、浏览器 E2E 和最终系统安全加固仍未全部通过。因此不能发布为完整 V1.0。
+main 提交 `e7b45ab` 的最新 CI Run #49343727407 四个 Job（Go、Python、Web、PostgreSQL 18）全部通过，29 组 Migration 和当前多轮 Agent 集成测试通过。但六大领域实战能力、真实 Docker/Kali、真实模型、Run 级自动 Coverage 重规划、Agent 间协作、实时事件、报告交付、浏览器 E2E 和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
 
 ## 核心运行与工程
 
-- [x] Go checks：格式化、Vet、Race 单测与构建通过 GitHub Actions CI #666。
-- [x] React + TypeScript：类型检查和生产构建通过 CI #666。
+- [x] Go checks：格式化、Vet、Race 单测与构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
+- [x] React + TypeScript：类型检查和生产构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
 - [x] Python Executor 请求协议测试通过 CI #666。
-- [x] PostgreSQL 18：当前 29 组 Migration 在 CI 空库执行成功；现有认证、项目、模型和 Runtime 集成测试通过 CI #666。
+- [x] PostgreSQL 18：29 组 Migration 及当前 Runtime 多轮 Agent 集成测试在 PostgreSQL 18 CI 空 Schema 通过 [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
@@ -18,7 +18,7 @@
 - [ ] 用户名 + 密码（最低 8 位）+ 图形验证码的完整浏览器流程通过 E2E。
 - [ ] Workspace / Project / Engagement / Authorization / Asset / Task 从 UI 到数据库的全生命周期通过 E2E。
 - [ ] 六大领域（Web、API、Cloud、APP、小程序、LLM）分别具备实测能力、覆盖矩阵、证据和报告验收；当前仅有局部能力，不能打勾。
-- [ ] Orchestrator 使用真实模型完成动态计划、任务依赖、执行反馈、有界多轮决策、Coverage 驱动的重规划和停止条件。
+- [ ] Orchestrator 使用真实模型完成动态计划、任务依赖、执行反馈、有界多轮决策、Agent 单 Task 内的 Evidence-driven 多轮决策和停止条件；Run 级全局 Coverage 自动触发新 Plan 尚未完成。
 - [ ] 固定基础 Agent 与动态专业 Agent 能根据任务创建/调度/终止，状态持久化并可恢复。
 - [x] 内置 Skill Registry 的 Front Matter、Profile allowlist、Domain/Capability 过滤与 Prompt 不可信上下文测试通过 CI #666。
 - [ ] 用户 Skill 的 ZIP 导入、审核、版本、激活/停用、Manifest/输入输出 Schema 和隔离执行通过测试。
@@ -37,7 +37,7 @@
 ## AI 判断、证据和交付
 
 - [ ] Finding Judge 使用真实模型，对完整性有效且来源可追溯的 Evidence 独立判断；工具输出不能直接成为 CONFIRMED。
-- [ ] 多轮 Agent 执行能识别覆盖缺口、根据新 Evidence 修订计划，并在预算/时间/授权边界内停止。
+- [ ] Run 级 Orchestrator 在全部 Task 结束后自动评估 Coverage 缺口、扣减 REPLAN_COUNT、重新入队并生成新 Plan，且在预算/时间/授权边界内停止。
 - [ ] Evidence 哈希、完整性、来源、项目隔离、不可变性与文件落盘一致性通过测试。
 - [ ] Coverage 状态必须由真实执行与 Evidence 支撑，未执行项保持 NOT_TESTED/BLOCKED。
 - [ ] Report Snapshot、模板、Markdown/HTML/PDF/DOCX 实际生成、哈希、权限和下载流程通过验证。
