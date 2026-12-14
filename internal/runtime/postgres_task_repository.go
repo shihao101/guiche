@@ -123,6 +123,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		Objective: persistedTaskPlan.AgentProfile.Objective,
 		InputRequirements: append([]string(nil), persistedTaskPlan.AgentProfile.InputRequirements...),
 		RequiredCapabilities: append([]string(nil), persistedTaskPlan.AgentProfile.RequiredCapabilities...),
+		OutputSchema: persistedTaskPlan.AgentProfile.OutputSchema,
 	}
 	profileSnapshotJSON, err := json.Marshal(profileSnapshot)
 	if err != nil {
@@ -240,8 +241,8 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
 			"AGENT_DISPATCH_QUEUED", map[string]any{
 				"dispatch_id": dispatchID, "agent_run_id": agentRunID,
-				"task_id": lease.TaskID, "agent_name": lease.TaskRole,
-				"domain": lease.TaskDomain,
+				"task_id": lease.TaskID, "agent_name": persistedTaskPlan.AgentProfile.ProposedRole,
+				"base_agent_definition": lease.TaskRole, "domain": lease.TaskDomain,
 			}); err != nil {
 			return nil, err
 		}
@@ -466,7 +467,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		       task.project_id::text, task.engagement_id::text, task.title, task.description,
 		       task.domain, task.task_type, task.priority, task.suggested_agent_role,
 		       task.target_refs, task.required_capabilities, task.completion_criteria,
-		       profile.name, profile.version, profile.input_schema, profile.output_schema,
+		       profile.name, agent_run.definition_version, profile.input_schema, profile.output_schema,
 		       profile.budget_defaults, agent_run.profile_snapshot, agent_run.capability_snapshot,
 		       engagement.authorization_id::text
 		FROM tasks task
