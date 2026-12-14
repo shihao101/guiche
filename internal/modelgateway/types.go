@@ -102,6 +102,7 @@ type TokenUsage struct {
 
 type GenerateResponse struct {
 	RequestID         string        `json:"request_id"`
+	InvocationID      string        `json:"invocation_id"`
 	ProviderID        string        `json:"provider_id"`
 	ModelID           string        `json:"model_id"`
 	ProviderModelID   string        `json:"provider_model_id"`
