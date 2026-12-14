@@ -23,8 +23,8 @@
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
-| GQ-P02-DATA-001 | 核心领域数据库模型 | IMPLEMENTED | 已建 10 组 Migration；待 PG18 执行 |
-| GQ-P02-DATA-002 | Repository 接口与实现 | NOT_STARTED | pgx Repository、事务、项目隔离 |
+| GQ-P02-DATA-001 | 核心领域数据库模型 | IMPLEMENTED | 已建 13 组 Migration；待 PG18 执行 |
+| GQ-P02-DATA-002 | 认证 Repository 已实现；Workspace / Project 等业务 Repository 待实现 | IN_PROGRESS | pgx Repository、事务、项目隔离 |
 | GQ-P02-DATA-003 | 版本化 Migration Runner | IMPLEMENTED | advisory lock、checksum、单迁移事务；待集成测试 |
 | GQ-P02-DATA-004 | 活动事件与 Outbox 存储 | IMPLEMENTED | DDL 已建；待真实 Publisher / API |
 | GQ-P02-DATA-005 | 项目不可变路径与删除记录 | IMPLEMENTED | 路径触发器及删除 Job DDL；删除执行流程未接通 |
@@ -34,10 +34,10 @@
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
 | GQ-P03-AUTH-001 | Argon2id 密码哈希与 8 位最小密码策略 | IMPLEMENTED | 单元测试覆盖边界；等待 CI |
-| GQ-P03-AUTH-002 | 图形验证码生成、持久化、一次性消费 | IMPLEMENTED | PNG 与 challenge hash 单测；等待 PostgreSQL 18 集成 |
-| GQ-P03-AUTH-003 | 服务端 Session / CSRF Repository | IMPLEMENTED | 仅持久化 Token Hash；HTTP 路由未接通 |
+| GQ-P03-AUTH-002 | 图形验证码生成、PNG 持久化、一次性消费 | IMPLEMENTED | 独立图片端点、客户端绑定，等待 PostgreSQL 18 集成 |
+| GQ-P03-AUTH-003 | 服务端 Session / CSRF Repository | IMPLEMENTED | 仅持久化 Token Hash；HTTP Cookie/CSRF 路由已写，等待集成验收 |
 | GQ-P03-AUTH-004 | 首次管理员本地 CLI 初始化 | IMPLEMENTED | 无默认账号密码；需要 PostgreSQL 迁移完成 |
-| GQ-P03-AUTH-005 | 认证 HTTP API、Cookie 和 CSRF Middleware | NOT_STARTED | 登录、会话恢复、登出真实 API + 浏览器验收 |
+| GQ-P03-AUTH-005 | CAPTCHA、登录、会话恢复、登出 HTTP API | IMPLEMENTED | 路由、Cookie、CSRF 已写；等待真实 PG18 + 浏览器 E2E |
 
 ## P10：Policy Engine（先行实现核心门禁）
 

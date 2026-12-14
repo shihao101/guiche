@@ -8,23 +8,23 @@ import (
 func baseInput() EvaluationInput {
 	return EvaluationInput{
 		PrincipalAuthenticated: true,
-		ProjectActive:           true,
-		AuthorizationActive:     true,
-		CapabilityRegistered:    true,
-		ToolRegistered:          true,
-		BudgetAvailable:         true,
-		ProjectID:               "project-1",
-		AuthorizationID:         "authorization-1",
-		EngagementID:            "engagement-1",
-		TaskID:                  "task-1",
-		CapabilityKey:           "web.http.get",
-		OperationClass:          OperationReadOnly,
-		RiskClass:               RiskR0,
-		TargetRefs:              []string{"asset-1"},
-		AuthorizedRefs:          []string{"asset-1"},
-		ParametersHash:          "validated-parameters-hash",
-		PolicyVersion:           "policy-test",
-		EvaluatedAt:             time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
+		ProjectActive:          true,
+		AuthorizationActive:    true,
+		CapabilityRegistered:   true,
+		ToolRegistered:         true,
+		BudgetAvailable:        true,
+		ProjectID:              "project-1",
+		AuthorizationID:        "authorization-1",
+		EngagementID:           "engagement-1",
+		TaskID:                 "task-1",
+		CapabilityKey:          "web.http.get",
+		OperationClass:         OperationReadOnly,
+		RiskClass:              RiskR0,
+		TargetRefs:             []string{"asset-1"},
+		AuthorizedRefs:         []string{"asset-1"},
+		ParametersHash:         "validated-parameters-hash",
+		PolicyVersion:          "policy-test",
+		EvaluatedAt:            time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -97,7 +97,8 @@ func TestR2RequiresExplicitAllowlistAndApproval(t *testing.T) {
 	input := baseInput()
 	input.OperationClass = OperationStateChanging
 	input.RiskClass = RiskR2
-	engine := NewEngine("policy-v1", []string{"approved.test.marker"})
+	input.CapabilityKey = "test.state.change"
+	engine := NewEngine("policy-v1", []string{"test.state.change"})
 
 	pending := engine.Evaluate(input)
 	if pending.Type != DecisionApprovalRequired {
@@ -129,7 +130,8 @@ func TestR2ApprovalCannotBeReusedForDifferentParameters(t *testing.T) {
 	input := baseInput()
 	input.OperationClass = OperationStateChanging
 	input.RiskClass = RiskR2
-	engine := NewEngine("policy-v1", []string{"approved.test.marker"})
+	input.CapabilityKey = "test.state.change"
+	engine := NewEngine("policy-v1", []string{"test.state.change"})
 
 	first := engine.Evaluate(input)
 	input.Approval = &ApprovalSnapshot{
@@ -187,4 +189,3 @@ func TestEvaluateDeniesMissingAuthorizationIdentity(t *testing.T) {
 		t.Fatalf("missing authorization ID must be denied: %+v", result)
 	}
 }
-

@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -64,6 +65,56 @@ func TestPostgres18AuthenticationBootstrapAndIPRateLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	captchaID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	captchaAnswerHash := bytes.Repeat([]byte{0x31}, 32)
+	captchaBindingHash := bytes.Repeat([]byte{0x42}, 32)
+	captchaImage := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+	if err := repository.CreateCaptchaChallenge(
+		ctx, captchaID, captchaAnswerHash, captchaBindingHash, captchaImage,
+		"198.51.100.78", 2*time.Minute, 5,
+	); err != nil {
+		t.Fatalf("persist CAPTCHA challenge: %v", err)
+	}
+	storedImage, err := repository.GetCaptchaImage(ctx, captchaID, captchaBindingHash)
+	if err != nil || !bytes.Equal(storedImage, captchaImage) {
+		t.Fatalf("load pending CAPTCHA image: equal=%v error=%v", bytes.Equal(storedImage, captchaImage), err)
+	}
+	validCaptcha, err := repository.ConsumeCaptchaChallenge(ctx, captchaID, captchaAnswerHash, captchaBindingHash)
+	if err != nil || !validCaptcha {
+		t.Fatalf("consume valid CAPTCHA challenge: valid=%v error=%v", validCaptcha, err)
+	}
+	expiredImage, err := repository.GetCaptchaImage(ctx, captchaID, captchaBindingHash)
+	if err != nil || expiredImage != nil {
+		t.Fatalf("consumed CAPTCHA image must not be retrievable: image_bytes=%d error=%v", len(expiredImage), err)
+	}
+
+	for attempt := 0; attempt < int(captchaIPThreshold)-1; attempt++ {
+		challengeID, err := identity.NewUUID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.CreateCaptchaChallenge(
+			ctx, challengeID, captchaAnswerHash, captchaBindingHash, captchaImage,
+			"198.51.100.79", 2*time.Minute, 5,
+		); err != nil {
+			t.Fatalf("create CAPTCHA challenge %d in IP rate-limit window: %v", attempt+1, err)
+		}
+	}
+	limitedChallengeID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.CreateCaptchaChallenge(
+		ctx, limitedChallengeID, captchaAnswerHash, captchaBindingHash, captchaImage,
+		"198.51.100.79", 2*time.Minute, 5,
+	); err != ErrCaptchaRateLimited {
+		t.Fatalf("CAPTCHA request beyond per-IP threshold error = %v, want ErrCaptchaRateLimited", err)
+	}
+
 	created, err := BootstrapFirstAdministrator(ctx, repository, " RootAdmin ", "password-123")
 	if err != nil {
 		t.Fatalf("bootstrap first administrator: %v", err)

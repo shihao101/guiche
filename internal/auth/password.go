@@ -19,19 +19,19 @@ const (
 )
 
 type Argon2Params struct {
-	MemoryKiB  uint32
-	Iterations uint32
+	MemoryKiB   uint32
+	Iterations  uint32
 	Parallelism uint8
-	SaltLength uint32
-	KeyLength  uint32
+	SaltLength  uint32
+	KeyLength   uint32
 }
 
 var DefaultArgon2Params = Argon2Params{
-	MemoryKiB:  64 * 1024,
-	Iterations: 3,
+	MemoryKiB:   64 * 1024,
+	Iterations:  3,
 	Parallelism: 1,
-	SaltLength: 16,
-	KeyLength:  32,
+	SaltLength:  16,
+	KeyLength:   32,
 }
 
 // ValidatePassword enforces the user-approved minimum of eight characters.
@@ -144,11 +144,11 @@ func parsePasswordHash(encoded string) (Argon2Params, []byte, []byte, error) {
 	}
 
 	params := Argon2Params{
-		MemoryKiB: memory,
-		Iterations: iterations,
+		MemoryKiB:   memory,
+		Iterations:  iterations,
 		Parallelism: uint8(parallelism),
-		SaltLength: uint32(len(salt)),
-		KeyLength: uint32(len(expected)),
+		SaltLength:  uint32(len(salt)),
+		KeyLength:   uint32(len(expected)),
 	}
 	return params, salt, expected, nil
 }
@@ -184,4 +184,3 @@ func PasswordHashParameters(encoded string) (Argon2Params, error) {
 	}
 	return params, nil
 }
-

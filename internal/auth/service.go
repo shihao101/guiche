@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -13,7 +12,11 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 )
 
-var ErrLoginRejected = errors.New("login failed; check the credentials and CAPTCHA, then try again")
+var (
+	ErrLoginRejected      = errors.New("login failed; check the credentials and CAPTCHA, then try again")
+	ErrLoginRateLimited   = errors.New("login rate limit exceeded; try again later")
+	ErrCaptchaRateLimited = errors.New("CAPTCHA request rate limit exceeded; try again later")
+)
 
 type ServiceConfig struct {
 	HMACKey            []byte
@@ -31,7 +34,7 @@ type Service struct {
 
 type CaptchaChallenge struct {
 	ID        string
-	ImageData string
+	ImageURL  string
 	ExpiresAt time.Time
 }
 
@@ -97,8 +100,8 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 	if strings.TrimSpace(clientBinding) == "" {
 		return CaptchaChallenge{}, errors.New("client binding is required")
 	}
-	if ipAddress != "" && net.ParseIP(ipAddress) == nil {
-		return CaptchaChallenge{}, errors.New("invalid client IP address")
+	if net.ParseIP(ipAddress) == nil {
+		return CaptchaChallenge{}, errors.New("valid client IP address is required for CAPTCHA rate limiting")
 	}
 
 	challengeID, err := identity.NewUUID()
@@ -118,7 +121,7 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 		return CaptchaChallenge{}, err
 	}
 	if err := s.repository.CreateCaptchaChallenge(
-		ctx, challengeID, answerHash, bindingHash, ipAddress,
+		ctx, challengeID, answerHash, bindingHash, pngData, ipAddress,
 		s.config.CaptchaTTL, s.config.CaptchaMaxAttempts,
 	); err != nil {
 		return CaptchaChallenge{}, err
@@ -126,9 +129,21 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 
 	return CaptchaChallenge{
 		ID:        challengeID,
-		ImageData: "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngData),
+		ImageURL:  "/api/v1/auth/captcha/" + challengeID + "/image",
 		ExpiresAt: time.Now().Add(s.config.CaptchaTTL).UTC(),
 	}, nil
+}
+
+// GetCaptchaImage returns an image only while its challenge is pending and unexpired.
+func (s *Service) GetCaptchaImage(ctx context.Context, challengeID string, clientBinding string) ([]byte, error) {
+	if strings.TrimSpace(challengeID) == "" || strings.TrimSpace(clientBinding) == "" {
+		return nil, errors.New("CAPTCHA challenge ID and client binding are required")
+	}
+	bindingHash, err := ClientBindingFingerprint(s.config.HMACKey, clientBinding)
+	if err != nil {
+		return nil, err
+	}
+	return s.repository.GetCaptchaImage(ctx, challengeID, bindingHash)
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, error) {
@@ -149,13 +164,17 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		return LoginResult{}, err
 	}
 	if limited {
-		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginRateLimited, input.RequestID)
-		return LoginResult{}, ErrLoginRejected
+		if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginRateLimited, input.RequestID); err != nil {
+			return LoginResult{}, err
+		}
+		return LoginResult{}, ErrLoginRateLimited
 	}
 
 	answerHash, err := HashCaptchaAnswer(s.config.HMACKey, input.CaptchaID, input.CaptchaAnswer)
 	if err != nil {
-		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginCaptchaFailure, input.RequestID)
+		if recordErr := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginCaptchaFailure, input.RequestID); recordErr != nil {
+			return LoginResult{}, recordErr
+		}
 		return LoginResult{}, ErrLoginRejected
 	}
 	bindingHash, err := ClientBindingFingerprint(s.config.HMACKey, input.ClientBinding)
@@ -181,7 +200,9 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	}
 	if errors.Is(findErr, ErrUserNotFound) {
 		_ = VerifyPassword(s.dummyHash, input.Password)
-		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginPasswordFailure, input.RequestID)
+		if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginPasswordFailure, input.RequestID); err != nil {
+			return LoginResult{}, err
+		}
 		return LoginResult{}, ErrLoginRejected
 	}
 

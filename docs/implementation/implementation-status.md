@@ -1,6 +1,6 @@
 # 鬼車 V1.0 实施状态
 
-当前阶段：P0 工程基线与 P2 数据库基础并行推进
+当前阶段：P0 / P1 工程基线、P2 PostgreSQL 和 P3 认证基础实现并行推进
 研发分支：work/v1.0-foundation
 最后更新：2026-12-14
 
@@ -33,7 +33,7 @@
 - [x] 建立 React + TypeScript 纵向优先中文工作台骨架。
 - [x] 建立 Python 严格请求信封协议；未知操作默认拒绝。
 - [x] 建立 Go Policy Engine 第一版确定性评估器与单元测试。
-- [x] 建立 000001～000012 共 12 组 PostgreSQL Migration 文件。
+- [x] 建立 000001～000013 共 13 组 PostgreSQL Migration 文件。
 - [x] 建立嵌入式 Migration Runner、advisory lock、事务与 SHA-256 校验。
 - [x] 建立人工对话控制台 Human Message 来源门禁数据库触发器。
 - [x] 建立 PostgreSQL 18 CI integration job 和关键约束集成测试。
@@ -41,7 +41,10 @@
 - [ ] Migration 尚未在真实 PostgreSQL 18 环境执行确认。
 - [x] 建立 Argon2id 密码哈希、8 位最小密码策略、图形验证码生成与一次性校验、服务端 Session Repository。
 - [x] 建立首次管理员交互式 CLI 初始化入口；无默认账号密码，明文密码不作为命令行参数。
-- [ ] 认证服务尚未接入 HTTP API；通用 Repository、Workspace/Project API、Model Gateway、Agent Runtime、Tool Gateway 尚未接通。
+- [x] 认证 HTTP 路由已接入 API 服务：CAPTCHA/PNG、登录、Session 查询、CSRF 退出；API 启动连接 PostgreSQL 并检查 Schema 版本。
+- [x] CAPTCHA PNG 只允许相同客户端绑定读取，并在一次性消费或到期后禁止读取。
+- [x] CAPTCHA 创建按 IP + 10 分钟窗口限速，使用 PostgreSQL advisory lock 防止并发绕过。
+- [ ] 认证 HTTP 全链路尚待 PostgreSQL 18 集成与浏览器 E2E 验收；Workspace/Project API、Model Gateway、Agent Runtime、Tool Gateway 尚未接通。
 
 ## 验收状态
 

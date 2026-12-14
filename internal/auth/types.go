@@ -10,13 +10,13 @@ type User struct {
 }
 
 type SessionRecord struct {
-	ID           string
-	UserID       string
-	Username     string
-	Status       string
+	ID            string
+	UserID        string
+	Username      string
+	Status        string
 	CSRFTokenHash []byte
-	ExpiresAt    time.Time
-	LastSeenAt   time.Time
+	ExpiresAt     time.Time
+	LastSeenAt    time.Time
 }
 
 type LoginOutcome string
@@ -39,6 +39,6 @@ type BootstrapInput struct {
 }
 
 type BootstrapResult struct {
-	User      User
+	User        User
 	WorkspaceID string
 }

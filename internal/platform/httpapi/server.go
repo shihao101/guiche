@@ -13,6 +13,8 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/platform/config"
 )
 
@@ -26,6 +28,11 @@ type ReadinessCheck struct {
 	Check func(context.Context) error
 }
 
+type Dependencies struct {
+	Authentication *auth.Service
+	Projects       *project.Service
+}
+
 type Server struct {
 	httpServer *http.Server
 	logger     *slog.Logger
@@ -34,6 +41,16 @@ type Server struct {
 }
 
 func New(cfg config.Config, build BuildInfo, logger *slog.Logger, checks ...ReadinessCheck) *Server {
+	return NewWithDependencies(cfg, build, logger, Dependencies{}, checks...)
+}
+
+func NewWithDependencies(
+	cfg config.Config,
+	build BuildInfo,
+	logger *slog.Logger,
+	dependencies Dependencies,
+	checks ...ReadinessCheck,
+) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -47,6 +64,12 @@ func New(cfg config.Config, build BuildInfo, logger *slog.Logger, checks ...Read
 	mux.HandleFunc("GET /health/live", server.live)
 	mux.HandleFunc("GET /health/ready", server.ready)
 	mux.HandleFunc("GET /version", server.version)
+	if dependencies.Authentication != nil {
+		registerAuthRoutes(mux, dependencies.Authentication, cfg.CookieSecure, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil {
+		registerProjectRoutes(mux, dependencies.Authentication, dependencies.Projects, logger)
+	}
 
 	server.httpServer = &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -144,7 +144,7 @@ FOR EACH ROW EXECUTE FUNCTION protect_builtin_role_identity();
 CREATE FUNCTION prevent_builtin_role_delete()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-AS $
+AS $$
 BEGIN
     IF OLD.is_builtin THEN
         RAISE EXCEPTION 'built-in roles cannot be deleted'
@@ -152,7 +152,7 @@ BEGIN
     END IF;
     RETURN OLD;
 END;
-$;
+$$;
 
 CREATE TRIGGER trg_builtin_role_delete
 BEFORE DELETE ON roles
