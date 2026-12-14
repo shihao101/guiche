@@ -16,6 +16,7 @@
 | GQ-KNOWN-009 | Web UI 尚未通过完整浏览器 E2E | CI 类型检查/生产构建通过，不等于工作台真实 API、活动流、操作和窄屏流程全部可用 | OPEN | 使用 PostgreSQL 18、真实模型配置和测试项目执行浏览器端到端验收 |
 | GQ-KNOWN-010 | 最终系统安全加固与生产运维验收尚未完成 | 暂不能将当前研发分支视为可直接部署的安全生产版本 | OPEN | 完成威胁建模、安全配置、权限隔离、凭据处理、审计、升级/故障恢复和回归测试 |
 | GQ-KNOWN-011 | 用户本地真实 Docker/Kali 和真实目标测试尚未执行 | 当前 CI 只证明 Fake Engine/自建数据及 PG18 工作流通过 | USER_LOCAL_REQUIRED | 由用户在本地准备固定 Digest Kali 镜像和授权测试资产后执行，保存环境和执行证据 |
+| GQ-KNOWN-012 | Executor 最后授权校验依赖数据库中的 Policy Decision / Tool Run 记录 | 需要证明普通 Worker 数据库身份不能伪造 `AUTO_ALLOWED` R1 决策或重写执行记录；否则 Worker 失陷时数据库复核仍可能被伪造数据欺骗 | OPEN | 将 Policy Decision/Tool Run 写入权与 Worker 普通业务 DB 身份隔离，或引入独立、不可伪造的签发/验证边界；补充 Worker 失陷模型的 PostgreSQL 权限与绕过测试 |
 
 ## 已解决的旧阻塞
 
