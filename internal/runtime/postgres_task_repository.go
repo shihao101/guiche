@@ -51,8 +51,21 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		JOIN agent_profiles profile ON profile.name = task.suggested_agent_role
 			AND profile.enabled = TRUE
 			AND profile.domain IN (task.domain, 'GENERAL')
+		LEFT JOIN task_budgets budget ON budget.task_id = task.id AND budget.project_id = task.project_id
 		WHERE task.runtime_run_id IS NOT NULL
-		  AND task.status IN ('READY', 'CREATED')
+		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
+		  AND (
+			task.status IN ('READY', 'CREATED')
+			OR (
+				task.status = 'RUNNING'
+				AND EXISTS (
+					SELECT 1 FROM task_leases expired_lease
+					WHERE expired_lease.task_id = task.id
+					  AND expired_lease.project_id = task.project_id
+					  AND expired_lease.leased_until <= NOW()
+				)
+			)
+		  )
 		  AND NOT EXISTS (
 			SELECT 1 FROM task_dependencies dependency
 			JOIN tasks prerequisite ON prerequisite.id = dependency.depends_on_task_id
@@ -64,6 +77,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		  AND NOT EXISTS (
 			SELECT 1 FROM task_leases active_lease
 			WHERE active_lease.task_id = task.id
+			  AND active_lease.project_id = task.project_id
 			  AND active_lease.leased_until > NOW()
 		  )
 		ORDER BY task.priority DESC, task.created_at, task.id
@@ -78,13 +92,40 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("select ready authorized task: %w", err)
+		return nil, fmt.Errorf("select ready authorized Task: %w", err)
 	}
 	if err := json.Unmarshal(targetsJSON, &lease.TaskTargets); err != nil {
-		return nil, fmt.Errorf("decode task target references: %w", err)
+		return nil, fmt.Errorf("decode Task target references: %w", err)
 	}
 	if err := json.Unmarshal(capabilitiesJSON, &lease.RequiredCapabilities); err != nil {
-		return nil, fmt.Errorf("decode required task capabilities: %w", err)
+		return nil, fmt.Errorf("decode required Task capabilities: %w", err)
+	}
+
+	var previousAgentRunID string
+	oldLeaseErr := tx.QueryRow(ctx, `
+		SELECT COALESCE(agent_run_id::text, '')
+		FROM task_leases
+		WHERE task_id = $1 AND project_id = $2 AND leased_until <= NOW()
+		FOR UPDATE
+	`, lease.TaskID, lease.ProjectID).Scan(&previousAgentRunID)
+	if oldLeaseErr != nil && !errors.Is(oldLeaseErr, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("load expired Task lease generation: %w", oldLeaseErr)
+	}
+	if previousAgentRunID != "" {
+		if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, previousAgentRunID); err != nil {
+			return nil, err
+		}
+		_, err := tx.Exec(ctx, `
+			UPDATE agent_runs
+			SET status = 'TIMED_OUT', error_code = 'TASK_LEASE_EXPIRED',
+			    error_summary = 'The prior Agent lease expired before task completion.',
+			    completed_at = NOW()
+			WHERE id = $1 AND project_id = $2
+			  AND status IN ('INITIALIZING', 'RUNNING', 'WAITING_MODEL', 'WAITING_TOOL')
+		`, previousAgentRunID, lease.ProjectID)
+		if err != nil {
+			return nil, fmt.Errorf("mark previous Agent Run timed out: %w", err)
+		}
 	}
 
 	err = tx.QueryRow(ctx, `
@@ -95,28 +136,11 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		    started_at = COALESCE(started_at, NOW()),
 		    updated_at = NOW()
 		WHERE id = $1 AND project_id = $2
-		  AND status IN ('READY', 'CREATED')
+		  AND status IN ('READY', 'CREATED', 'RUNNING')
 		RETURNING lease_generation
 	`, lease.TaskID, lease.ProjectID).Scan(&lease.Generation)
 	if err != nil {
-		return nil, fmt.Errorf("advance task lease generation: %w", err)
-	}
-	var expiresAt time.Time
-	if err := tx.QueryRow(ctx, `
-		INSERT INTO task_leases (
-			task_id, project_id, worker_id, lease_token_hash,
-			lease_generation, leased_until, heartbeat_at
-		) VALUES ($1, $2, $3, $4, $5, NOW() + ($6 * INTERVAL '1 second'), NOW())
-		ON CONFLICT (task_id) DO UPDATE
-		SET project_id = EXCLUDED.project_id,
-		    worker_id = EXCLUDED.worker_id,
-		    lease_token_hash = EXCLUDED.lease_token_hash,
-		    lease_generation = EXCLUDED.lease_generation,
-		    leased_until = EXCLUDED.leased_until,
-		    heartbeat_at = NOW()
-		RETURNING leased_until
-	`, lease.TaskID, lease.ProjectID, workerID, tokenHash[:], lease.Generation, leaseTTLSeconds).Scan(&expiresAt); err != nil {
-		return nil, fmt.Errorf("persist task lease: %w", err)
+		return nil, fmt.Errorf("advance Task lease fencing generation: %w", err)
 	}
 
 	agentRunID, err := identity.NewUUID()
@@ -124,11 +148,11 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		return nil, err
 	}
 	inputSnapshot, _ := json.Marshal(map[string]any{
-		"runtime_run_id":        lease.RuntimeRunID,
-		"task_id":               lease.TaskID,
-		"target_refs":           lease.TaskTargets,
+		"runtime_run_id": lease.RuntimeRunID,
+		"task_id": lease.TaskID,
+		"target_refs": lease.TaskTargets,
 		"required_capabilities": lease.RequiredCapabilities,
-		"domain":                lease.TaskDomain,
+		"domain": lease.TaskDomain,
 	})
 	_, err = tx.Exec(ctx, `
 		INSERT INTO agent_runs (
@@ -146,6 +170,31 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	if err != nil {
 		return nil, fmt.Errorf("create Agent Run: %w", err)
 	}
+	if err := reserveAgentBudgetsInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID, agentRunID); err != nil {
+		return nil, err
+	}
+
+	var expiresAt time.Time
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO task_leases (
+			task_id, project_id, worker_id, lease_token_hash,
+			lease_generation, leased_until, heartbeat_at, agent_run_id
+		) VALUES ($1, $2, $3, $4, $5,
+		          NOW() + ($6 * INTERVAL '1 second'), NOW(), $7)
+		ON CONFLICT (task_id) DO UPDATE
+		SET project_id = EXCLUDED.project_id,
+		    worker_id = EXCLUDED.worker_id,
+		    lease_token_hash = EXCLUDED.lease_token_hash,
+		    lease_generation = EXCLUDED.lease_generation,
+		    leased_until = EXCLUDED.leased_until,
+		    heartbeat_at = NOW(),
+		    agent_run_id = EXCLUDED.agent_run_id
+		RETURNING leased_until
+	`, lease.TaskID, lease.ProjectID, workerID, tokenHash[:], lease.Generation,
+		leaseTTLSeconds, agentRunID).Scan(&expiresAt); err != nil {
+		return nil, fmt.Errorf("persist fenced Task lease: %w", err)
+	}
+
 	lease.AgentRunID = agentRunID
 	lease.WorkerID = workerID
 	lease.Token = token
@@ -165,6 +214,114 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	return &lease, nil
 }
 
+func reserveAgentBudgetsInTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	runID, projectID, taskID, agentRunID string,
+) error {
+	var countID, concurrencyID string
+	for _, item := range []struct {
+		resource string
+		target   *string
+	}{
+		{resource: "AGENT_COUNT", target: &countID},
+		{resource: "CONCURRENCY", target: &concurrencyID},
+	} {
+		id, err := identity.NewUUID()
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE runtime_budget_counters
+			SET used_amount = CASE WHEN $3 = 'AGENT_COUNT' THEN used_amount + 1 ELSE used_amount END,
+			    reserved_amount = CASE WHEN $3 = 'CONCURRENCY' THEN reserved_amount + 1 ELSE reserved_amount END,
+			    updated_at = NOW()
+			WHERE runtime_run_id = $1 AND project_id = $2 AND resource_type = $3
+			  AND used_amount + reserved_amount + 1 <= max_amount
+		`, runID, projectID, item.resource)
+		if err != nil {
+			return fmt.Errorf("reserve Agent %s budget: %w", item.resource, err)
+		}
+		var changed int
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM runtime_budget_counters
+			WHERE runtime_run_id = $1 AND project_id = $2 AND resource_type = $3
+			  AND (CASE WHEN $3 = 'AGENT_COUNT' THEN used_amount >= 1 ELSE reserved_amount >= 1 END)
+		`, runID, projectID, item.resource).Scan(&changed); err != nil {
+			return err
+		}
+		if changed == 0 {
+			return ErrBudgetExhausted
+		}
+		status := "COMMITTED"
+		var actual any = 1
+		if item.resource == "CONCURRENCY" {
+			status = "RESERVED"
+			actual = nil
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO runtime_budget_reservations (
+				id, runtime_run_id, project_id, task_id, agent_run_id,
+				resource_type, reserved_amount, actual_amount, status, idempotency_key
+			) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $9)
+		`, id, runID, projectID, taskID, agentRunID, item.resource, actual, status,
+			"agent:"+agentRunID+":"+strings.ToLower(item.resource))
+		if err != nil {
+			return fmt.Errorf("persist Agent %s budget reservation: %w", item.resource, err)
+		}
+		*item.target = id
+	}
+	return nil
+}
+
+func releaseAgentConcurrencyInTx(ctx context.Context, tx pgx.Tx, runID, projectID, agentRunID string) error {
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, reserved_amount
+		FROM runtime_budget_reservations
+		WHERE runtime_run_id = $1 AND project_id = $2 AND agent_run_id = $3
+		  AND resource_type = 'CONCURRENCY' AND status = 'RESERVED'
+		FOR UPDATE
+	`, runID, projectID, agentRunID)
+	if err != nil {
+		return fmt.Errorf("load Agent concurrency reservations: %w", err)
+	}
+	type reservation struct {
+		id string
+		amount int64
+	}
+	reservations := make([]reservation, 0)
+	for rows.Next() {
+		var item reservation
+		if err := rows.Scan(&item.id, &item.amount); err != nil {
+			rows.Close()
+			return err
+		}
+		reservations = append(reservations, item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range reservations {
+		if _, err := tx.Exec(ctx, `
+			UPDATE runtime_budget_counters
+			SET reserved_amount = reserved_amount - $3, updated_at = NOW()
+			WHERE runtime_run_id = $1 AND project_id = $2
+			  AND resource_type = 'CONCURRENCY' AND reserved_amount >= $3
+		`, runID, projectID, item.amount); err != nil {
+			return fmt.Errorf("release Agent concurrency counter: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE runtime_budget_reservations
+			SET status = 'RELEASED', updated_at = NOW()
+			WHERE id = $1 AND status = 'RESERVED'
+		`, item.id); err != nil {
+			return fmt.Errorf("release Agent concurrency reservation: %w", err)
+		}
+	}
+	return nil
+}
 func (r *PostgresRepository) HeartbeatTask(ctx context.Context, lease TaskLease, leaseTTLSeconds int) (TaskLease, error) {
 	if leaseTTLSeconds < 5 || leaseTTLSeconds > 300 {
 		return TaskLease{}, errors.New("task heartbeat TTL must be between 5 and 300 seconds")
