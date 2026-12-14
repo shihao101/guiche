@@ -208,6 +208,7 @@ type AgentTaskContext struct {
 	AgentInputSchema         map[string]any
 	AgentOutputSchema   map[string]any
 	BudgetDefaults      map[string]int64
+	ExecutionLimits     map[string]int64
 }
 
 type TaskExecutionOutput struct {
