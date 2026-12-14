@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/shihao101/guiche/internal/agentconsole"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/modelgateway"
@@ -37,6 +38,7 @@ type Dependencies struct {
 	ModelGateway   *modelgateway.Service
 	Runtime        runtime.Repository
 	Evidence       *evidence.Service
+	AgentConsole   *agentconsole.Service
 }
 
 type Server struct {
@@ -84,6 +86,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.Runtime != nil {
 		registerRuntimeRoutes(mux, dependencies.Authentication, dependencies.Runtime, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.AgentConsole != nil {
+		registerAgentConsoleRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.AgentConsole, logger)
 	}
 
 	server.httpServer = &http.Server{
