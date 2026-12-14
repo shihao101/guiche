@@ -311,7 +311,7 @@ func (r *PostgresRepository) getAuthorization(ctx context.Context, userID, proje
 		       authorization_reference, authorization_source, authorization_note,
 		       status, valid_from, valid_until, confirmed_at, created_at
 		FROM authorizations WHERE id = $1 AND project_id = $2
-	`, authorizationID))
+	`, authorizationID, projectID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Authorization{}, ErrAuthorizationNotFound
 	}
