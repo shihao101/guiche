@@ -398,6 +398,19 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	output.EvidenceIDs = appendUnique(output.EvidenceIDs, newEvidenceIDs...)
 	output.ModelInvocationIDs = appendUnique(output.ModelInvocationIDs, planResponse.InvocationID, analysisResponse.InvocationID)
 	output.ToolRunIDs = appendUnique(output.ToolRunIDs, toolRunIDs...)
+	if len(output.Candidates) > 0 {
+		judgedCandidates, judgeInvocationID, judgeErr := w.judgeFindings(ctx, lease, taskContext, model, output.Candidates)
+		if judgeErr != nil {
+			w.logger.WarnContext(ctx, "independent Finding Judge unavailable; keeping candidates unconfirmed",
+				slog.String("task_id", lease.TaskID), slog.Any("error", judgeErr))
+				output.Status = "PARTIAL"
+			output.Limitations = appendUnique(output.Limitations,
+					"Independent Finding Judge did not complete successfully; affected findings remain CANDIDATE and are not confirmed.")
+		} else {
+			output.Candidates = judgedCandidates
+			output.ModelInvocationIDs = appendUnique(output.ModelInvocationIDs, judgeInvocationID)
+		}
+	}
 	if len(blocked) > 0 {
 		if output.Status == "COMPLETED" {
 			output.Status = "PARTIAL"
