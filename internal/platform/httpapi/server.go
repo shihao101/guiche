@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/project"
 )
@@ -31,6 +32,7 @@ type ReadinessCheck struct {
 type Dependencies struct {
 	Authentication *auth.Service
 	Projects       *project.Service
+	ModelGateway   *modelgateway.Service
 }
 
 type Server struct {
@@ -69,6 +71,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil {
 		registerProjectRoutes(mux, dependencies.Authentication, dependencies.Projects, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.ModelGateway != nil {
+		registerModelAdminRoutes(mux, dependencies.Authentication, dependencies.ModelGateway, logger)
 	}
 
 	server.httpServer = &http.Server{
