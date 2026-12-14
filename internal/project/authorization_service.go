@@ -206,9 +206,9 @@ func newAuthorizationScopeID() (string, error) {
 	return identity.NewUUID()
 }
 
-func (s *Service) CheckProjectPermission(ctx context.Context, userID, projectID, permissionKey string) error {
-	if userID == "" || projectID == "" || permissionKey == "" {
+func (s *Service) CheckProjectPermission(ctx context.Context, userID, projectID string, permissionKeys ...string) error {
+	if userID == "" || projectID == "" || len(permissionKeys) == 0 {
 		return ErrInvalidInput
 	}
-	return s.repository.CheckProjectPermission(ctx, userID, projectID, permissionKey)
+	return s.repository.CheckProjectPermission(ctx, userID, projectID, permissionKeys...)
 }
