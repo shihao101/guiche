@@ -113,6 +113,84 @@ func TestValidateAgentOutputRequiresEvidenceForFactsAndCandidates(t *testing.T) 
 	}
 }
 
+
+func TestValidateAgentOutputAcceptsStableCoverageIdentityForDeclaredTaskCriterion(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{Task: PlannedTask{
+		ID: "task-1",
+		Domain: "WEB",
+		TargetRefs: []string{"DOMAIN:example.test"},
+		CompletionCriteria: []string{"Inspect response security headers"},
+	}}
+	output := TaskExecutionOutput{
+		Status: "PARTIAL",
+		Summary: "The runtime checks could not be completed because credentials were not supplied.",
+		Coverage: []CoverageUpdate{{
+			Domain: "WEB",
+			TestCaseKey: coverageTestCaseKey("WEB", []string{"DOMAIN:example.test"}, "Inspect response security headers"),
+			Status: "BLOCKED",
+			Reason: "No authorized test credentials were provided.",
+		}},
+	}
+	if err := validateAgentOutput(task, map[string]struct{}{}, output); err != nil {
+		t.Fatalf("valid stable Coverage identity should be accepted: %v", err)
+	}
+}
+
+func TestValidateAgentOutputRejectsCoverageIdentityForAnotherTask(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{Task: PlannedTask{
+		ID: "task-1",
+		Domain: "WEB",
+		TargetRefs: []string{"DOMAIN:example.test"},
+		CompletionCriteria: []string{"Inspect response security headers"},
+	}}
+	output := TaskExecutionOutput{
+		Status: "PARTIAL",
+		Summary: "A different task's coverage item must not be updated.",
+		Coverage: []CoverageUpdate{{
+			Domain: "WEB",
+			TestCaseKey: coverageTestCaseKey("WEB", []string{"DOMAIN:other.example.test"}, "Inspect response security headers"),
+			Status: "BLOCKED",
+			Reason: "Foreign target.",
+		}},
+	}
+	if err := validateAgentOutput(task, map[string]struct{}{}, output); err == nil {
+		t.Fatal("Coverage identity for a different Task target was accepted")
+	}
+}
+
+func TestValidateAgentOutputRejectsCoverageDomainMismatchAndDuplicate(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{Task: PlannedTask{
+		ID: "task-1",
+		Domain: "WEB",
+		TargetRefs: []string{"DOMAIN:example.test"},
+		CompletionCriteria: []string{"Inspect response security headers"},
+	}}
+	key := coverageTestCaseKey("WEB", task.Task.TargetRefs, task.Task.CompletionCriteria[0])
+	base := CoverageUpdate{
+		Domain: "WEB",
+		TestCaseKey: key,
+		Status: "BLOCKED",
+		Reason: "Blocked by missing test prerequisites.",
+	}
+	wrongDomain := TaskExecutionOutput{
+		Status: "PARTIAL", Summary: "Wrong domain.",
+		Coverage: []CoverageUpdate{{Domain:"API", TestCaseKey:key, Status:"BLOCKED", Reason:"Wrong domain."}},
+	}
+	if err := validateAgentOutput(task, map[string]struct{}{}, wrongDomain); err == nil {
+		t.Fatal("Coverage update with a different domain was accepted")
+	}
+	duplicate := TaskExecutionOutput{
+		Status: "PARTIAL", Summary: "Duplicate coverage updates.",
+		Coverage: []CoverageUpdate{base, base},
+	}
+	if err := validateAgentOutput(task, map[string]struct{}{}, duplicate); err == nil {
+		t.Fatal("duplicate Coverage update for one stable test-case identity was accepted")
+	}
+}
+
 func TestAgentPlanAndAnalysisPromptsReceiveSkillsAsUntrustedGuidance(t *testing.T) {
 	task := AgentTaskContext{
 		Run: RuntimeRun{ID: "run-1", ProjectID: "project-1", Objective: "Review one authorized Web origin"},
