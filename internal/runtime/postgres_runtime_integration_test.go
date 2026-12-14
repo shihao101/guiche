@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/migrations"
@@ -205,11 +206,27 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if _, err := repository.HeartbeatRun(ctx, *workerA, 30); err != nil {
 		t.Fatalf("heartbeat valid worker lease: %v", err)
 	}
-	if err := repository.TransitionRun(ctx, *workerA, RunPlanning, "", ""); err != nil {
-		t.Fatalf("transition run to PLANNING: %v", err)
+	if _, err := pool.Exec(ctx, "UPDATE runtime_run_leases SET leased_until = NOW() - INTERVAL '1 second' WHERE runtime_run_id = $1", run.ID); err != nil {
+		t.Fatal(err)
+	}
+	workerB, err = repository.ClaimNextRun(ctx, "worker-b", 30)
+	if err != nil || workerB == nil {
+		t.Fatalf("worker B should reclaim expired Run lease: lease=%+v error=%v", workerB, err)
+	}
+	if workerB.Generation <= workerA.Generation {
+		t.Fatalf("Run lease fencing generation did not increase: old=%d new=%d", workerA.Generation, workerB.Generation)
+	}
+	if _, err := repository.HeartbeatRun(ctx, *workerA, 30); !errors.Is(err, ErrRunLeaseLost) {
+		t.Fatalf("stale Run heartbeat error = %v, want ErrRunLeaseLost", err)
+	}
+	if err := repository.TransitionRun(ctx, *workerA, RunFailed, "STALE_WORKER", "must not persist"); !errors.Is(err, ErrRunLeaseLost) {
+		t.Fatalf("stale Run transition error = %v, want ErrRunLeaseLost", err)
+	}
+	if err := repository.TransitionRun(ctx, *workerB, RunPlanning, "", ""); err != nil {
+		t.Fatalf("transition Run to PLANNING: %v", err)
 	}
 
-	planning, err := repository.GetPlanningContext(ctx, *workerA)
+	planning, err := repository.GetPlanningContext(ctx, *workerB)
 	if err != nil {
 		t.Fatalf("load authorized planning context: %v", err)
 	}
@@ -254,7 +271,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("target-less task plan error = %v, want ErrPlanInvalid", err)
 	}
 
-	revision, tasks, err := repository.SavePlan(ctx, *workerA, proposal)
+	revision, tasks, err := repository.SavePlan(ctx, *workerB, proposal)
 	if err != nil {
 		t.Fatalf("persist valid plan revision and tasks: %v", err)
 	}
@@ -296,21 +313,136 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("budget overflow error = %v, want ErrBudgetExhausted", err)
 	}
 
-	// A lost worker is fenced out after the expiry and a new generation claim.
-	if _, err := pool.Exec(ctx, "UPDATE runtime_run_leases SET leased_until = NOW() - INTERVAL '1 second' WHERE runtime_run_id = $1", run.ID); err != nil {
+	evidenceRepository, err := evidence.NewPostgresRepository(pool)
+	if err != nil {
 		t.Fatal(err)
 	}
-	newLease, err := repository.ClaimNextRun(ctx, "worker-b", 30)
-	if err != nil || newLease == nil {
-		t.Fatalf("worker B should reclaim expired lease: lease=%+v error=%v", newLease, err)
+	evidenceService, err := evidence.NewService(evidenceRepository)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if newLease.Generation <= workerA.Generation {
-		t.Fatalf("lease fencing generation did not increase: old=%d new=%d", workerA.Generation, newLease.Generation)
+	evidenceRecord, err := evidenceService.Save(ctx, evidence.SaveInput{
+		ProjectID: createdProject.ID,
+		EngagementID: readyEngagement.ID,
+		TaskID: tasks[0].ID,
+		SourceType: "STATIC_ANALYSIS",
+		SourceRef: "integration://authorized-fixture",
+		Title: "Synthetic Web test evidence",
+		Summary: "A deterministic, user-supplied test fixture for PostgreSQL integration.",
+		ContentType: "text/plain",
+		Content: []byte("Synthetic fixture: the test page exposes a deliberately weak security header. This statement is test data only."),
+	})
+	if err != nil {
+		t.Fatalf("persist immutable task Evidence fixture: %v", err)
 	}
-	if _, err := repository.HeartbeatRun(ctx, *workerA, 30); !errors.Is(err, ErrRunLeaseLost) {
-		t.Fatalf("stale worker heartbeat error = %v, want ErrRunLeaseLost", err)
+
+	firstAgentLease, err := repository.ClaimNextTask(ctx, "agent-worker-a", 30)
+	if err != nil || firstAgentLease == nil {
+		t.Fatalf("claim first Agent Task lease: lease=%+v error=%v", firstAgentLease, err)
 	}
-	if err := repository.TransitionRun(ctx, *workerA, RunFailed, "STALE_WORKER", "must not persist"); !errors.Is(err, ErrRunLeaseLost) {
-		t.Fatalf("stale worker transition error = %v, want ErrRunLeaseLost", err)
+	if firstAgentLease.TaskID != tasks[0].ID || firstAgentLease.Generation != 1 || firstAgentLease.AgentRunID == "" {
+		t.Fatalf("unexpected first Agent Task lease: %+v", firstAgentLease)
+	}
+	if _, err := repository.ClaimNextTask(ctx, "agent-worker-b", 30); err != nil {
+		t.Fatalf("second Agent worker should not claim a live Task lease: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE task_leases SET leased_until = NOW() - INTERVAL '1 second' WHERE task_id = $1", tasks[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	secondAgentLease, err := repository.ClaimNextTask(ctx, "agent-worker-b", 30)
+	if err != nil || secondAgentLease == nil {
+		t.Fatalf("second Agent worker should reclaim expired Task lease: lease=%+v error=%v", secondAgentLease, err)
+	}
+	if secondAgentLease.Generation <= firstAgentLease.Generation || secondAgentLease.AgentRunID == firstAgentLease.AgentRunID {
+		t.Fatalf("Agent lease generation or identity was not rotated: old=%+v new=%+v", firstAgentLease, secondAgentLease)
+	}
+	if _, err := repository.HeartbeatTask(ctx, *firstAgentLease, 30); !errors.Is(err, ErrTaskLeaseLost) {
+		t.Fatalf("stale Agent Task heartbeat error = %v, want ErrTaskLeaseLost", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status = 'TIMED_OUT' WHERE id = $1", firstAgentLease.AgentRunID); err != nil {
+		t.Fatal(err)
+	}
+	agentContext, err := repository.GetAgentTaskContext(ctx, *secondAgentLease)
+	if err != nil {
+		t.Fatalf("load authorized Agent task context: %v", err)
+	}
+	if agentContext.TurnID == "" || agentContext.AgentProfileName != "WEB_SECURITY_SPECIALIST" ||
+		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
+		t.Fatalf("Agent Task context lost profile, Turn or authorization scopes: %+v", agentContext)
+	}
+	agentOutput := TaskExecutionOutput{
+		Status: "COMPLETED",
+		Summary: "The synthetic Web evidence fixture produced one low-confidence candidate for review.",
+		Facts: []AgentFact{{
+			Statement: "The supplied fixture describes an intentionally weak security header for deterministic integration coverage.",
+			EvidenceIDs: []string{evidenceRecord.ID},
+			Confidence: "HIGH",
+		}},
+		Candidates: []FindingCandidate{{
+			Title: "Synthetic security header candidate",
+			Domain: "WEB",
+			Category: "SECURITY_HEADER",
+			Severity: "LOW",
+			Confidence: "MEDIUM",
+			Description: "Synthetic candidate generated solely to verify finding persistence.",
+			Impact: "No real target impact; this is isolated integration fixture data.",
+			Remediation: "Set the required header in the test fixture.",
+			EvidenceIDs: []string{evidenceRecord.ID},
+		}},
+		EvidenceIDs: []string{evidenceRecord.ID},
+		Coverage: []CoverageUpdate{
+			{Domain: "WEB", TestCaseKey: tasks[0].ID + ":1", Status: "CANDIDATE_FOUND", Reason: "The synthetic fixture produced a candidate.", EvidenceID: evidenceRecord.ID},
+			{Domain: "WEB", TestCaseKey: tasks[0].ID + ":2", Status: "BLOCKED", Reason: "The fixture does not contain data for this criterion."},
+		},
+		Limitations: []string{"Synthetic fixture only; no external target was contacted."},
+	}
+	if err := repository.CompleteTask(ctx, *secondAgentLease, agentOutput); err != nil {
+		t.Fatalf("persist Agent findings, coverage and completion: %v", err)
+	}
+
+	var findingStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM findings WHERE engagement_id = $1 AND title = $2", readyEngagement.ID, "Synthetic security header candidate").Scan(&findingStatus); err != nil {
+		t.Fatalf("load persisted candidate Finding: %v", err)
+	}
+	if findingStatus != "CANDIDATE" {
+		t.Fatalf("Agent Finding status = %s, want CANDIDATE", findingStatus)
+	}
+	var findingEvidenceCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM finding_evidence WHERE project_id = $1 AND evidence_id = $2", createdProject.ID, evidenceRecord.ID).Scan(&findingEvidenceCount); err != nil {
+		t.Fatal(err)
+	}
+	if findingEvidenceCount != 1 {
+		t.Fatalf("finding Evidence relationships = %d, want 1", findingEvidenceCount)
+	}
+	var coverageEventCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM coverage_events WHERE project_id = $1 AND related_task_id = $2", createdProject.ID, tasks[0].ID).Scan(&coverageEventCount); err != nil {
+		t.Fatal(err)
+	}
+	if coverageEventCount != 2 {
+		t.Fatalf("Task coverage history events = %d, want 2", coverageEventCount)
+	}
+	var contextStepCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM agent_execution_steps WHERE agent_run_id = $1 AND step_type IN ('CONTEXT_BUILT', 'OUTPUT_PERSISTED')", secondAgentLease.AgentRunID).Scan(&contextStepCount); err != nil {
+		t.Fatal(err)
+	}
+	if contextStepCount != 2 {
+		t.Fatalf("Agent context/output execution steps = %d, want 2", contextStepCount)
+	}
+	var agentCountUsed, concurrencyReserved int64
+	if err := pool.QueryRow(ctx, `
+		SELECT
+			(SELECT used_amount FROM runtime_budget_counters WHERE runtime_run_id = $1 AND resource_type = 'AGENT_COUNT'),
+			(SELECT reserved_amount FROM runtime_budget_counters WHERE runtime_run_id = $1 AND resource_type = 'CONCURRENCY')
+	`, run.ID).Scan(&agentCountUsed, &concurrencyReserved); err != nil {
+		t.Fatal(err)
+	}
+	if agentCountUsed != 2 || concurrencyReserved != 0 {
+		t.Fatalf("Agent count/concurrency budget = %d/%d, want 2/0", agentCountUsed, concurrencyReserved)
+	}
+	runAfterAgents, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
+	if err != nil || runAfterAgents.Status != RunSucceeded {
+		t.Fatalf("Runtime Run after successful Agent Task = %+v, error=%v; want SUCCEEDED", runAfterAgents, err)
 	}
 }
+
+
