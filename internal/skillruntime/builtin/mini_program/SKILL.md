@@ -1,3 +1,11 @@
+---
+name: mini-program-static-review
+description: Review user-supplied mini-program packages and configuration without network access.
+domain: MINI_PROGRAM
+capability: mini_program.surface_review
+version: 1.0.0
+---
+
 # Mini Program Static Review
 
 ## Purpose
