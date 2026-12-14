@@ -59,6 +59,8 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 		WHERE e.id = $1 AND e.project_id = $2
 		  AND e.status IN ('READY', 'RUNNING')
 		  AND a.status = 'ACTIVE'
+		  AND a.confirmed_by_user_id IS NOT NULL
+		  AND a.confirmed_at IS NOT NULL
 		  AND a.valid_from <= NOW()
 		  AND (a.valid_until IS NULL OR a.valid_until > NOW())
 	`, item.EngagementID, item.ProjectID).Scan(
