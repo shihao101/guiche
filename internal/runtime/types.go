@@ -147,6 +147,7 @@ type TaskLease struct {
 
 type AgentTaskContext struct {
 	Run                 RuntimeRun
+	TurnID              string
 	Task                PlannedTask
 	OwnerUserID         string
 	AuthorizationID     string
