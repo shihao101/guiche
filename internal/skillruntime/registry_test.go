@@ -22,7 +22,7 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadForAgent: %v", err)
 	}
-	for _, phrase := range []string{"Web Passive Surface Review", "Evidence Analysis", "never authorization"} {
+	for _, phrase := range []string{"Web Passive Surface Review", "Evidence Analysis", "not authorization"} {
 		if !strings.Contains(strings.ToLower(context), strings.ToLower(phrase)) {
 			t.Errorf("Skill context missing %q", phrase)
 		}
@@ -50,7 +50,14 @@ func TestSkillRegistryRejectsUnknownOrMismatchedAllowlist(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := registry.LoadForAgent(test.allowed, test.domain, test.capabilities); err == nil {
+			_, err := registry.LoadForAgent(test.allowed, test.domain, test.capabilities)
+			if test.name == "capability not declared" {
+				if err != nil {
+					t.Fatalf("allowlisted but unused Skill should be omitted, not treated as invalid: %v", err)
+				}
+				return
+			}
+			if err == nil {
 				t.Fatal("invalid Skill allowlist was accepted")
 			}
 		})
