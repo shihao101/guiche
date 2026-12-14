@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check vet test build python-test web-install web-typecheck web-build check
+.PHONY: fmt fmt-check vet test build migrate python-test web-install web-typecheck web-build check
 
 fmt:
 	gofmt -w ./cmd ./internal
@@ -15,6 +15,11 @@ test:
 build:
 	mkdir -p dist
 	go build -trimpath -ldflags "-s -w" -o dist/guiche-api ./cmd/guiche-api
+	go build -trimpath -ldflags "-s -w" -o dist/guiche-migrate ./cmd/guiche-migrate
+
+migrate:
+	@test -n "$GQ_DATABASE_URL" || (echo "GQ_DATABASE_URL is required"; exit 1)
+	go run ./cmd/guiche-migrate
 
 python-test:
 	cd python && PYTHONPATH=. python -m unittest discover -s tests -v
