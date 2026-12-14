@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -84,9 +85,18 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	socketGID := -1
+	if rawGID := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_SOCKET_GID")); rawGID != "" {
+		parsedGID, parseErr := strconv.Atoi(rawGID)
+		if parseErr != nil || parsedGID < 0 {
+			return errors.New("GQ_EXECUTOR_SOCKET_GID must be a non-negative numeric group ID")
+		}
+		socketGID = parsedGID
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	logger.Info("Guiche isolated Kali executor started", slog.String("socket", socketPath))
-	if err := dockerexec.ServeUnix(ctx, socketPath, guardedExecutor); err != nil {
+	logger.Info("Guiche isolated Kali executor started", slog.String("socket", socketPath), slog.Int("socket_gid", socketGID))
+	if err := dockerexec.ServeUnixWithGroup(ctx, socketPath, guardedExecutor, socketGID); err != nil {
 		return fmt.Errorf("serve isolated Kali executor: %w", err)
 	}
 	logger.Info("Guiche isolated Kali executor stopped")
