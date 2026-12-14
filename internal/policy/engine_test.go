@@ -14,6 +14,7 @@ func baseInput() EvaluationInput {
 		ToolRegistered:          true,
 		BudgetAvailable:         true,
 		ProjectID:               "project-1",
+		AuthorizationID:         "authorization-1",
 		EngagementID:            "engagement-1",
 		TaskID:                  "task-1",
 		CapabilityKey:           "web.http.get",
@@ -174,6 +175,16 @@ func TestRequestFingerprintBindsAuthorizationAndPolicyVersion(t *testing.T) {
 	input.PolicyVersion = "policy-v2"
 	if got := RequestFingerprint(input); got == first {
 		t.Fatal("request fingerprint must change when policy version changes")
+	}
+}
+
+func TestEvaluateDeniesMissingAuthorizationIdentity(t *testing.T) {
+	t.Parallel()
+	input := baseInput()
+	input.AuthorizationID = ""
+	result := NewEngine("policy-v1", nil).Evaluate(input)
+	if result.Type != DecisionDenied || result.ReasonCode != "EXECUTION_CONTEXT_INCOMPLETE" {
+		t.Fatalf("missing authorization ID must be denied: %+v", result)
 	}
 }
 
