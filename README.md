@@ -30,6 +30,14 @@
 
 运行 make check 和 make build。
 
+数据库结构通过独立命令显式升级（不会在 API 进程启动时静默修改数据库）：
+
+```bash
+GQ_DATABASE_URL='postgres://...' make migrate
+```
+
+Migration Runner 使用 advisory lock、逐版本事务、SHA-256 校验和历史表；已应用迁移的内容发生变化会直接拒绝。
+
 当前启动入口提供基础健康检查：
 - GET /health/live：进程存活检查。
 - GET /health/ready：依赖就绪检查。
