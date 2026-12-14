@@ -96,3 +96,27 @@
   .evidence-row { align-items:flex-start; }
   .evidence-row-meta { flex-direction:column; align-items:flex-end; }
 }
+
+.project-activity-panel { display:flex; flex-direction:column; gap:9px; margin:12px 0 14px; padding:11px; border:1px solid var(--line); border-radius:9px; background:var(--panel); }
+.project-activity-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.project-activity-head>div { display:flex; flex-direction:column; gap:4px; }
+.project-activity-head strong { color:var(--text); font-size:10px; }
+.project-activity-head span { color:var(--faint); font-size:8px; }
+.project-activity-state { flex-shrink:0; color:var(--faint)!important; font:8px var(--font-mono)!important; }
+.project-activity-state.connected { color:var(--accent)!important; }
+.project-activity-empty { padding:11px 3px; color:var(--faint); font-size:8px; line-height:1.6; }
+.project-activity-error { color:var(--danger); font-size:8px; }
+.project-activity-list { display:flex; max-height:350px; flex-direction:column; gap:4px; overflow:auto; }
+.project-activity-event { border:1px solid var(--line); border-radius:7px; background:var(--bg); }
+.project-activity-event summary { display:flex; align-items:center; gap:8px; min-height:37px; padding:6px 8px; cursor:pointer; list-style:none; }
+.project-activity-event summary::-webkit-details-marker { display:none; }
+.project-activity-severity { width:6px; height:6px; flex-shrink:0; border-radius:50%; background:var(--muted); }
+.project-activity-severity.severity-warning { background:#d4a34a; }
+.project-activity-severity.severity-error,.project-activity-severity.severity-critical { background:var(--danger); }
+.project-activity-event-copy { display:flex; min-width:0; flex:1; flex-direction:column; gap:3px; }
+.project-activity-event-copy strong { overflow:hidden; color:var(--text); font-size:8px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.project-activity-event-copy small { color:var(--faint); font-size:7px; }
+.project-activity-event summary code { color:var(--faint); font:7px var(--font-mono); }
+.project-activity-detail { display:flex; flex-direction:column; gap:4px; padding:8px 10px; border-top:1px solid var(--line); }
+.project-activity-detail span { color:var(--muted); font:7px var(--font-mono); overflow-wrap:anywhere; }
+.project-activity-detail pre { max-height:180px; overflow:auto; margin:3px 0 0; padding:8px; border-radius:6px; color:var(--muted); background:var(--panel-soft); font:7px/1.6 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
