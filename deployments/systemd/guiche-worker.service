@@ -1,0 +1,33 @@
+[Unit]
+Description=Guiche Orchestrator and Agent workers
+After=network-online.target postgresql.service guiche-executor.service
+Wants=network-online.target
+Requires=guiche-executor.service
+
+[Service]
+Type=simple
+User=guiche-worker
+Group=guiche-worker
+SupplementaryGroups=guiche-executor-clients
+EnvironmentFile=/etc/guiche/worker.env
+ExecStart=/usr/local/bin/guiche-worker
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/guiche/projects /var/lib/guiche/outputs
+
+[Install]
+WantedBy=multi-user.target
