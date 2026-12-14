@@ -103,7 +103,7 @@ type Repository interface {
 	ListTurns(ctx context.Context, ownerUserID, conversationID string, limit int) ([]Turn, error)
 	GetTurn(ctx context.Context, ownerUserID, conversationID, turnID string) (Turn, error)
 	ListAgentDispatches(ctx context.Context, ownerUserID, conversationID, turnID string) ([]AgentDispatch, error)
-	ListTurnEvents(ctx context.Context, ownerUserID, conversationID, afterSequence int64, limit int) ([]TurnEvent, error)
+	ListTurnEvents(ctx context.Context, ownerUserID, conversationID string, afterSequence int64, limit int) ([]TurnEvent, error)
 }
 
 type ProjectAuthorizer interface {
