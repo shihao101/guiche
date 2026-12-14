@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shihao101/guiche/internal/agentconsole"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/database/migrate"
@@ -129,11 +130,19 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	agentConsoleRepository, err := agentconsole.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	agentConsoleService, err := agentconsole.NewService(agentConsoleRepository, projectService, runtimeRepository)
+	if err != nil {
+		return err
+	}
 
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {
