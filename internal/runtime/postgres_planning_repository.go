@@ -596,13 +596,30 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist planned task %s: %w", task.TemporaryID, err)
 		}
+		var profileBudgetJSON []byte
+		if err := tx.QueryRow(ctx, `
+			SELECT budget_defaults
+			FROM agent_profiles
+			WHERE name = $1 AND enabled = TRUE AND domain IN ($2, 'GENERAL')
+			  AND (project_id IS NULL OR (project_id = $3 AND created_by_run_id = $4))
+			FOR SHARE
+		`, agentRole, strings.ToUpper(task.Domain), lease.Run.ProjectID, lease.Run.ID).Scan(&profileBudgetJSON); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("load Agent execution budget for %s: %w", agentRole, err)
+		}
+		var profileBudgetDefaults map[string]int64
+		if err := json.Unmarshal(profileBudgetJSON, &profileBudgetDefaults); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("decode Agent execution budget for %s: %w", agentRole, err)
+		}
+		limits := executionBudgetFromProfile(profileBudgetDefaults)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO task_budgets (
 				task_id, project_id, max_duration_seconds, max_iterations,
 				max_tool_calls, max_model_calls, max_retries, max_concurrency,
 				max_output_bytes, max_cpu_millis, max_memory_bytes, max_disk_bytes
-			) VALUES ($1, $2, 900, 4, 12, 8, 2, 1, 8388608, 120000, 536870912, 104857600)
-		`, taskID, lease.Run.ProjectID)
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 120000, 536870912, 104857600)
+		`, taskID, lease.Run.ProjectID, limits.MaxDurationSeconds, limits.MaxIterations,
+			limits.MaxToolCalls, limits.MaxModelCalls, limits.MaxRetries,
+			limits.MaxConcurrency, limits.MaxOutputBytes)
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
 		}
