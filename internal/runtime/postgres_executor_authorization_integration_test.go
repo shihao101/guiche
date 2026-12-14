@@ -55,6 +55,10 @@ func assertPostgresKaliExecutionAuthorization(
 	if err != nil {
 		t.Fatal(err)
 	}
+	resolvedIPScopeID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	decisionID, err := identity.NewUUID()
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +90,15 @@ func assertPostgresKaliExecutionAuthorization(
 	`, scopeID, projectID, authorizationID, target)
 	if err != nil {
 		t.Fatalf("insert exact included host scope: %v", err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO authorization_scopes (
+			id, project_id, authorization_id, target_type, target_value,
+			normalized_value, scope_action
+		) VALUES ($1, $2, $3, 'IP', '192.0.2.10', '192.0.2.10', 'INCLUDE')
+	`, resolvedIPScopeID, projectID, authorizationID)
+	if err != nil {
+		t.Fatalf("insert exact resolved IPv4 include scope: %v", err)
 	}
 	_, err = pool.Exec(ctx, `
 		INSERT INTO policy_decisions (
@@ -121,6 +134,7 @@ func assertPostgresKaliExecutionAuthorization(
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM tool_runs WHERE id = $1 AND project_id = $2", toolRunID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM policy_decisions WHERE id = $1 AND project_id = $2", decisionID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", scopeID, projectID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", resolvedIPScopeID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", excludedScopeID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "UPDATE tasks SET target_refs = $3::jsonb, required_capabilities = $4::jsonb WHERE id = $1 AND project_id = $2",
 			taskID, projectID, originalTaskTargets, originalTaskCapabilities)
@@ -143,6 +157,7 @@ func assertPostgresKaliExecutionAuthorization(
 		AgentRunID: agentRunID,
 		ToolKey: "builtin.kali.nmap_tcp_fingerprint",
 		Target: target,
+		ResolvedIP: "192.0.2.10",
 	}
 	if err := authorizer.Authorize(ctx, input); err != nil {
 		t.Fatalf("valid current Tool Run, AUTO_ALLOWED R1 decision and included host should be authorized: %v", err)
