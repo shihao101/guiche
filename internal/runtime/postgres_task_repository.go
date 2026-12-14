@@ -52,6 +52,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		JOIN agent_profiles profile ON profile.name = task.suggested_agent_role
 			AND profile.enabled = TRUE
 			AND profile.domain IN (task.domain, 'GENERAL')
+			AND profile.requested_capabilities @> task.required_capabilities
 		LEFT JOIN task_budgets budget ON budget.task_id = task.id AND budget.project_id = task.project_id
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
