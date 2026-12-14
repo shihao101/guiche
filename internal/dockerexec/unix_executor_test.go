@@ -86,6 +86,21 @@ func TestUnixExecutorRoundTripUsesRestrictedSocket(t *testing.T) {
 	}
 }
 
+func TestUnixExecutorServerRefusesAnAlreadyActiveSocket(t *testing.T) {
+	socketPath := filepath.Join(t.TempDir(), "active.sock")
+	first, err := NewUnixExecutorServer(socketPath, &fakeRunner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if _, err := NewUnixExecutorServer(socketPath, &fakeRunner{}); err == nil {
+		t.Fatal("second executor must not unlink and replace an active socket")
+	}
+	if info, err := os.Lstat(socketPath); err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("active socket should remain in place, info=%v err=%v", info, err)
+	}
+}
+
 func TestUnixExecutorServerRefusesToReplaceRegularFile(t *testing.T) {
 	socketPath := filepath.Join(t.TempDir(), "not-a-socket")
 	if err := os.WriteFile(socketPath, []byte("keep"), 0600); err != nil {
