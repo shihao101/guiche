@@ -31,8 +31,11 @@ type Config struct {
 }
 
 type ExecutionInput struct {
-	RequestID string
-	ProjectID string
+	RequestID       string
+	ToolRunID       string
+	PolicyDecisionID string
+	TargetRef       string
+	ProjectID       string
 	EngagementID string
 	TaskID string
 	AgentRunID string
