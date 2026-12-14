@@ -1,0 +1,250 @@
+package agentconsole
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/identity"
+	"github.com/shihao101/guiche/internal/project"
+	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/migrations"
+)
+
+func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
+	databaseURL := os.Getenv("GQ_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("GQ_TEST_DATABASE_URL is not configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	adminPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect to PostgreSQL 18 test service: %v", err)
+	}
+	defer adminPool.Close()
+
+	schema := fmt.Sprintf("gq_console_test_%d", time.Now().UnixNano())
+	quotedSchema := pgx.Identifier{schema}.Sanitize()
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+quotedSchema); err != nil {
+		t.Fatalf("create isolated Agent Console test schema: %v", err)
+	}
+	defer func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		_, _ = adminPool.Exec(cleanupCtx, "DROP SCHEMA "+quotedSchema+" CASCADE")
+	}()
+
+	poolConfig, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = schema
+	poolConfig.MaxConns = 10
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	if err != nil {
+		t.Fatalf("create isolated Agent Console PostgreSQL pool: %v", err)
+	}
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Run(ctx, pool, migrations.Files); err != nil {
+		t.Fatalf("apply PostgreSQL 18 migrations: %v", err)
+	}
+
+	authRepository, err := auth.NewPostgresRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := auth.BootstrapFirstAdministrator(ctx, authRepository, "console-admin", "console-password-123")
+	if err != nil {
+		t.Fatalf("bootstrap Agent Console integration administrator: %v", err)
+	}
+	storage, err := project.NewStorageManager([]string{filepath.Join(t.TempDir(), "projects")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectRepository, err := project.NewPostgresRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectService, err := project.NewService(projectRepository, storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdProject, err := projectService.CreateProject(ctx, admin.User.ID, project.CreateProjectInput{
+		WorkspaceID: admin.WorkspaceID,
+		Name: "Agent Console Synthetic Project",
+		Description: "Synthetic PostgreSQL integration fixture only.",
+	})
+	if err != nil {
+		t.Fatalf("create isolated Agent Console Project: %v", err)
+	}
+	authDraft, err := projectService.CreateAuthorization(ctx, admin.User.ID, project.CreateAuthorizationInput{
+		ProjectID: createdProject.ID,
+		Name: "Agent Console synthetic authorization",
+		AuthorityName: "Integration Test Owner",
+		AuthorizationSource: "USER_ATTESTATION",
+		AuthorizationNote: "Synthetic example.invalid scope; no real target is contacted.",
+		ValidFrom: time.Now().UTC().Add(-time.Hour),
+		Confirmed: true,
+		Scopes: []project.AuthorizationScopeInput{{
+			TargetType: "DOMAIN",
+			TargetValue: "console.example.invalid",
+			Action: "INCLUDE",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("create synthetic Authorization: %v", err)
+	}
+	activeAuthorization, err := projectService.ActivateAuthorization(ctx, admin.User.ID, createdProject.ID, authDraft.ID)
+	if err != nil {
+		t.Fatalf("activate synthetic Authorization: %v", err)
+	}
+	engagementDraft, err := projectService.CreateEngagement(ctx, admin.User.ID, project.CreateEngagementInput{
+		ProjectID: createdProject.ID,
+		Name: "Manual Console Synthetic Engagement",
+		Description: "No external network target; used to verify Human Turn provenance.",
+		AuthorizationID: activeAuthorization.ID,
+		Domains: []string{"API"},
+	})
+	if err != nil {
+		t.Fatalf("create synthetic Engagement: %v", err)
+	}
+	readyEngagement, err := projectService.SetEngagementReady(ctx, admin.User.ID, createdProject.ID, engagementDraft.ID, activeAuthorization.ID)
+	if err != nil {
+		t.Fatalf("mark synthetic Engagement ready: %v", err)
+	}
+
+	runtimeRepository, err := runtime.NewPostgresRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversationRepository, err := NewPostgresRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(conversationRepository, projectService, runtimeRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conversation, err := service.CreateConversation(ctx, admin.User.ID, CreateConversationInput{
+		ProjectID: createdProject.ID,
+		EngagementID: readyEngagement.ID,
+		Title: "Synthetic API review conversation",
+	})
+	if err != nil {
+		t.Fatalf("create owned Agent Console Conversation: %v", err)
+	}
+	if conversation.Status != "ACTIVE" || conversation.ProjectID != createdProject.ID ||
+		conversation.EngagementID != readyEngagement.ID {
+		t.Fatalf("unexpected persisted Agent Console Conversation: %+v", conversation)
+	}
+	if _, err := conversationRepository.GetConversation(ctx, "00000000-0000-4000-8000-000000000001", conversation.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-user Conversation read error = %v, want ErrNotFound", err)
+	}
+
+	instruction := "请仅分析当前授权测试活动中的用户上传 API Schema 证据，不访问任何外部目标。"
+	created, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: conversation.ID,
+		Content: instruction,
+		IdempotencyKey: "console-synthetic-message-001",
+	})
+	if err != nil {
+		t.Fatalf("send human message and create Manual Console Runtime Run: %v", err)
+	}
+	if created.Message.Role != "USER_MESSAGE" || created.Turn.Status != "PLANNING" ||
+		created.RuntimeRunID == "" || created.RuntimeStatus != "QUEUED" {
+		t.Fatalf("unexpected human message / Control Turn / Runtime result: %+v", created)
+	}
+
+	var turnSource, turnStatus, turnOwner string
+	if err := pool.QueryRow(ctx, `
+		SELECT source_type, status, initiating_user_id::text
+		FROM control_turns WHERE id = $1
+	`, created.Turn.ID).Scan(&turnSource, &turnStatus, &turnOwner); err != nil {
+		t.Fatalf("load source Control Turn: %v", err)
+	}
+	if turnSource != "HUMAN_MESSAGE" || turnStatus != "PLANNING" || turnOwner != admin.User.ID {
+		t.Fatalf("Control Turn provenance/status/owner = %s/%s/%s", turnSource, turnStatus, turnOwner)
+	}
+
+	var runSource, sourceControlTurn string
+	if err := pool.QueryRow(ctx, `
+		SELECT source_type, source_control_turn_id::text
+		FROM runtime_runs WHERE id = $1
+	`, created.RuntimeRunID).Scan(&runSource, &sourceControlTurn); err != nil {
+		t.Fatalf("load Manual Console Runtime Run: %v", err)
+	}
+	if runSource != "MANUAL_CONSOLE" || sourceControlTurn != created.Turn.ID {
+		t.Fatalf("Runtime Run provenance = %s/%s, want MANUAL_CONSOLE/%s", runSource, sourceControlTurn, created.Turn.ID)
+	}
+
+	events, err := service.ListTurnEvents(ctx, admin.User.ID, conversation.ID, 0, 20)
+	if err != nil {
+		t.Fatalf("replay Conversation-wide events: %v", err)
+	}
+	if len(events) < 2 || events[0].EventType != "HUMAN_MESSAGE_RECEIVED" ||
+		events[1].EventType != "RUNTIME_RUN_CREATED" ||
+		events[0].Sequence >= events[1].Sequence {
+		t.Fatalf("human-origin event replay was not globally ordered: %+v", events)
+	}
+
+	if _, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: conversation.ID,
+		Content: "本轮尚未完成时不应启动第二轮。",
+		IdempotencyKey: "console-synthetic-message-002",
+	}); !errors.Is(err, ErrTurnActive) {
+		t.Fatalf("second active Turn error = %v, want ErrTurnActive", err)
+	}
+
+	assistantMessageID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgedTurnID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_messages (
+			id, conversation_id, role, sender_user_id, content, content_type
+		) VALUES ($1, $2, 'ASSISTANT_MESSAGE', NULL, 'model-generated message', 'TEXT')
+	`, assistantMessageID, conversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO control_turns (
+			id, conversation_id, source_message_id, initiating_user_id,
+			source_type, project_id, engagement_id, status
+		) VALUES ($1, $2, $3, $4, 'HUMAN_MESSAGE', $5, $6, 'RECEIVED')
+	`, forgedTurnID, conversation.ID, assistantMessageID, admin.User.ID, createdProject.ID, readyEngagement.ID)
+	if err == nil {
+		t.Fatal("Assistant-generated message was incorrectly allowed to create a HUMAN_MESSAGE Control Turn")
+	}
+
+	forgedRunID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO runtime_runs (
+			id, project_id, engagement_id, owner_user_id, source_type,
+			source_control_turn_id, status, objective
+		) VALUES ($1, $2, $3, $4, 'MANUAL_CONSOLE', $5, 'QUEUED', 'forged worker-originated execution')
+	`, forgedRunID, createdProject.ID, readyEngagement.ID, admin.User.ID, forgedTurnID)
+	if err == nil {
+		t.Fatal("Runtime Run with forged Control Turn source was incorrectly accepted")
+	}
+}
