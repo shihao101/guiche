@@ -182,7 +182,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 	capabilityRows.Close()
 	if len(result.AvailableCapabilities) == 0 {
-		return PlanningContext{}, fmt.Errorf("%w: no active read-only Capability implementation is registered", ErrPlanInvalid)
+		return PlanningContext{}, fmt.Errorf("%w: no supported R0/R1 Capability implementation is registered", ErrPlanInvalid)
 	}
 	return result, nil
 }
@@ -297,7 +297,7 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 				return fmt.Errorf("validate capability %s: %w", key, err)
 			}
 			if !registered {
-				return fmt.Errorf("%w: capability %s is not enabled for read-only planning", ErrPlanInvalid, key)
+				return fmt.Errorf("%w: capability %s is not enabled for the supported R0/R1 planning scope", ErrPlanInvalid, key)
 			}
 		}
 		dependencies[tempID] = append([]string(nil), task.Dependencies...)
