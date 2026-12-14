@@ -455,7 +455,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		return err
 	}
 	output.EvidenceIDs = appendUnique(output.EvidenceIDs, newEvidenceIDs...)
-	output.ModelInvocationIDs = appendUnique(output.ModelInvocationIDs, planResponse.InvocationID, analysisResponse.InvocationID)
+	output.ModelInvocationIDs = appendUnique(output.ModelInvocationIDs, modelInvocationIDs...)
+	output.ModelInvocationIDs = appendUnique(output.ModelInvocationIDs, analysisResponse.InvocationID)
 	output.ToolRunIDs = appendUnique(output.ToolRunIDs, toolRunIDs...)
 	if len(output.Candidates) > 0 {
 		judgedCandidates, judgeInvocationID, judgeErr := w.judgeFindings(ctx, lease, taskContext, model, output.Candidates)
