@@ -112,8 +112,6 @@ CREATE TABLE knowledge_references (
         REFERENCES tasks(id, project_id),
     FOREIGN KEY (agent_run_id, project_id)
         REFERENCES agent_runs(id, project_id),
-    FOREIGN KEY (knowledge_chunk_id, project_id)
-        REFERENCES knowledge_chunks(id, project_id) ON DELETE CASCADE,
     UNIQUE (id, project_id)
 );
 
