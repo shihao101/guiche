@@ -76,12 +76,14 @@ type PlanningContext struct {
 }
 
 type AgentProfileDefinition struct {
+	ID string `json:"id"`
 	Name string `json:"name"`
 	Domain string `json:"domain"`
 	Description string `json:"description"`
 	Version string `json:"version"`
 	RequestedCapabilities []string `json:"requested_capabilities"`
 	BudgetDefaults map[string]int64 `json:"budget_defaults"`
+	IsDynamic bool `json:"is_dynamic"`
 }
 
 type PlanningCapabilityDefinition struct {
@@ -111,16 +113,29 @@ type PlanProposal struct {
 }
 
 type TaskProposal struct {
-	TemporaryID          string   `json:"temp_id"`
-	Title                string   `json:"title"`
-	Description          string   `json:"description"`
-	Domain               string   `json:"domain"`
-	TargetRefs           []string `json:"target_refs"`
-	Priority             string   `json:"priority"`
-	SuggestedAgentRole   string   `json:"suggested_agent_role"`
-	RequiredCapabilities []string `json:"required_capabilities"`
-	Dependencies         []string `json:"dependencies"`
-	CompletionCriteria   []string `json:"completion_criteria"`
+	TemporaryID          string                 `json:"temp_id"`
+	Title                string                 `json:"title"`
+	Description          string                 `json:"description"`
+	Domain               string                 `json:"domain"`
+	TargetRefs           []string               `json:"target_refs"`
+	Priority             string                 `json:"priority"`
+	SuggestedAgentRole   string                 `json:"suggested_agent_role"`
+	DynamicAgent         *AgentCreationProposal `json:"dynamic_agent,omitempty"`
+	RequiredCapabilities []string               `json:"required_capabilities"`
+	Dependencies         []string               `json:"dependencies"`
+	CompletionCriteria   []string               `json:"completion_criteria"`
+}
+
+// AgentCreationProposal is untrusted model output. Go validates it against a
+// registered base profile and the current Task before persisting a scoped copy.
+type AgentCreationProposal struct {
+	ProposedRole        string          `json:"proposed_role"`
+	Objective           string          `json:"objective"`
+	Domain              string          `json:"domain"`
+	InputRequirements   []string        `json:"input_requirements"`
+	RequiredCapabilities []string       `json:"required_capabilities"`
+	ModelProfile        string          `json:"model_profile"`
+	BudgetDefaults      map[string]int64 `json:"budget_defaults"`
 }
 
 type PlanRevision struct {
@@ -184,6 +199,8 @@ type AgentTaskContext struct {
 	AgentProfileID      string
 	AgentProfileName    string
 	AgentProfileVersion string
+	AgentProfileDescription string
+	AgentProfileInstructions string
 	AgentInputSchema    map[string]any
 	AgentOutputSchema   map[string]any
 	BudgetDefaults      map[string]int64
