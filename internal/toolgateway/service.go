@@ -166,6 +166,7 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 	}
 	request.ToolRunID = runID
 	request.PolicyDecisionID = decisionID
+	request.ToolRunID = runID
 	output, executeErr := handler.Execute(runCtx, request)
 	duration := time.Since(started)
 	if executeErr != nil {
