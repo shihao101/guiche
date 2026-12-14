@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/migrations"
 	"os/signal"
 	"syscall"
@@ -55,6 +56,9 @@ func run(logger *slog.Logger) error {
 	}
 	if len(cfg.AuthHMACKey) < 32 {
 		return errors.New("GQ_AUTH_HMAC_KEY must contain at least 32 bytes")
+	}
+	if len(cfg.ModelEncryptionKey) != 32 {
+		return errors.New("GQ_MODEL_ENCRYPTION_KEY_HEX must decode to exactly 32 bytes")
 	}
 
 	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
@@ -103,11 +107,19 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	modelRepository, err := modelgateway.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	modelService, err := modelgateway.NewService(modelRepository, cfg.ModelEncryptionKey)
+	if err != nil {
+		return err
+	}
 
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {

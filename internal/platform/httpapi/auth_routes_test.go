@@ -78,6 +78,10 @@ func (s *authRepositoryStub) UpdateLastLogin(context.Context, string) error {
 	return nil
 }
 
+func (s *authRepositoryStub) HasPermission(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func (s *authRepositoryStub) BootstrapInitialAdmin(context.Context, auth.BootstrapInput) (auth.BootstrapResult, error) {
 	return auth.BootstrapResult{}, errors.New("unexpected administrator bootstrap in HTTP tests")
 }
