@@ -112,7 +112,9 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 			return "", fmt.Errorf("Skill %q belongs to %s, not Agent domain %s", name, skill.Domain, domain)
 		}
 		if _, ok := allowedCapabilities[skill.Capability]; !ok {
-			return "", fmt.Errorf("Agent task does not declare Skill %q required Capability %q", name, skill.Capability)
+			// A Profile may allow a Skill without every Task invoking that Skill's
+			// capability. It is guidance-only and is omitted unless the Task declares it.
+			continue
 		}
 		selected = append(selected, skill)
 	}
