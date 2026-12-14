@@ -8,6 +8,11 @@ type Repository interface {
 	ClaimNextRun(ctx context.Context, workerID string, leaseTTLSeconds int) (*RunLease, error)
 	HeartbeatRun(ctx context.Context, lease RunLease, leaseTTLSeconds int) (RunLease, error)
 	ReleaseRunLease(ctx context.Context, lease RunLease) error
+	ClaimNextTask(ctx context.Context, workerID string, leaseTTLSeconds int) (*TaskLease, error)
+	HeartbeatTask(ctx context.Context, lease TaskLease, leaseTTLSeconds int) (TaskLease, error)
+	GetAgentTaskContext(ctx context.Context, lease TaskLease) (AgentTaskContext, error)
+	CompleteTask(ctx context.Context, lease TaskLease, output TaskExecutionOutput) error
+	FailTask(ctx context.Context, lease TaskLease, errorCode, errorSummary string) error
 	GetPlanningContext(ctx context.Context, lease RunLease) (PlanningContext, error)
 	ValidatePlanProposal(ctx context.Context, context PlanningContext, proposal PlanProposal) error
 	SavePlan(ctx context.Context, lease RunLease, proposal PlanProposal) (PlanRevision, []PlannedTask, error)
