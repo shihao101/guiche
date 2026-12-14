@@ -31,7 +31,7 @@ ALTER TABLE tasks
     DROP COLUMN IF EXISTS domain,
     DROP COLUMN IF EXISTS plan_revision_id,
     DROP COLUMN IF EXISTS runtime_run_id;
+ALTER TABLE runtime_runs DROP CONSTRAINT IF EXISTS fk_runtime_runs_current_plan;
 DROP TABLE IF EXISTS plan_revisions;
 DROP TABLE IF EXISTS runtime_turns;
-ALTER TABLE runtime_runs DROP CONSTRAINT IF EXISTS fk_runtime_runs_current_plan;
 DROP TABLE IF EXISTS runtime_runs;
