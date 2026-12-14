@@ -252,6 +252,91 @@ export interface EvidenceRecord {
   created_at: string;
 }
 
+export interface FindingEvidenceReference {
+  id: string;
+  title: string;
+  source_type: string;
+  content_type: string;
+  content_hash: string;
+  size_bytes: number;
+  integrity_state: string;
+  redaction_state: string;
+}
+
+export interface AssessmentFinding {
+  id: string;
+  engagement_id: string;
+  title: string;
+  description: string;
+  domain: string;
+  category: string;
+  cwe_id?: string;
+  severity: string;
+  confidence: string;
+  status: string;
+  affected_assets: string[];
+  reasoning: string;
+  impact: string;
+  remediation: string;
+  judge_model_id?: string;
+  judge_prompt_version?: string;
+  reviewed_at?: string;
+  evidence: FindingEvidenceReference[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CoverageItem {
+  id: string;
+  engagement_id: string;
+  asset_id?: string;
+  domain: string;
+  category: string;
+  test_dimension: string;
+  test_case_key: string;
+  description: string;
+  priority: number;
+  status: string;
+  applicability_reason?: string;
+  blocker_reason?: string;
+  latest_task_id?: string;
+  latest_evidence_id?: string;
+  last_assessed_at?: string;
+  updated_at: string;
+}
+
+export interface CoverageSummary {
+  total: number;
+  assessed: number;
+  confirmed: number;
+  candidates: number;
+  no_issue: number;
+  blocked: number;
+  not_tested: number;
+  not_applicable: number;
+  not_assessed: number;
+  by_status: Record<string, number>;
+  completion_rate: number;
+}
+
+export interface CoverageResult {
+  items: CoverageItem[];
+  summary: CoverageSummary;
+}
+
+export async function listFindings(projectID: string, engagementID: string): Promise<AssessmentFinding[]> {
+  const path = "/api/v1/projects/" + encodeURIComponent(projectID) +
+    "/engagements/" + encodeURIComponent(engagementID) + "/findings";
+  const data = await request<{ items: AssessmentFinding[] }>(path);
+  return data.items;
+}
+
+export async function listCoverage(projectID: string, engagementID: string): Promise<CoverageResult> {
+  const path = "/api/v1/projects/" + encodeURIComponent(projectID) +
+    "/engagements/" + encodeURIComponent(engagementID) + "/coverage";
+  return request<CoverageResult>(path);
+}
+
 export async function listEvidence(projectID: string, engagementID: string): Promise<EvidenceRecord[]> {
   const path = "/api/v1/projects/" + encodeURIComponent(projectID) +
     "/engagements/" + encodeURIComponent(engagementID) + "/evidence";
