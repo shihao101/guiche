@@ -13,7 +13,7 @@ func TestValidatePasswordMinimumEightCharacters(t *testing.T) {
 	if err := ValidatePassword("1234567"); err == nil {
 		t.Fatal("seven-character password should be rejected")
 	}
-	if err := ValidatePassword("密码验证测试"); err != nil {
+	if err := ValidatePassword("密码验证测试账号"); err != nil {
 		t.Fatalf("eight-rune Unicode password should be accepted: %v", err)
 	}
 }
