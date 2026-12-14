@@ -623,20 +623,34 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
 		}
-		for criterionIndex, criterion := range task.CompletionCriteria {
+		for _, criterion := range task.CompletionCriteria {
 			coverageID, err := identity.NewUUID()
 			if err != nil {
 				return PlanRevision{}, nil, err
 			}
+			stableKey := coverageTestCaseKey(task.Domain, task.TargetRefs, criterion)
 			_, err = tx.Exec(ctx, `
 				INSERT INTO coverage_items (
 					id, project_id, engagement_id, domain, category,
 					test_dimension, test_case_key, description, priority,
 					status, latest_task_id
 				) VALUES ($1, $2, $3, $4, 'AI_TASK_CRITERION', $5, $6, $5, $7, 'PLANNED', $8)
+				ON CONFLICT (engagement_id, asset_id, domain, category, test_case_key)
+				DO UPDATE SET
+					description = EXCLUDED.description,
+					latest_task_id = EXCLUDED.latest_task_id,
+					status = CASE
+						WHEN coverage_items.status IN ('TESTED_NO_ISSUE', 'CANDIDATE_FOUND', 'CONFIRMED', 'NOT_APPLICABLE', 'EXCLUDED')
+							THEN coverage_items.status
+						ELSE 'PLANNED'
+					END,
+					blocker_reason = CASE
+						WHEN coverage_items.status IN ('BLOCKED', 'NOT_TESTED') THEN coverage_items.blocker_reason
+						ELSE NULL
+					END,
+					updated_at = NOW()
 			`, coverageID, lease.Run.ProjectID, lease.Run.EngagementID,
-					strings.ToUpper(task.Domain), criterion,
-					fmt.Sprintf("%s:%d", taskID, criterionIndex+1), priority, taskID)
+					strings.ToUpper(task.Domain), criterion, stableKey, priority, taskID)
 			if err != nil {
 				return PlanRevision{}, nil, fmt.Errorf("persist coverage criterion for %s: %w", task.TemporaryID, err)
 			}
