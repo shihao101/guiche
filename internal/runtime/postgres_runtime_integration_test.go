@@ -248,6 +248,12 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 				TargetRefs:           []string{"API_ENDPOINT:https://api.example.com/openapi.json"},
 				Priority:             "HIGH",
 				SuggestedAgentRole:   "API_SECURITY_SPECIALIST",
+				AgentProfile: &AgentProfileProposal{
+					ProposedRole: "API Schema Assurance Specialist",
+					Objective: "Review declared operations and security requirements in the supplied API schema.",
+					InputRequirements: []string{"task", "authorization_scopes", "existing_evidence"},
+					RequiredCapabilities: []string{"api.schema_review"},
+				},
 				RequiredCapabilities: []string{"api.schema_review"},
 				Dependencies:         []string{},
 				CompletionCriteria:   []string{"Record analyzed assets and their source references.", "List untested areas and limitations."},
