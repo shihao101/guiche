@@ -23,6 +23,7 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000015 | add_model_invocation_audit | 模型能力快照、LLM 调用与路由审计记录 |
 | 000016 | add_runtime_orchestration_and_agent_execution | Runtime Run、Plan Revision、预算账本、Checkpoint 与 Agent Execution 状态 |
 | 000017 | enforce_runtime_human_origin | 强制 Runtime Run 只能关联用户命令或受数据库验证的 HUMAN_MESSAGE 控制轮次 |
+| 000018 | add_runtime_model_usage_trace | 将模型 Token 用量关联到 Runtime Run、Turn、Task 与 Agent Run |
 
 ## 执行
 
@@ -42,6 +43,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 17 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 18 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
