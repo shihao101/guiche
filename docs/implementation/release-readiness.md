@@ -15,7 +15,7 @@
 - [ ] R0/R1 计划能力与 Tool Gateway 执行能力一致；R2 逐项授权，DoS/凭据攻击/OT-ICS/破坏性操作始终拒绝。
 - [ ] Agent 可按任务动态选择已注册 Skill、Capability 与 Tool。
 - [ ] 动态 Agent Profile 具备完整创建、运行、暂停、取消、失败恢复、资源回收和生命周期审计。
-- [ ] 若范围要求递归 Agent，必须完成父子 Run 关系、深度/数量/并发限制和消息传递。
+- [ ] 按 spec 11 完成 Parent→Child、Child→Parent、Peer Handoff、Agent Message / Delegation Manager、消息信任分层/幂等/大小限制、循环检测、委派深度/数量/并发/预算限制、暂停/取消、Checkpoint/Recovery。
 - [ ] Agent 的模型调用、工具调用、时长、并发和输出预算由数据库/执行器强制执行，不只依赖提示词。
 - [ ] 自主计划调整能读取新的 Tool Evidence、Coverage 和阻塞项，产生下一版计划。
 
