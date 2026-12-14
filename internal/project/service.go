@@ -17,11 +17,11 @@ var (
 )
 
 type Service struct {
-	repository ProjectRepository
+	repository Repository
 	storage    *StorageManager
 }
 
-func NewService(repository ProjectRepository, storage *StorageManager) (*Service, error) {
+func NewService(repository Repository, storage *StorageManager) (*Service, error) {
 	if repository == nil || storage == nil {
 		return nil, errors.New("project repository and storage manager are required")
 	}
@@ -98,4 +98,22 @@ func (s *Service) UpdateProject(ctx context.Context, input UpdateProjectInput) (
 		return Project{}, ErrInvalidInput
 	}
 	return s.repository.UpdateProject(ctx, input)
+}
+
+func (s *Service) CreateEngagement(ctx context.Context, userID string, input CreateEngagementInput) (Engagement, error) {
+	input.Name = strings.TrimSpace(input.Name)
+	input.Description = strings.TrimSpace(input.Description)
+	if userID == "" || input.ProjectID == "" || input.Name == "" ||
+		len(input.Name) > 160 || len(input.Description) > 4000 ||
+		len(input.Domains) == 0 || len(input.Domains) > 6 {
+		return Engagement{}, ErrInvalidInput
+	}
+	return s.repository.CreateEngagement(ctx, userID, input)
+}
+
+func (s *Service) ListEngagements(ctx context.Context, userID, projectID string) ([]Engagement, error) {
+	if userID == "" || projectID == "" {
+		return nil, ErrInvalidInput
+	}
+	return s.repository.ListEngagements(ctx, userID, projectID)
 }
