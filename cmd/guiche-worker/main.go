@@ -12,10 +12,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/internal/platform/config"
+	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/migrations"
 )
 
@@ -90,7 +93,31 @@ func run() error {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	worker, err := runtime.NewOrchestratorWorker(repository, planner, runtime.WorkerConfig{
-		WorkerID: workerID, LeaseSeconds: 30, PollInterval: time.Second, Logger: logger,
+		WorkerID: workerID + "-orchestrator", LeaseSeconds: 30, PollInterval: time.Second, Logger: logger,
+	})
+	if err != nil {
+		return err
+	}
+
+	evidenceRepository, err := evidence.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	evidenceService, err := evidence.NewService(evidenceRepository)
+	if err != nil {
+		return err
+	}
+	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
+	if err != nil {
+		return err
+	}
+	policyEngine := policy.NewEngine("policy-v1", nil)
+	toolService, err := toolgateway.NewService(pool, evidenceService, policyEngine, builtinTools)
+	if err != nil {
+		return err
+	}
+	agentWorker, err := runtime.NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, runtime.AgentTaskWorkerConfig{
+		WorkerID: workerID + "-agents", LeaseSeconds: 45, PollInterval: time.Second, Logger: logger,
 	})
 	if err != nil {
 		return err
@@ -98,10 +125,21 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger.Info("Guiche Orchestrator Worker started", slog.String("worker_id", workerID))
-	if err := worker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		return err
+	workerCtx, cancelWorkers := context.WithCancel(ctx)
+	defer cancelWorkers()
+	results := make(chan error, 2)
+	go func() { results <- worker.Run(workerCtx) }()
+	go func() { results <- agentWorker.Run(workerCtx) }()
+	logger.Info("Guiche Orchestrator and Agent Workers started", slog.String("worker_id", workerID))
+	firstErr := <-results
+	cancelWorkers()
+	secondErr := <-results
+	if firstErr != nil && !errors.Is(firstErr, context.Canceled) {
+		return firstErr
 	}
-	logger.Info("Guiche Orchestrator Worker stopped", slog.String("worker_id", workerID))
+	if secondErr != nil && !errors.Is(secondErr, context.Canceled) {
+		return secondErr
+	}
+	logger.Info("Guiche Workers stopped", slog.String("worker_id", workerID))
 	return nil
 }
