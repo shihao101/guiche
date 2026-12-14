@@ -4,6 +4,7 @@ package modelgateway
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"net/http"
