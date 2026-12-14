@@ -36,8 +36,16 @@ func ServeUnix(ctx context.Context, socketPath string, executor interface {
 	if socketPath == "" || !filepath.IsAbs(socketPath) || executor == nil {
 		return ErrInvalidConfig
 	}
-	if err := os.MkdirAll(filepath.Dir(socketPath), 0700); err != nil {
+	socketDirectory := filepath.Dir(socketPath)
+	if err := os.MkdirAll(socketDirectory, 0700); err != nil {
 		return fmt.Errorf("create executor socket directory: %w", err)
+	}
+	directoryInfo, err := os.Lstat(socketDirectory)
+	if err != nil || !directoryInfo.IsDir() || directoryInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: executor socket parent must be a real directory", ErrInvalidConfig)
+	}
+	if err := os.Chmod(socketDirectory, 0700); err != nil {
+		return fmt.Errorf("restrict executor socket directory: %w", err)
 	}
 	if info, err := os.Lstat(socketPath); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {
@@ -106,7 +114,7 @@ func ServeUnix(ctx context.Context, socketPath string, executor interface {
 		Handler:           mux,
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      100 * time.Second,
+		WriteTimeout:      16 * time.Minute,
 		IdleTimeout:       10 * time.Second,
 		MaxHeaderBytes:    8 << 10,
 	}
