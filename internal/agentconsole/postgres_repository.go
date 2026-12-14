@@ -362,11 +362,15 @@ func (r *PostgresRepository) MarkTurnFailed(
 	`, eventID, conversationID, turnID, sequence, payload); err != nil {
 		return fmt.Errorf("persist Control Turn start failure event: %w", err)
 	}
+	messageID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO control_messages (
 			id, conversation_id, role, content, content_type, metadata
 		) VALUES ($1, $2, 'SYSTEM_NOTICE', $3, 'TEXT', $4)
-	`, identity.MustUUID(), conversationID, "执行未能启动："+clipInstruction(reason, 1000),
+	`, messageID, conversationID, "执行未能启动："+clipInstruction(reason, 1000),
 		[]byte(fmt.Sprintf(`{"control_turn_id":%q,"status":"FAILED"}`, turnID)))
 	if err != nil {
 		return fmt.Errorf("persist Control Turn failure notice: %w", err)
