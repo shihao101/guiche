@@ -110,9 +110,9 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 			JOIN engagements engagement
 			  ON engagement.id = task.engagement_id
 			 AND engagement.project_id = task.project_id
-			JOIN authorizations authorization
-			  ON authorization.id = engagement.authorization_id
-			 AND authorization.project_id = engagement.project_id
+			JOIN authorizations authz
+			  ON authz.id = engagement.authorization_id
+			 AND authz.project_id = engagement.project_id
 			JOIN projects project
 			  ON project.id = task.project_id
 			WHERE tool_run.id = $1
@@ -137,16 +137,16 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 			  AND runtime_run.status = 'RUNNING'
 			  AND engagement.status IN ('READY', 'RUNNING')
 			  AND project.status = 'ACTIVE'
-			  AND authorization.status = 'ACTIVE'
-			  AND authorization.confirmed_at IS NOT NULL
-			  AND authorization.confirmed_by_user_id IS NOT NULL
-			  AND authorization.valid_from <= NOW()
-			  AND (authorization.valid_until IS NULL OR authorization.valid_until > NOW())
+			  AND authz.status = 'ACTIVE'
+			  AND authz.confirmed_at IS NOT NULL
+			  AND authz.confirmed_by_user_id IS NOT NULL
+			  AND authz.valid_from <= NOW()
+			  AND (authz.valid_until IS NULL OR authz.valid_until > NOW())
 			  AND EXISTS (
 				  SELECT 1
 				  FROM authorization_scopes included
 				  WHERE included.project_id = task.project_id
-				    AND included.authorization_id = authorization.id
+				    AND included.authorization_id = authz.id
 				    AND included.scope_action = 'INCLUDE'
 				    AND UPPER(included.target_type) = $8
 				    AND LOWER(RTRIM(included.normalized_value, '.')) = $9
@@ -155,7 +155,7 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 				  SELECT 1
 				  FROM authorization_scopes excluded
 				  WHERE excluded.project_id = task.project_id
-				    AND excluded.authorization_id = authorization.id
+				    AND excluded.authorization_id = authz.id
 				    AND excluded.scope_action = 'EXCLUDE'
 				    AND (
 						(
