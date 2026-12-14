@@ -16,6 +16,8 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000008 | create_knowledge_artifacts_events | Knowledge、Artifact、Activity Event、Outbox |
 | 000009 | create_operational_records | System Settings / Audit、Project Deletion Job |
 | 000010 | create_agent_console | 人工指令对话、Command Turn、Agent Dispatch、附件和事件 |
+| 000011 | create_rbac | 平台、Workspace、Project 三层角色与权限 |
+| 000012 | create_auth_rate_limits | 登录失败与速率限制审计数据 |
 
 ## 执行
 
