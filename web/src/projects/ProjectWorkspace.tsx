@@ -1,0 +1,272 @@
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import * as api from "./project-api";
+import type { Engagement, Project, Workspace } from "./project-api";
+import "./project-workspace.css";
+
+const domains = [
+  ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
+  ["MOBILE_APP", "移动 APP"], ["MINI_PROGRAM", "小程序"], ["LLM", "LLM 应用"],
+] as const;
+
+export function ProjectWorkspace() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceID, setWorkspaceID] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProjectID, setSelectedProjectID] = useState("");
+  const [engagements, setEngagements] = useState<Engagement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [projectFormOpen, setProjectFormOpen] = useState(false);
+  const [engagementFormOpen, setEngagementFormOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [storagePath, setStoragePath] = useState("");
+  const [engagementName, setEngagementName] = useState("");
+  const [engagementDescription, setEngagementDescription] = useState("");
+  const [authorizationID, setAuthorizationID] = useState("");
+  const [selectedDomains, setSelectedDomains] = useState<string[]>(["WEB", "API"]);
+
+  const selectedProject = projects.find((item) => item.id === selectedProjectID) ?? null;
+  const currentWorkspace = workspaces.find((item) => item.id === workspaceID);
+
+  const loadProjects = useCallback(async (id: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const items = await api.listProjects(id);
+      setProjects(items);
+      setSelectedProjectID((current) => items.some((item) => item.id === current) ? current : (items[0]?.id ?? ""));
+    } catch (reason) {
+      setProjects([]);
+      setSelectedProjectID("");
+      setError(reason instanceof Error ? reason.message : "加载项目失败。");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api.listWorkspaces().then((items) => {
+      if (!active) return;
+      setWorkspaces(items);
+      setWorkspaceID(items[0]?.id ?? "");
+      if (items.length === 0) setLoading(false);
+    }).catch((reason: unknown) => {
+      if (active) {
+        setError(reason instanceof Error ? reason.message : "加载工作空间失败。");
+        setLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (workspaceID) void loadProjects(workspaceID);
+  }, [workspaceID, loadProjects]);
+
+  useEffect(() => {
+    if (!selectedProjectID) {
+      setEngagements([]);
+      return;
+    }
+    let active = true;
+    api.listEngagements(selectedProjectID).then((items) => {
+      if (active) setEngagements(items);
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "加载测试活动失败。");
+    });
+    return () => { active = false; };
+  }, [selectedProjectID]);
+
+  const submitProject = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!workspaceID || !name.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await api.createProject({
+        workspace_id: workspaceID,
+        name: name.trim(),
+        description: description.trim(),
+        storage_path: storagePath.trim(),
+      });
+      setProjects((items) => [created, ...items]);
+      setSelectedProjectID(created.id);
+      setProjectFormOpen(false);
+      setName("");
+      setDescription("");
+      setStoragePath("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "创建项目失败。");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitEngagement = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedProject || !engagementName.trim() || selectedDomains.length === 0) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await api.createEngagement(selectedProject.id, {
+        name: engagementName.trim(),
+        description: engagementDescription.trim(),
+        authorization_id: authorizationID.trim(),
+        domains: selectedDomains,
+      });
+      setEngagements((items) => [created, ...items]);
+      setEngagementFormOpen(false);
+      setEngagementName("");
+      setEngagementDescription("");
+      setAuthorizationID("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "创建测试活动失败。");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleDomain = (domain: string) => {
+    setSelectedDomains((items) => items.includes(domain)
+      ? items.filter((item) => item !== domain)
+      : [...items, domain]);
+  };
+
+  return (
+    <section className="project-directory" aria-label="项目目录">
+      <div className="project-directory-toolbar">
+        <label className="project-workspace-select">
+          <span>工作空间</span>
+          <select value={workspaceID} onChange={(event) => setWorkspaceID(event.target.value)} disabled={workspaces.length === 0}>
+            {workspaces.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <button className="primary-button" type="button" onClick={() => setProjectFormOpen(true)} disabled={!workspaceID}>＋ 新建项目</button>
+      </div>
+
+      {error && <div className="project-api-error" role="alert">{error}</div>}
+
+      <div className="project-root-card">
+        <div className="project-root-symbol">▰</div>
+        <div className="project-root-copy">
+          <strong>{currentWorkspace?.name ?? "项目主目录"}</strong>
+          <span>主目录 · {projects.length} 个项目 · 每个项目有独立且固定的存储根目录</span>
+        </div>
+        <span className="project-root-state">{loading ? "同步中" : "已同步"}</span>
+      </div>
+
+      {loading ? (
+        <div className="project-list-state">正在从 PostgreSQL 加载项目记录…</div>
+      ) : projects.length === 0 ? (
+        <div className="project-list-state project-list-empty">
+          <strong>此工作空间还没有项目</strong>
+          <span>创建项目后，项目会作为独立子目录显示在主目录下。</span>
+          <button className="secondary-button" type="button" onClick={() => setProjectFormOpen(true)}>创建第一个项目</button>
+        </div>
+      ) : (
+        <div className="project-child-grid">
+          {projects.map((item) => (
+            <button
+              className={"project-child-card " + (item.id === selectedProjectID ? "project-child-selected" : "")}
+              type="button" key={item.id} onClick={() => setSelectedProjectID(item.id)}
+            >
+              <span className="project-child-icon">▰</span>
+              <span className="project-child-main">
+                <strong>{item.name}</strong>
+                <small>{item.description || "暂无项目描述"}</small>
+                <em>{item.status === "ACTIVE" ? "有效" : item.status}</em>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {selectedProject && (
+        <div className="selected-project-panel">
+          <div className="selected-project-head">
+            <div>
+              <span className="selected-project-kicker">CURRENT PROJECT</span>
+              <h3>{selectedProject.name}</h3>
+              <p>{selectedProject.description || "暂无项目描述"}</p>
+            </div>
+            <button className="secondary-button" type="button" onClick={() => setEngagementFormOpen(true)}>＋ 新建测试活动</button>
+          </div>
+          <div className="project-id-row"><span>Project ID</span><code>{selectedProject.id}</code></div>
+          <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
+          {engagements.length === 0 ? (
+            <div className="engagement-empty">尚无测试活动。新建活动只保存 DRAFT 草稿，不会自动开始主动测试。</div>
+          ) : (
+            <div className="engagement-list">
+              {engagements.map((item) => (
+                <div className="engagement-row" key={item.id}>
+                  <div className="engagement-row-main">
+                    <strong>{item.name}</strong>
+                    <span>{item.domains.map((domain) => domains.find((entry) => entry[0] === domain)?.[1] ?? domain).join(" · ")}</span>
+                  </div>
+                  <span className="engagement-draft">{item.status === "DRAFT" ? "草稿" : item.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {projectFormOpen && (
+        <div className="project-modal-backdrop" role="presentation">
+          <form className="project-modal" role="dialog" aria-modal="true" aria-labelledby="create-project-title" onSubmit={(event) => void submitProject(event)}>
+            <div className="project-modal-head">
+              <div><span>WORKSPACE</span><h3 id="create-project-title">创建项目</h3></div>
+              <button type="button" onClick={() => setProjectFormOpen(false)} aria-label="关闭">×</button>
+            </div>
+            <label htmlFor="project-name">项目名称</label>
+            <input id="project-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required autoFocus />
+            <label htmlFor="project-description">项目描述</label>
+            <textarea id="project-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} rows={3} />
+            <label htmlFor="project-storage-path">项目存储目录（可选）</label>
+            <input id="project-storage-path" value={storagePath} onChange={(event) => setStoragePath(event.target.value)} maxLength={4096} placeholder="留空使用系统默认目录" />
+            <p className="project-modal-help">自定义目录必须位于服务端配置的允许根目录内，且父目录已经存在。项目创建后存储路径不可更改。</p>
+            <div className="project-modal-actions">
+              <button className="secondary-button" type="button" onClick={() => setProjectFormOpen(false)}>取消</button>
+              <button className="primary-button" type="submit" disabled={saving || !name.trim()}>{saving ? "正在创建…" : "创建项目"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {engagementFormOpen && selectedProject && (
+        <div className="project-modal-backdrop" role="presentation">
+          <form className="project-modal" role="dialog" aria-modal="true" aria-labelledby="create-engagement-title" onSubmit={(event) => void submitEngagement(event)}>
+            <div className="project-modal-head">
+              <div><span>PROJECT · {selectedProject.name}</span><h3 id="create-engagement-title">新建测试活动</h3></div>
+              <button type="button" onClick={() => setEngagementFormOpen(false)} aria-label="关闭">×</button>
+            </div>
+            <label htmlFor="engagement-name">活动名称</label>
+            <input id="engagement-name" value={engagementName} onChange={(event) => setEngagementName(event.target.value)} maxLength={160} required autoFocus />
+            <label htmlFor="engagement-description">活动描述</label>
+            <textarea id="engagement-description" value={engagementDescription} onChange={(event) => setEngagementDescription(event.target.value)} maxLength={4000} rows={2} />
+            <label htmlFor="engagement-authorization">授权记录 ID（可选）</label>
+            <input id="engagement-authorization" value={authorizationID} onChange={(event) => setAuthorizationID(event.target.value)} placeholder="选择已审核且有效的授权记录 ID" />
+            <div className="project-domain-heading">测试领域（至少选择一项）</div>
+            <div className="project-domain-grid">
+              {domains.map(([key, label]) => (
+                <label key={key} className="project-domain-option">
+                  <input type="checkbox" checked={selectedDomains.includes(key)} onChange={() => toggleDomain(key)} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="project-modal-help">创建后状态为 DRAFT，不会自动开始测试。执行仍须完成授权、范围和 Policy 检查并由人工明确启动。</p>
+            <div className="project-modal-actions">
+              <button className="secondary-button" type="button" onClick={() => setEngagementFormOpen(false)}>取消</button>
+              <button className="primary-button" type="submit" disabled={saving || !engagementName.trim() || selectedDomains.length === 0}>{saving ? "正在保存…" : "保存草稿"}</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </section>
+  );
+}

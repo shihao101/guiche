@@ -92,7 +92,7 @@ func TestPostgres18AuthenticationBootstrapAndIPRateLimit(t *testing.T) {
 		t.Fatalf("consumed CAPTCHA image must not be retrievable: image_bytes=%d error=%v", len(expiredImage), err)
 	}
 
-	for attempt := 0; attempt < int(captchaIPThreshold)-1; attempt++ {
+	for attempt := 0; attempt < int(captchaIPThreshold); attempt++ {
 		challengeID, err := identity.NewUUID()
 		if err != nil {
 			t.Fatal(err)

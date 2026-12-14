@@ -146,10 +146,10 @@ func TestPostgres18WorkspaceProjectAndEngagementLifecycle(t *testing.T) {
 	}
 
 	engagement, err := service.CreateEngagement(ctx, createdAdmin.User.ID, CreateEngagementInput{
-		ProjectID: created.ID,
-		Name: "第一轮基线评估",
+		ProjectID:   created.ID,
+		Name:        "第一轮基线评估",
 		Description: "只创建 DRAFT 测试活动，不自动发起主动测试。",
-		Domains: []string{"WEB", "API"},
+		Domains:     []string{"WEB", "API"},
 	})
 	if err != nil {
 		t.Fatalf("create engagement: %v", err)

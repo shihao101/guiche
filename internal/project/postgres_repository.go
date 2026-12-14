@@ -214,4 +214,3 @@ func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 	)
 	return item, err
 }
-
