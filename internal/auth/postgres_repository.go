@@ -15,6 +15,7 @@ import (
 const (
 	usernameFailureThreshold = int64(5)
 	ipFailureThreshold       = int64(30)
+	captchaIPThreshold       = int64(30)
 	rateLimitWindow          = 10 * time.Minute
 	initialOwnerLockKey      = int64(0x4755494348454F57)
 )
@@ -51,27 +52,53 @@ func (r *PostgresRepository) CreateCaptchaChallenge(
 	if ttl <= 0 || maxAttempts < 1 || maxAttempts > 10 {
 		return errors.New("invalid CAPTCHA expiry or attempt limit")
 	}
-	var ipValue any
-	if ipAddress != "" {
-		if net.ParseIP(ipAddress) == nil {
-			return errors.New("invalid CAPTCHA client IP address")
-		}
-		ipValue = ipAddress
+	if net.ParseIP(ipAddress) == nil {
+		return errors.New("valid CAPTCHA client IP address is required")
 	}
 
-	_, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin CAPTCHA challenge transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(context.Background())
+		}
+	}()
+
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 4815162342))", "guiche-captcha:"+ipAddress); err != nil {
+		return fmt.Errorf("lock CAPTCHA rate-limit bucket: %w", err)
+	}
+	var recentCount int64
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM auth_captcha_challenges
+		WHERE ip_address = $1
+		  AND created_at >= NOW() - ($2 * INTERVAL '1 second')
+	`, ipAddress, int64(rateLimitWindow.Seconds())).Scan(&recentCount); err != nil {
+		return fmt.Errorf("count recent CAPTCHA requests: %w", err)
+	}
+	if recentCount >= captchaIPThreshold {
+		return ErrCaptchaRateLimited
+	}
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO auth_captcha_challenges (
 			id, answer_hash, client_binding_hash, image_png, ip_address,
 			expires_at, max_attempts
 		)
 		VALUES ($1, $2, $3, $4, $5, NOW() + ($6 * INTERVAL '1 second'), $7)
-	`, id, answerHash, clientBindingHash, imagePNG, ipValue, int64(ttl.Seconds()), maxAttempts)
+	`, id, answerHash, clientBindingHash, imagePNG, ipAddress, int64(ttl.Seconds()), maxAttempts)
 	if err != nil {
 		return fmt.Errorf("create CAPTCHA challenge: %w", err)
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit CAPTCHA challenge: %w", err)
+	}
+	committed = true
 	return nil
 }
-
 // GetCaptchaImage exposes only a pending, unexpired challenge image.
 func (r *PostgresRepository) GetCaptchaImage(ctx context.Context, id string, clientBindingHash []byte) ([]byte, error) {
 	if id == "" || len(clientBindingHash) != 32 {
