@@ -35,6 +35,10 @@ type ModelMessage struct {
 type ModelRequest struct {
 	RequestID       string
 	ProjectID       string
+	RunID           string
+	TurnID          string
+	TaskID          string
+	AgentExecutionID string
 	TaskProfile     string
 	Model           ModelReference
 	Messages        []ModelMessage
