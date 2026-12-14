@@ -16,6 +16,7 @@ build:
 	mkdir -p dist
 	go build -trimpath -ldflags "-s -w" -o dist/guiche-api ./cmd/guiche-api
 	go build -trimpath -ldflags "-s -w" -o dist/guiche-migrate ./cmd/guiche-migrate
+	go build -trimpath -ldflags "-s -w" -o dist/guiche-admin ./cmd/guiche-admin
 
 migrate:
 	@test -n "$GQ_DATABASE_URL" || (echo "GQ_DATABASE_URL is required"; exit 1)
