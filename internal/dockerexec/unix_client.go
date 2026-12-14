@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -87,21 +86,3 @@ func (c *UnixSocketClient) Execute(ctx context.Context, input ExecutionInput) (E
 	return *envelope.Result, nil
 }
 
-// SocketReady performs a bounded local readiness probe without sending a tool
-// request or accessing the Docker Engine.
-func SocketReady(ctx context.Context, socketPath string) error {
-	if socketPath == "" || !filepath.IsAbs(socketPath) {
-		return ErrInvalidConfig
-	}
-	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socketPath)
-	if err != nil {
-		return fmt.Errorf("connect to executor socket: %w", err)
-	}
-	defer conn.Close()
-	_, err = fmt.Fprintln(conn, "GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n")
-	if err != nil {
-		return fmt.Errorf("probe executor socket: %w", err)
-	}
-	_ = os.ErrNotExist // keep errors explicit for callers that test missing sockets
-	return nil
-}
