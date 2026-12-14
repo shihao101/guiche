@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/shihao101/guiche/internal/evidence"
@@ -283,7 +282,6 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 	}, nil
 }
 
-var _ = regexp.MustCompile
 
 func nestedString(root map[string]any, keys ...string) string {
 	var current any = root
