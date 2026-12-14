@@ -46,7 +46,7 @@ func (c *UnixSocketClient) Execute(ctx context.Context, input ExecutionInput) (E
 	if c == nil || c.client == nil {
 		return ExecutionResult{}, ErrDisabled
 	}
-	if err := validateExecution(input); err != nil {
+	if err := validateExecutionRequest(input); err != nil {
 		return ExecutionResult{}, err
 	}
 	body, err := json.Marshal(executeRequest{Input: input})
