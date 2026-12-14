@@ -334,6 +334,7 @@ func (s *Service) Generate(ctx context.Context, request GenerateRequest) (Genera
 		DurationMS: response.Latency.Milliseconds(), Status: "SUCCESS"}); err != nil {
 		return GenerateResponse{}, fmt.Errorf("record model usage: %w", err)
 	}
+	response.InvocationID = invocationID
 	return response, nil
 }
 
