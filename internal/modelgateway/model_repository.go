@@ -26,7 +26,7 @@ func (r *PostgresRepository) CreateModel(ctx context.Context, item Model) error 
 
 func (r *PostgresRepository) ListModels(ctx context.Context, providerID string) ([]Model, error) {
 	rows, err := r.pool.Query(ctx, modelSelect+`
-		WHERE ($1 = '' OR provider_id = $1::uuid)
+		WHERE ($1::text = '' OR provider_id::text = $1::text)
 		ORDER BY routing_priority DESC, display_name, id
 	`, providerID)
 	if err != nil { return nil, fmt.Errorf("list model configurations: %w", err) }
