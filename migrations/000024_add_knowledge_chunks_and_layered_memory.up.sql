@@ -23,6 +23,14 @@ ALTER TABLE knowledge_documents
     ADD CONSTRAINT chk_knowledge_document_trust
         CHECK (trust_level IN ('T1', 'T2', 'T3', 'T4', 'T5'));
 
+ALTER TABLE knowledge_sources
+    ADD CONSTRAINT uq_knowledge_sources_id_project UNIQUE (id, project_id);
+ALTER TABLE knowledge_documents
+    ADD CONSTRAINT fk_knowledge_documents_source_scope
+        FOREIGN KEY (source_id, project_id)
+        REFERENCES knowledge_sources(id, project_id) ON DELETE CASCADE,
+    ADD CONSTRAINT uq_knowledge_documents_id_project UNIQUE (id, project_id);
+
 CREATE TABLE knowledge_source_versions (
     id UUID PRIMARY KEY,
     source_id UUID NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,
@@ -53,6 +61,10 @@ CREATE TABLE knowledge_chunks (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     FOREIGN KEY (source_version_id, source_id)
         REFERENCES knowledge_source_versions(id, source_id),
+    FOREIGN KEY (source_id, project_id)
+        REFERENCES knowledge_sources(id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (document_id, project_id)
+        REFERENCES knowledge_documents(id, project_id) ON DELETE CASCADE,
     UNIQUE (document_id, chunk_index),
     UNIQUE (id, project_id)
 );
@@ -100,6 +112,8 @@ CREATE TABLE knowledge_references (
         REFERENCES tasks(id, project_id),
     FOREIGN KEY (agent_run_id, project_id)
         REFERENCES agent_runs(id, project_id),
+    FOREIGN KEY (knowledge_chunk_id, project_id)
+        REFERENCES knowledge_chunks(id, project_id) ON DELETE CASCADE,
     UNIQUE (id, project_id)
 );
 
@@ -233,12 +247,19 @@ CREATE TABLE memory_summaries (
     scope_type TEXT NOT NULL CHECK (scope_type IN ('TURN', 'RUN', 'TASK', 'PROJECT', 'GLOBAL')),
     scope_id UUID,
     project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+    runtime_run_id UUID,
+    task_id UUID,
+    runtime_turn_id UUID,
     summary TEXT NOT NULL,
     source_memory_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     content_hash TEXT NOT NULL,
     trust_level TEXT NOT NULL CHECK (trust_level IN ('T1', 'T2', 'T3', 'T4', 'T5')),
     version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    FOREIGN KEY (runtime_run_id, project_id) REFERENCES runtime_runs(id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (task_id, project_id) REFERENCES tasks(id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (runtime_turn_id, runtime_run_id, project_id)
+        REFERENCES runtime_turns(id, runtime_run_id, project_id) ON DELETE CASCADE,
     CHECK ((scope_type = 'GLOBAL' AND project_id IS NULL) OR (scope_type <> 'GLOBAL' AND project_id IS NOT NULL)),
     UNIQUE (scope_type, scope_id, project_id, version)
 );
