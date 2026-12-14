@@ -35,7 +35,7 @@ func (a AnthropicAdapter) ListModels(ctx context.Context, provider Provider, api
 
 func (a AnthropicAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
 	if err := validateGenerateRequest(request); err != nil { return GenerateResponse{}, err }
-	client, base, err := providerHTTPClient(provider)
+	client, base, err := providerHTTPClientWith(provider, a.ClientFactory)
 	if err != nil { return GenerateResponse{}, err }
 	system := make([]string, 0)
 	messages := make([]map[string]string, 0, len(request.Messages))
