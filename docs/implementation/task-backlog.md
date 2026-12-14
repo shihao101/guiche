@@ -24,7 +24,7 @@
 | GQ-P07-ORCH-001 | LLM 计划生成、计划校验、任务保存和调度 | IN_PROGRESS | 真实模型计划与执行结果重规划 E2E |
 | GQ-P08-AGENT-001 | 固定基础 Agent 与 Agent Run | IN_PROGRESS | 生命周期状态与租约恢复压测 |
 | GQ-P08-AGENT-002 | 动态专业化 Agent Profile Factory | IMPLEMENTED_IN_PR | Run 作用域、静态基础角色继承、能力/预算收窄、事务和快照；当前 HEAD CI 复验 |
-| GQ-P08-AGENT-003 | 递归子 Agent 委派、深度与数量限制 | NOT_STARTED | 当前只支持每 Task 一个专业化 Profile / Run |
+| GQ-P08-AGENT-003 | Agent Delegation / Messaging / Handoff / Recovery | NOT_STARTED | 按 spec 11 实现 Parent→Child、Child→Parent、Peer Handoff、消息幂等/权限/大小限制、循环检测、深度/预算/并发限制、Checkpoint 与恢复 |
 | GQ-P09-CAP-001 | 动态 Capability / Skill / Knowledge 选择 | IN_PROGRESS | 模型只可从已注册能力中选择 |
 | GQ-P10-POLICY-001 | Policy Engine R0/R1/R2/R3 拒绝优先评估 | IN_PROGRESS | R2 按单项审批，R3/DoS/凭据攻击/OT-ICS 禁止 |
 | GQ-P11-TOOL-001 | Tool Gateway 唯一执行入口 | IN_PROGRESS | Policy、Scope、预算、工具版本、Evidence 真实闭环 |
@@ -41,5 +41,5 @@
 2. 在真实 Docker Engine 与摘要固定 Kali 镜像上执行受控自有靶场测试，并验证容器清理、网络/代理配置和审计。
 3. 完成六大领域的实用 Capability、Skill / Tool 映射和 Coverage 目标；不得将静态文件分析标记成完整主动测试。
 4. 完成授权、模型、Planner、动态 Agent、Tool Gateway、Evidence、LLM Judge、Coverage、Report、SSE 工作台端到端用例。
-5. 完成递归 Agent 委派或明确按 23 号规范裁定 v1.0 的范围；不可把现有 Profile 专业化描述为递归 Agent。
+5. 完成 spec 11 的 Agent Delegation / Messaging：Parent→Child、Child→Parent、Peer Handoff、消息幂等和信任分层、循环检测、深度/数量/并发/预算限制、取消、Checkpoint/Recovery；不能用独立 Agent Run 冒充 Agent 协作闭环。
 6. 所有剩余高风险、失败和未验证事项关闭后，将 PR 从 Draft 变为可发布变更。
