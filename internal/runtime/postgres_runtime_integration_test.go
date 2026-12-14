@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/assessment"
+	"github.com/shihao101/guiche/internal/asset"
 	"github.com/shihao101/guiche/internal/database/migrate"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
@@ -478,6 +479,51 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if coverageResult.Summary.Total == 0 || coverageResult.Summary.ByStatus["CANDIDATE_FOUND"] == 0 {
 		t.Fatalf("assessment service did not expose Task Coverage updates: %+v", coverageResult.Summary)
 	}
+	assetRepository, err := asset.NewPostgresRepository(pool)
+	if err != nil { t.Fatalf("initialize asset repository: %v", err) }
+	assetService, err := asset.NewService(assetRepository)
+	if err != nil { t.Fatalf("initialize asset service: %v", err) }
+	createdAsset, err := assetService.Create(ctx, asset.CreateInput{
+		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID,
+		AssetType: "DOMAIN", Domain: "API", Name: "Synthetic API asset",
+		Identifier: "API.Example.Test.", Criticality: "HIGH", RiskPriority: 88,
+		Metadata: map[string]any{"fixture": "postgres18-synthetic"},
+	})
+	if err != nil { t.Fatalf("create synthetic project Asset: %v", err) }
+	if createdAsset.AuthorizationStatus != "UNKNOWN" || createdAsset.SourceType != "USER_INPUT" ||
+		createdAsset.NormalizedIdentifier != "api.example.test" {
+		t.Fatalf("created Asset must be normalized but remain unauthorized: %+v", createdAsset)
+	}
+	if _, err := assetService.Create(ctx, asset.CreateInput{
+		ProjectID: createdProject.ID, AssetType: "DOMAIN", Domain: "API",
+		Name: "Duplicate synthetic API asset", Identifier: "api.example.test",
+	}); !errors.Is(err, asset.ErrDuplicate) {
+		t.Fatalf("duplicate Asset error = %v, want ErrDuplicate", err)
+	}
+	secondAsset, err := assetService.Create(ctx, asset.CreateInput{
+		ProjectID: createdProject.ID, AssetType: "DOMAIN", Domain: "WEB",
+		Name: "Synthetic Web asset", Identifier: "web.example.test",
+	})
+	if err != nil { t.Fatalf("create second synthetic Asset: %v", err) }
+	createdRelation, err := assetService.CreateRelation(ctx, asset.CreateRelationInput{
+		ProjectID: createdProject.ID, SourceID: createdAsset.ID, TargetID: secondAsset.ID,
+		Relation: "CALLS", Confidence: "HIGH", SourceRef: "Evidence: synthetic-api-observation",
+	})
+	if err != nil { t.Fatalf("create synthetic asset relation: %v", err) }
+	if createdRelation.Relation != "CALLS" || createdRelation.Confidence != "HIGH" {
+		t.Fatalf("synthetic Asset relation metadata changed: %+v", createdRelation)
+	}
+	assetList, err := assetService.List(ctx, createdProject.ID, asset.Filter{Limit: 20})
+	if err != nil { t.Fatalf("list synthetic project Assets: %v", err) }
+	if len(assetList) != 2 { t.Fatalf("project Asset inventory count = %d, want 2", len(assetList)) }
+	for _, listed := range assetList {
+		if listed.AuthorizationStatus != "UNKNOWN" {
+			t.Fatalf("asset inventory must not auto-authorize discovered assets: %+v", listed)
+		}
+	}
+	foreignAssetList, err := assetService.List(ctx, "ffffffff-ffff-4fff-8fff-ffffffffffff", asset.Filter{Limit: 20})
+	if err != nil { t.Fatalf("query foreign project Asset inventory: %v", err) }
+	if len(foreignAssetList) != 0 { t.Fatalf("asset inventory crossed project boundary: %+v", foreignAssetList) }
 	var findingEvidenceCount int
 	if err := pool.QueryRow(ctx, `
 		SELECT COUNT(*) FROM finding_evidence
