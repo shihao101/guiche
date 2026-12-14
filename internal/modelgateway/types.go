@@ -79,6 +79,10 @@ type Message struct {
 type GenerateRequest struct {
 	RequestID            string
 	ProjectID            string
+	RunID                string
+	TurnID               string
+	TaskID               string
+	AgentExecutionID     string
 	TaskProfile          string
 	Model                ModelReference
 	Messages             []Message
@@ -138,9 +142,13 @@ type Repository interface {
 }
 
 type InvocationRecord struct {
-	ID            string
-	RequestID     string
-	ProjectID     string
+	ID                string
+	RequestID         string
+	ProjectID         string
+	RunID             string
+	TurnID            string
+	TaskID            string
+	AgentExecutionID  string
 	ProviderID    string
 	ModelID       string
 	TaskProfile   string
@@ -158,6 +166,10 @@ type InvocationRecord struct {
 type UsageRecord struct {
 	ID           string
 	ProjectID    string
+	RunID        string
+	TurnID       string
+	TaskID       string
+	AgentRunID   string
 	ModelID      string
 	InputTokens  int64
 	OutputTokens int64
