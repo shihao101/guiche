@@ -74,6 +74,31 @@ func (r *PostgresRepository) markAgentRunRunning(ctx context.Context, lease Task
 	} else if status != "RUNNING" {
 		return fmt.Errorf("Agent Run cannot enter execution from %s", status)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE control_agent_dispatches
+		SET status = 'RUNNING', started_at = COALESCE(started_at, NOW())
+		WHERE agent_execution_id = $1 AND project_id = $2
+		  AND status IN ('CREATED', 'QUEUED')
+	`, lease.AgentRunID, lease.ProjectID); err != nil {
+		return fmt.Errorf("advance Agent Dispatch to RUNNING: %w", err)
+	}
+	if lease.ControlTurnID != "" {
+		if _, err := tx.Exec(ctx, `
+			UPDATE control_turns SET status = 'RUNNING'
+			WHERE id = $1 AND status IN ('DISPATCHING', 'RUNNING')
+		`, lease.ControlTurnID); err != nil {
+			return fmt.Errorf("advance Control Turn to RUNNING: %w", err)
+		}
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_RUN_STARTED", map[string]any{
+				"runtime_run_id": lease.RuntimeRunID,
+				"task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID,
+				"agent_name": lease.TaskRole,
+			}); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit Agent Run activation: %w", err)
 	}
