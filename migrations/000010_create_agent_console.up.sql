@@ -88,6 +88,10 @@ CREATE TABLE control_turns (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     FOREIGN KEY (conversation_id)
         REFERENCES control_conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id)
+        REFERENCES projects(id),
+    FOREIGN KEY (conversation_id, project_id)
+        REFERENCES control_conversations(id, project_id) ON DELETE CASCADE,
     FOREIGN KEY (source_message_id, conversation_id)
         REFERENCES control_messages(id, conversation_id),
     FOREIGN KEY (engagement_id, project_id)
@@ -123,6 +127,7 @@ DECLARE
     message_sender UUID;
     conversation_owner UUID;
     conversation_status TEXT;
+    conversation_project_id UUID;
 BEGIN
     IF NEW.source_type <> 'HUMAN_MESSAGE' THEN
         RAISE EXCEPTION 'control turns must be triggered by HUMAN_MESSAGE'
@@ -142,14 +147,15 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
-    SELECT owner_user_id, status
-      INTO conversation_owner, conversation_status
+    SELECT owner_user_id, status, project_id
+      INTO conversation_owner, conversation_status, conversation_project_id
       FROM control_conversations
      WHERE id = NEW.conversation_id
      FOR KEY SHARE;
 
     IF NOT FOUND OR conversation_owner <> NEW.initiating_user_id
-       OR conversation_status <> 'ACTIVE' THEN
+       OR conversation_status <> 'ACTIVE'
+       OR conversation_project_id IS DISTINCT FROM NEW.project_id THEN
         RAISE EXCEPTION 'initiating user does not own an active conversation'
             USING ERRCODE = 'check_violation';
     END IF;
