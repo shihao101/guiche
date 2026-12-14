@@ -8,17 +8,21 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
 
 type fakeRunner struct {
+	mu     sync.Mutex
 	input  ExecutionInput
 	calls  int
 	result ExecutionResult
 }
 
 func (f *fakeRunner) Execute(_ context.Context, input ExecutionInput) (ExecutionResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.input = input
 	f.calls++
 	result := f.result
@@ -52,8 +56,11 @@ func TestUnixExecutorRoundTripUsesRestrictedSocket(t *testing.T) {
 		cancel()
 		t.Fatalf("Execute: %v", err)
 	}
-	if runner.calls != 1 || runner.input.Target != "Example.Test" {
-		t.Fatalf("unexpected runner invocation: %#v", runner)
+	runner.mu.Lock()
+	calls, receivedTarget := runner.calls, runner.input.Target
+	runner.mu.Unlock()
+	if calls != 1 || receivedTarget != "Example.Test" {
+		t.Fatalf("unexpected runner invocation: calls=%d target=%q", calls, receivedTarget)
 	}
 	if result.Target != "Example.Test" || result.Stdout != "<nmaprun />" {
 		t.Fatalf("unexpected response: %#v", result)
@@ -132,7 +139,10 @@ func TestExecutorServerRejectsUnknownJSONFields(t *testing.T) {
 	if response.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusBadRequest)
 	}
-	if runner.calls != 0 {
+	runner.mu.Lock()
+	calls := runner.calls
+	runner.mu.Unlock()
+	if calls != 0 {
 		t.Fatal("runner must not receive requests with unknown fields")
 	}
 }
