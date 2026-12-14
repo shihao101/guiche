@@ -41,6 +41,7 @@ type SaveInput struct {
 type Repository interface {
 	Save(ctx context.Context, input SaveInput) (Record, error)
 	ListForTask(ctx context.Context, projectID, taskID string, limit int) ([]Record, error)
+	ListForEngagement(ctx context.Context, projectID, engagementID string, limit int) ([]Record, error)
 	Read(ctx context.Context, projectID, evidenceID string) (Record, []byte, error)
 }
 
@@ -64,6 +65,10 @@ func (s *Service) Save(ctx context.Context, input SaveInput) (Record, error) {
 
 func (s *Service) ListForTask(ctx context.Context, projectID, taskID string, limit int) ([]Record, error) {
 	return s.repository.ListForTask(ctx, projectID, taskID, limit)
+}
+
+func (s *Service) ListForEngagement(ctx context.Context, projectID, engagementID string, limit int) ([]Record, error) {
+	return s.repository.ListForEngagement(ctx, projectID, engagementID, limit)
 }
 
 func (s *Service) Read(ctx context.Context, projectID, evidenceID string) (Record, []byte, error) {
