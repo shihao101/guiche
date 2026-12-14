@@ -465,6 +465,9 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	if includeCount == 0 {
 		return AgentTaskContext{}, ErrAuthorizationLost
 	}
+	if err := r.markAgentRunRunning(ctx, lease); err != nil {
+		return AgentTaskContext{}, err
+	}
 	return result, nil
 }
 
