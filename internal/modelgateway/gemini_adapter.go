@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-type GeminiAdapter struct{}
+type GeminiAdapter struct{ ClientFactory ClientFactory }
 
-func (GeminiAdapter) ListModels(ctx context.Context, provider Provider, apiKey string) ([]ProviderModel, error) {
-	client, base, err := providerHTTPClient(provider)
+func (a GeminiAdapter) ListModels(ctx context.Context, provider Provider, apiKey string) ([]ProviderModel, error) {
+	client, base, err := providerHTTPClientWith(provider, a.ClientFactory)
 	if err != nil { return nil, err }
 	var payload struct {
 		Models []struct {
@@ -36,7 +36,7 @@ func (GeminiAdapter) ListModels(ctx context.Context, provider Provider, apiKey s
 	return models, nil
 }
 
-func (GeminiAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
+func (a GeminiAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
 	if err := validateGenerateRequest(request); err != nil { return GenerateResponse{}, err }
 	client, base, err := providerHTTPClient(provider)
 	if err != nil { return GenerateResponse{}, err }
