@@ -157,7 +157,7 @@ func (h *evidenceRoutes) list(w http.ResponseWriter, r *http.Request) {
 	}
 	projectID := r.PathValue("projectID")
 	if err := h.projects.CheckProjectPermission(
-		r.Context(), session.UserID, projectID, "assessment.read", "assessment.execute", "assessment.manage",
+		r.Context(), session.UserID, projectID, "assessment.read", "evidence.read", "assessment.execute", "assessment.manage",
 	); err != nil {
 		h.writeEvidenceError(w, r, err)
 		return
@@ -180,7 +180,7 @@ func (h *evidenceRoutes) download(w http.ResponseWriter, r *http.Request) {
 	}
 	projectID := r.PathValue("projectID")
 	if err := h.projects.CheckProjectPermission(
-		r.Context(), session.UserID, projectID, "assessment.read", "assessment.execute", "assessment.manage",
+		r.Context(), session.UserID, projectID, "assessment.read", "evidence.read", "assessment.execute", "assessment.manage",
 	); err != nil {
 		h.writeEvidenceError(w, r, err)
 		return
