@@ -482,8 +482,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, createdProject.ID, run.ID, tasks[0].ID, secondAgentLease.AgentRunID).Scan(&agentInvocationCount); err != nil {
 		t.Fatal(err)
 	}
-	if agentInvocationCount != 2 {
-		t.Fatalf("Agent LLM invocations = %d, want 2", agentInvocationCount)
+	if agentInvocationCount != 3 {
+		t.Fatalf("Agent LLM invocations = %d, want 3 (planner, evidence analysis and independent Finding Judge)", agentInvocationCount)
 	}
 	var coverageEventCount int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM coverage_events WHERE project_id = $1 AND related_task_id = $2", createdProject.ID, tasks[0].ID).Scan(&coverageEventCount); err != nil {
@@ -500,8 +500,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, secondAgentLease.AgentRunID).Scan(&executionStepCount); err != nil {
 		t.Fatal(err)
 	}
-	if executionStepCount != 5 {
-		t.Fatalf("Agent execution step count = %d, want 5", executionStepCount)
+	if executionStepCount != 6 {
+		t.Fatalf("Agent execution step count = %d, want 6 including independent Finding Judge", executionStepCount)
 	}
 	var agentCountUsed, concurrencyReserved int64
 	if err := pool.QueryRow(ctx, `
