@@ -18,6 +18,7 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000010 | create_agent_console | 人工指令对话、Command Turn、Agent Dispatch、附件和事件 |
 | 000011 | create_rbac | 平台、Workspace、Project 三层角色与权限 |
 | 000012 | create_auth_rate_limits | 登录失败与速率限制审计数据 |
+| 000013 | add_captcha_image_storage | 短时验证码图片存储；一次性消费或过期后禁止读取 |
 
 ## 执行
 
@@ -37,6 +38,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 13 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
