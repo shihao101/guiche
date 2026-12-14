@@ -1,6 +1,6 @@
 # 鬼車 V1.0 实施状态
 
-当前阶段：P0 工程基线与 P2 数据库基础并行推进
+当前阶段：P0 / P1 工程基线、P2 PostgreSQL 和 P3 认证基础实现并行推进
 研发分支：work/v1.0-foundation
 最后更新：2026-12-14
 
@@ -33,7 +33,7 @@
 - [x] 建立 React + TypeScript 纵向优先中文工作台骨架。
 - [x] 建立 Python 严格请求信封协议；未知操作默认拒绝。
 - [x] 建立 Go Policy Engine 第一版确定性评估器与单元测试。
-- [x] 建立 000001～000012 共 12 组 PostgreSQL Migration 文件。
+- [x] 建立 000001～000013 共 13 组 PostgreSQL Migration 文件。
 - [x] 建立嵌入式 Migration Runner、advisory lock、事务与 SHA-256 校验。
 - [x] 建立人工对话控制台 Human Message 来源门禁数据库触发器。
 - [x] 建立 PostgreSQL 18 CI integration job 和关键约束集成测试。
