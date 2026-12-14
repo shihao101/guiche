@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/platform/httpapi"
@@ -34,7 +33,20 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	api := httpapi.New(cfg, httpapi.BuildInfo{Version: version, BuildID: buildID}, logger)
+	buildVersion := version
+	if buildVersion == "" || buildVersion == "dev" {
+		buildVersion = cfg.Version
+	}
+	buildIdentifier := buildID
+	if buildIdentifier == "" || buildIdentifier == "local" {
+		buildIdentifier = cfg.BuildID
+	}
+
+	api := httpapi.New(cfg, httpapi.BuildInfo{
+		Version: buildVersion,
+		BuildID: buildIdentifier,
+	}, logger)
+
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		return err
@@ -45,10 +57,10 @@ func run(logger *slog.Logger) error {
 		logger.Info("Guiche API listening",
 			slog.String("address", cfg.HTTPAddr),
 			slog.String("environment", cfg.Environment),
-			slog.String("version", version),
-			slog.String("build_id", buildID),
+			slog.String("version", buildVersion),
+			slog.String("build_id", buildIdentifier),
 		)
-		serverErr <- serveOnListener(api, listener)
+		serverErr <- api.Serve(listener)
 	}()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -66,11 +78,3 @@ func run(logger *slog.Logger) error {
 		return api.Shutdown(shutdownCtx)
 	}
 }
-
-func serveOnListener(api *httpapi.Server, listener net.Listener) error {
-	return api.Serve(listener)
-}
-
-// Keep the timeout parser referenced here so build metadata and runtime configuration
-// remain in one place when service startup is expanded.
-var _ = time.Second
