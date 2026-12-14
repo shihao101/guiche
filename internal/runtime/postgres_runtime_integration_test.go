@@ -253,6 +253,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 					Objective: "Review declared operations and security requirements in the supplied API schema.",
 					InputRequirements: []string{"task", "authorization_scopes", "existing_evidence"},
 					RequiredCapabilities: []string{"api.schema_review"},
+					OutputSchema: "agent_task_execution.v1",
 				},
 				RequiredCapabilities: []string{"api.schema_review"},
 				Dependencies:         []string{},
