@@ -57,7 +57,7 @@ func (c *GatewayModelClient) Generate(ctx context.Context, request ModelRequest)
 		return ModelResponse{}, fmt.Errorf("Model Gateway returned an empty planning response")
 	}
 	return ModelResponse{
-		RequestID: response.RequestID, Content: response.Content,
+		RequestID: response.RequestID, InvocationID: response.InvocationID, Content: response.Content,
 		InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens,
 	}, nil
 }
