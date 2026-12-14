@@ -129,3 +129,74 @@ export function createEngagement(projectID: string, input: {
     { method: "POST", body: JSON.stringify(input) },
   );
 }
+
+export interface AuthorizationScope {
+  id: string;
+  target_type: string;
+  target_value: string;
+  normalized_value: string;
+  action: "INCLUDE" | "EXCLUDE";
+  constraints: Record<string, unknown>;
+}
+
+export interface ProjectAuthorization {
+  id: string;
+  project_id: string;
+  name: string;
+  authority_name: string;
+  authorization_reference: string;
+  authorization_source: "USER_ATTESTATION" | "DOCUMENT_REFERENCE";
+  authorization_note: string;
+  status: "DRAFT" | "ACTIVE" | "EXPIRED" | "REVOKED";
+  valid_from: string;
+  valid_until?: string;
+  confirmed_at?: string;
+  scopes: AuthorizationScope[];
+  created_at: string;
+}
+
+export interface AuthorizationScopeInput {
+  target_type: string;
+  target_value: string;
+  action: "INCLUDE" | "EXCLUDE";
+  constraints: Record<string, unknown>;
+}
+
+export function listAuthorizations(projectID: string): Promise<ProjectAuthorization[]> {
+  return request<{ items: ProjectAuthorization[] }>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/authorizations",
+  ).then((data) => data.items);
+}
+
+export function createAuthorization(projectID: string, input: {
+  name: string;
+  authority_name: string;
+  authorization_reference: string;
+  authorization_source: "USER_ATTESTATION" | "DOCUMENT_REFERENCE";
+  authorization_note: string;
+  valid_from: string;
+  valid_until?: string;
+  confirmed: boolean;
+  scopes: AuthorizationScopeInput[];
+}): Promise<ProjectAuthorization> {
+  return request<ProjectAuthorization>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/authorizations",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function activateAuthorization(projectID: string, authorizationID: string): Promise<ProjectAuthorization> {
+  return request<ProjectAuthorization>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/authorizations/" +
+      encodeURIComponent(authorizationID) + "/activate",
+    { method: "POST", body: "{}" },
+  );
+}
+
+export function setEngagementReady(projectID: string, engagementID: string, authorizationID: string): Promise<Engagement> {
+  return request<Engagement>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/engagements/" +
+      encodeURIComponent(engagementID) + "/ready",
+    { method: "POST", body: JSON.stringify({ authorization_id: authorizationID }) },
+  );
+}
