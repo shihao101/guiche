@@ -142,7 +142,8 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 			"Never add an excluded or unknown target.",
 			"Do not plan destructive, intrusive, brute-force, denial-of-service or high-volume tests.",
 			"Only use capability keys from available_capabilities, and choose a suggested_agent_role from available_agent_profiles whose requested_capabilities include every task capability.",
-			"Every task MUST include an agent_profile object with proposed_role, objective, input_requirements and required_capabilities.",
+			"Every task MUST include an agent_profile object with proposed_role, objective, input_requirements, required_capabilities and output_schema.",
+			"agent_profile.output_schema MUST equal agent_task_execution.v1; this is the only registered Agent result contract in this release.",
 			"agent_profile.proposed_role must be a task-specific specialist role distinct from the registered suggested_agent_role base definition.",
 			"agent_profile.required_capabilities must be a non-empty subset of that task's required_capabilities; it cannot add capabilities.",
 			"agent_profile.input_requirements must include task, authorization_scopes and existing_evidence; optional values are knowledge_references, memory_context and coverage_test_cases.",
@@ -166,7 +167,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 		"Every task MUST include the domain's required passive review capability.",
 		"Each task must have completion_criteria and may reference only listed Agent Profiles with matching domains and declared Capability permissions.",
 		"Each task must also contain a specialized agent_profile proposal. The registered suggested_agent_role is its base Definition; proposed_role and objective specialize it for this Task.",
-		"The specialist profile may select only a subset of the Task's declared capabilities and approved input requirements; it cannot add capabilities, permissions, tools, code or budget.",
+		"The specialist profile may select only a subset of the Task's declared capabilities and approved input requirements; it cannot add capabilities, permissions, tools, code, arbitrary output schemas, models or budgets.",
 		"Keep reasoning_summary brief and provide a concise planning rationale, not private chain-of-thought.",
 	}, "\n")
 	return ModelRequest{
