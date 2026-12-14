@@ -319,7 +319,6 @@ func hashCSRFToken(token string) []byte {
 	return hash[:]
 }
 
- 
 // HasPermission checks an active user's current permission assignment.
 func (s *Service) HasPermission(ctx context.Context, userID, permissionKey string) (bool, error) {
 	if userID == "" || strings.TrimSpace(permissionKey) == "" {

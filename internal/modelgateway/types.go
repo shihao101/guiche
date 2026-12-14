@@ -15,36 +15,36 @@ const (
 )
 
 type Provider struct {
-	ID                    string         `json:"id"`
-	Name                  string         `json:"name"`
-	Protocol              Protocol       `json:"protocol"`
-	BaseURL               string         `json:"base_url"`
-	AuthMode              string         `json:"auth_mode"`
-	Status                string         `json:"status"`
-	CredentialPresent     bool           `json:"credential_present"`
-	ConfigurationVersion  int64          `json:"configuration_version"`
-	LastTestedAt          *time.Time     `json:"last_tested_at,omitempty"`
-	LastTestStatus        string         `json:"last_test_status,omitempty"`
-	CredentialCiphertext  []byte         `json:"-"`
-	EncryptionKeyVersion  string         `json:"-"`
-	CreatedAt             time.Time      `json:"created_at"`
-	UpdatedAt             time.Time      `json:"updated_at"`
+	ID                   string     `json:"id"`
+	Name                 string     `json:"name"`
+	Protocol             Protocol   `json:"protocol"`
+	BaseURL              string     `json:"base_url"`
+	AuthMode             string     `json:"auth_mode"`
+	Status               string     `json:"status"`
+	CredentialPresent    bool       `json:"credential_present"`
+	ConfigurationVersion int64      `json:"configuration_version"`
+	LastTestedAt         *time.Time `json:"last_tested_at,omitempty"`
+	LastTestStatus       string     `json:"last_test_status,omitempty"`
+	CredentialCiphertext []byte     `json:"-"`
+	EncryptionKeyVersion string     `json:"-"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
 }
 
 type Model struct {
-	ID                  string          `json:"id"`
-	ProviderID          string          `json:"provider_id"`
-	Name                string          `json:"name"`
-	DisplayName         string          `json:"display_name"`
-	Capabilities        map[string]bool `json:"capabilities"`
-	ContextWindow       int             `json:"context_window,omitempty"`
-	MaxOutputTokens     int             `json:"max_output_tokens,omitempty"`
-	RoutingPriority     int             `json:"routing_priority"`
-	Enabled             bool            `json:"enabled"`
-	CapabilitySource    string          `json:"capability_source"`
-	CapabilityVerifiedAt *time.Time     `json:"capability_verified_at,omitempty"`
-	CreatedAt           time.Time       `json:"created_at"`
-	UpdatedAt           time.Time       `json:"updated_at"`
+	ID                   string          `json:"id"`
+	ProviderID           string          `json:"provider_id"`
+	Name                 string          `json:"name"`
+	DisplayName          string          `json:"display_name"`
+	Capabilities         map[string]bool `json:"capabilities"`
+	ContextWindow        int             `json:"context_window,omitempty"`
+	MaxOutputTokens      int             `json:"max_output_tokens,omitempty"`
+	RoutingPriority      int             `json:"routing_priority"`
+	Enabled              bool            `json:"enabled"`
+	CapabilitySource     string          `json:"capability_source"`
+	CapabilityVerifiedAt *time.Time      `json:"capability_verified_at,omitempty"`
+	CreatedAt            time.Time       `json:"created_at"`
+	UpdatedAt            time.Time       `json:"updated_at"`
 }
 
 type ProviderInput struct {
@@ -77,15 +77,15 @@ type Message struct {
 }
 
 type GenerateRequest struct {
-	RequestID              string
-	ProjectID              string
-	TaskProfile             string
-	Model                   ModelReference
-	Messages                []Message
-	Temperature             *float64
-	MaxOutputTokens         int
-	RequiredCapabilities    []string
-	Deadline                time.Time
+	RequestID            string
+	ProjectID            string
+	TaskProfile          string
+	Model                ModelReference
+	Messages             []Message
+	Temperature          *float64
+	MaxOutputTokens      int
+	RequiredCapabilities []string
+	Deadline             time.Time
 }
 
 type TokenUsage struct {
@@ -97,15 +97,15 @@ type TokenUsage struct {
 }
 
 type GenerateResponse struct {
-	RequestID         string     `json:"request_id"`
-	ProviderID        string     `json:"provider_id"`
-	ModelID           string     `json:"model_id"`
-	ProviderModelID   string     `json:"provider_model_id"`
-	Content           string     `json:"content"`
-	FinishReason      string     `json:"finish_reason"`
-	ProviderRequestID string     `json:"provider_request_id,omitempty"`
-	Usage             TokenUsage `json:"usage"`
-	Latency            time.Duration `json:"latency"`
+	RequestID         string        `json:"request_id"`
+	ProviderID        string        `json:"provider_id"`
+	ModelID           string        `json:"model_id"`
+	ProviderModelID   string        `json:"provider_model_id"`
+	Content           string        `json:"content"`
+	FinishReason      string        `json:"finish_reason"`
+	ProviderRequestID string        `json:"provider_request_id,omitempty"`
+	Usage             TokenUsage    `json:"usage"`
+	Latency           time.Duration `json:"latency"`
 }
 
 type ProviderModel struct {
@@ -138,29 +138,29 @@ type Repository interface {
 }
 
 type InvocationRecord struct {
-	ID               string
-	RequestID        string
-	ProjectID        string
-	ProviderID       string
-	ModelID          string
-	TaskProfile      string
-	Status           string
-	StartedAt        time.Time
-	FinishedAt       time.Time
-	InputTokens      int64
-	OutputTokens     int64
-	TotalTokens      int64
-	LatencyMillis    int64
-	ErrorCode        string
-	ErrorSummary     string
+	ID            string
+	RequestID     string
+	ProjectID     string
+	ProviderID    string
+	ModelID       string
+	TaskProfile   string
+	Status        string
+	StartedAt     time.Time
+	FinishedAt    time.Time
+	InputTokens   int64
+	OutputTokens  int64
+	TotalTokens   int64
+	LatencyMillis int64
+	ErrorCode     string
+	ErrorSummary  string
 }
 
 type UsageRecord struct {
-	ID          string
-	ProjectID   string
-	ModelID     string
-	InputTokens int64
+	ID           string
+	ProjectID    string
+	ModelID      string
+	InputTokens  int64
 	OutputTokens int64
-	DurationMS  int64
-	Status      string
+	DurationMS   int64
+	Status       string
 }

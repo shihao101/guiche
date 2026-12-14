@@ -13,7 +13,9 @@ import (
 
 func (r *PostgresRepository) CreateModel(ctx context.Context, item Model) error {
 	capabilities, err := json.Marshal(item.Capabilities)
-	if err != nil { return fmt.Errorf("encode model capabilities: %w", err) }
+	if err != nil {
+		return fmt.Errorf("encode model capabilities: %w", err)
+	}
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO model_configs (
 			id, provider_id, model_name, display_name, capabilities,
@@ -21,7 +23,9 @@ func (r *PostgresRepository) CreateModel(ctx context.Context, item Model) error 
 		) VALUES ($1, $2, $3, $4, $5, NULLIF($6, 0), NULLIF($7, 0), $8, $9, $10)
 	`, item.ID, item.ProviderID, item.Name, item.DisplayName, capabilities,
 		item.ContextWindow, item.MaxOutputTokens, item.RoutingPriority, item.Enabled, item.CapabilitySource)
-	if err != nil { return fmt.Errorf("create model configuration: %w", err) }
+	if err != nil {
+		return fmt.Errorf("create model configuration: %w", err)
+	}
 	return nil
 }
 
@@ -30,28 +34,40 @@ func (r *PostgresRepository) ListModels(ctx context.Context, providerID string) 
 		WHERE ($1::text = '' OR provider_id::text = $1::text)
 		ORDER BY routing_priority DESC, display_name, id
 	`, providerID)
-	if err != nil { return nil, fmt.Errorf("list model configurations: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("list model configurations: %w", err)
+	}
 	defer rows.Close()
 	items := make([]Model, 0)
 	for rows.Next() {
 		item, err := scanModel(rows)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate model configurations: %w", err) }
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate model configurations: %w", err)
+	}
 	return items, nil
 }
 
 func (r *PostgresRepository) GetModel(ctx context.Context, modelID string) (Model, error) {
 	item, err := scanModel(r.pool.QueryRow(ctx, modelSelect+` WHERE m.id = $1`, modelID))
-	if errors.Is(err, pgx.ErrNoRows) { return Model{}, ErrModelNotFound }
-	if err != nil { return Model{}, fmt.Errorf("get model configuration: %w", err) }
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Model{}, ErrModelNotFound
+	}
+	if err != nil {
+		return Model{}, fmt.Errorf("get model configuration: %w", err)
+	}
 	return item, nil
 }
 
 func (r *PostgresRepository) UpdateModel(ctx context.Context, item Model) error {
 	capabilities, err := json.Marshal(item.Capabilities)
-	if err != nil { return fmt.Errorf("encode model capabilities: %w", err) }
+	if err != nil {
+		return fmt.Errorf("encode model capabilities: %w", err)
+	}
 	command, err := r.pool.Exec(ctx, `
 		UPDATE model_configs
 		SET display_name = $2, capabilities = $3, context_window = NULLIF($4, 0),
@@ -60,15 +76,23 @@ func (r *PostgresRepository) UpdateModel(ctx context.Context, item Model) error 
 		WHERE id = $1
 	`, item.ID, item.DisplayName, capabilities, item.ContextWindow,
 		item.MaxOutputTokens, item.RoutingPriority, item.Enabled, item.CapabilitySource)
-	if err != nil { return fmt.Errorf("update model configuration: %w", err) }
-	if command.RowsAffected() == 0 { return ErrModelNotFound }
+	if err != nil {
+		return fmt.Errorf("update model configuration: %w", err)
+	}
+	if command.RowsAffected() == 0 {
+		return ErrModelNotFound
+	}
 	return nil
 }
 
 func (r *PostgresRepository) DeleteModel(ctx context.Context, modelID string) error {
 	command, err := r.pool.Exec(ctx, "DELETE FROM model_configs WHERE id = $1", modelID)
-	if err != nil { return fmt.Errorf("delete model configuration: %w", err) }
-	if command.RowsAffected() == 0 { return ErrModelNotFound }
+	if err != nil {
+		return fmt.Errorf("delete model configuration: %w", err)
+	}
+	if command.RowsAffected() == 0 {
+		return ErrModelNotFound
+	}
 	return nil
 }
 
@@ -86,7 +110,9 @@ func scanModel(row interface{ Scan(...any) error }) (Model, error) {
 	err := row.Scan(&item.ID, &item.ProviderID, &item.Name, &item.DisplayName, &capabilities,
 		&item.ContextWindow, &item.MaxOutputTokens, &item.RoutingPriority, &item.Enabled,
 		&item.CapabilitySource, &item.CapabilityVerifiedAt, &item.CreatedAt, &item.UpdatedAt)
-	if err != nil { return Model{}, err }
+	if err != nil {
+		return Model{}, err
+	}
 	if err := json.Unmarshal(capabilities, &item.Capabilities); err != nil {
 		return Model{}, fmt.Errorf("decode model capabilities: %w", err)
 	}
@@ -106,33 +132,45 @@ func (r *PostgresRepository) RecordInvocation(ctx context.Context, item Invocati
 		item.Status, item.StartedAt, nullableTime(item.FinishedAt), nullableToken(item.InputTokens),
 		nullableToken(item.OutputTokens), nullableToken(item.TotalTokens), nullableInt(item.LatencyMillis),
 		item.ErrorCode, item.ErrorSummary)
-	if err != nil { return fmt.Errorf("record model invocation: %w", err) }
+	if err != nil {
+		return fmt.Errorf("record model invocation: %w", err)
+	}
 	return nil
 }
 
 func (r *PostgresRepository) RecordUsage(ctx context.Context, item UsageRecord) error {
 	usageID, err := identity.NewUUID()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO model_usage (
 			id, project_id, model_config_id, operation_type, input_tokens,
 			output_tokens, duration_ms, status
 		) VALUES ($1, $2, $3, 'GENERATE', $4, $5, $6, $7)
 	`, usageID, item.ProjectID, item.ModelID, item.InputTokens, item.OutputTokens, item.DurationMS, item.Status)
-	if err != nil { return fmt.Errorf("record model token usage: %w", err) }
+	if err != nil {
+		return fmt.Errorf("record model token usage: %w", err)
+	}
 	return nil
 }
 
 func nullableToken(value int64) any {
-	if value == 0 { return nil }
+	if value == 0 {
+		return nil
+	}
 	return value
 }
 func nullableInt(value int64) any {
-	if value == 0 { return nil }
+	if value == 0 {
+		return nil
+	}
 	return value
 }
 
 func nullableTime(value time.Time) any {
-	if value.IsZero() { return nil }
+	if value.IsZero() {
+		return nil
+	}
 	return value
 }

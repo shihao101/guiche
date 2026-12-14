@@ -28,22 +28,32 @@ func (r *PostgresRepository) CreateProvider(ctx context.Context, item Provider) 
 
 func (r *PostgresRepository) ListProviders(ctx context.Context) ([]Provider, error) {
 	rows, err := r.pool.Query(ctx, providerSelect+` ORDER BY created_at, id`)
-	if err != nil { return nil, fmt.Errorf("list model providers: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("list model providers: %w", err)
+	}
 	defer rows.Close()
 	items := make([]Provider, 0)
 	for rows.Next() {
 		item, err := scanProvider(rows)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate model providers: %w", err) }
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate model providers: %w", err)
+	}
 	return items, nil
 }
 
 func (r *PostgresRepository) GetProvider(ctx context.Context, providerID string) (Provider, error) {
 	item, err := scanProvider(r.pool.QueryRow(ctx, providerSelect+` WHERE id = $1`, providerID))
-	if errors.Is(err, pgx.ErrNoRows) { return Provider{}, ErrProviderNotFound }
-	if err != nil { return Provider{}, fmt.Errorf("get model provider: %w", err) }
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Provider{}, ErrProviderNotFound
+	}
+	if err != nil {
+		return Provider{}, fmt.Errorf("get model provider: %w", err)
+	}
 	return item, nil
 }
 
@@ -57,15 +67,23 @@ func (r *PostgresRepository) UpdateProvider(ctx context.Context, item Provider) 
 		WHERE id = $1
 	`, item.ID, item.Name, string(item.Protocol), item.BaseURL, item.AuthMode,
 		item.CredentialCiphertext, item.EncryptionKeyVersion)
-	if err != nil { return fmt.Errorf("update model provider: %w", err) }
-	if command.RowsAffected() == 0 { return ErrProviderNotFound }
+	if err != nil {
+		return fmt.Errorf("update model provider: %w", err)
+	}
+	if command.RowsAffected() == 0 {
+		return ErrProviderNotFound
+	}
 	return nil
 }
 
 func (r *PostgresRepository) DeleteProvider(ctx context.Context, providerID string) error {
 	command, err := r.pool.Exec(ctx, "DELETE FROM model_providers WHERE id = $1", providerID)
-	if err != nil { return fmt.Errorf("delete model provider: %w", err) }
-	if command.RowsAffected() == 0 { return ErrProviderNotFound }
+	if err != nil {
+		return fmt.Errorf("delete model provider: %w", err)
+	}
+	if command.RowsAffected() == 0 {
+		return ErrProviderNotFound
+	}
 	return nil
 }
 
@@ -76,8 +94,12 @@ func (r *PostgresRepository) RecordProviderTest(ctx context.Context, providerID,
 		updated_at = NOW()
 		WHERE id = $1
 	`, providerID, status)
-	if err != nil { return fmt.Errorf("record provider connection test: %w", err) }
-	if command.RowsAffected() == 0 { return ErrProviderNotFound }
+	if err != nil {
+		return fmt.Errorf("record provider connection test: %w", err)
+	}
+	if command.RowsAffected() == 0 {
+		return ErrProviderNotFound
+	}
 	return nil
 }
 
@@ -95,7 +117,9 @@ func scanProvider(row interface{ Scan(...any) error }) (Provider, error) {
 		&item.CredentialCiphertext, &item.EncryptionKeyVersion, &item.ConfigurationVersion,
 		&item.LastTestedAt, &item.LastTestStatus, &item.CreatedAt, &item.UpdatedAt,
 	)
-	if err != nil { return Provider{}, err }
+	if err != nil {
+		return Provider{}, err
+	}
 	item.CredentialPresent = len(item.CredentialCiphertext) > 0
 	return item, nil
 }

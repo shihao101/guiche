@@ -38,7 +38,9 @@ type modelRequest struct {
 }
 
 func registerModelAdminRoutes(mux *http.ServeMux, authentication *auth.Service, models *modelgateway.Service, logger *slog.Logger) {
-	if logger == nil { logger = slog.Default() }
+	if logger == nil {
+		logger = slog.Default()
+	}
 	routes := &modelAdminRoutes{authentication: authentication, models: models, logger: logger}
 	mux.HandleFunc("GET /api/v1/admin/model-providers", routes.listProviders)
 	mux.HandleFunc("POST /api/v1/admin/model-providers", routes.createProvider)
@@ -51,50 +53,78 @@ func registerModelAdminRoutes(mux *http.ServeMux, authentication *auth.Service, 
 }
 
 func (h *modelAdminRoutes) listProviders(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, false); !ok { return }
+	if _, ok := h.authorize(w, r, false); !ok {
+		return
+	}
 	items, err := h.models.ListProviders(r.Context())
-	if err != nil { h.writeInternal(w, r, "list model providers", err); return }
+	if err != nil {
+		h.writeInternal(w, r, "list model providers", err)
+		return
+	}
 	writeAPIJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"items": items}, "meta": requestMeta(r)})
 }
 
 func (h *modelAdminRoutes) createProvider(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, true); !ok { return }
+	if _, ok := h.authorize(w, r, true); !ok {
+		return
+	}
 	var input providerRequest
-	if !decodeAuthJSON(w, r, &input) { return }
+	if !decodeAuthJSON(w, r, &input) {
+		return
+	}
 	item, err := h.models.CreateProvider(r.Context(), modelgateway.ProviderInput{
 		Name: input.Name, Protocol: modelgateway.Protocol(strings.ToUpper(strings.TrimSpace(input.Protocol))),
 		BaseURL: input.BaseURL, APIKey: input.APIKey,
 	})
-	if err != nil { h.writeError(w, r, err); return }
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	writeAPIJSON(w, http.StatusCreated, map[string]any{"data": item, "meta": requestMeta(r)})
 }
 
 func (h *modelAdminRoutes) updateProvider(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, true); !ok { return }
+	if _, ok := h.authorize(w, r, true); !ok {
+		return
+	}
 	var input providerRequest
-	if !decodeAuthJSON(w, r, &input) { return }
+	if !decodeAuthJSON(w, r, &input) {
+		return
+	}
 	item, err := h.models.UpdateProvider(r.Context(), r.PathValue("providerID"), modelgateway.ProviderInput{
 		Name: input.Name, Protocol: modelgateway.Protocol(strings.ToUpper(strings.TrimSpace(input.Protocol))),
 		BaseURL: input.BaseURL, APIKey: input.APIKey,
 	})
-	if err != nil { h.writeError(w, r, err); return }
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	writeAPIJSON(w, http.StatusOK, map[string]any{"data": item, "meta": requestMeta(r)})
 }
 
 func (h *modelAdminRoutes) deleteProvider(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, true); !ok { return }
-	if err := h.models.DeleteProvider(r.Context(), r.PathValue("providerID")); err != nil { h.writeError(w, r, err); return }
+	if _, ok := h.authorize(w, r, true); !ok {
+		return
+	}
+	if err := h.models.DeleteProvider(r.Context(), r.PathValue("providerID")); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *modelAdminRoutes) testProvider(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, true); !ok { return }
+	if _, ok := h.authorize(w, r, true); !ok {
+		return
+	}
 	result, err := h.models.TestProvider(r.Context(), r.PathValue("providerID"))
 	if err != nil {
 		status := http.StatusBadGateway
 		code := "PROVIDER_TEST_FAILED"
 		message := "模型服务连接测试失败"
-		if errors.Is(err, modelgateway.ErrProviderNotFound) { status, code, message = http.StatusNotFound, "RESOURCE_NOT_FOUND", "模型 Provider 不存在" }
+		if errors.Is(err, modelgateway.ErrProviderNotFound) {
+			status, code, message = http.StatusNotFound, "RESOURCE_NOT_FOUND", "模型 Provider 不存在"
+		}
 		writeAPIError(w, status, code, message, r)
 		return
 	}
@@ -102,30 +132,47 @@ func (h *modelAdminRoutes) testProvider(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *modelAdminRoutes) discoverModels(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, false); !ok { return }
+	if _, ok := h.authorize(w, r, false); !ok {
+		return
+	}
 	items, err := h.models.DiscoverModels(r.Context(), r.PathValue("providerID"))
-	if err != nil { h.writeError(w, r, err); return }
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	writeAPIJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"items": items}, "meta": requestMeta(r)})
 }
 
 func (h *modelAdminRoutes) listModels(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, false); !ok { return }
+	if _, ok := h.authorize(w, r, false); !ok {
+		return
+	}
 	items, err := h.models.ListModels(r.Context(), strings.TrimSpace(r.URL.Query().Get("provider_id")))
-	if err != nil { h.writeInternal(w, r, "list model configurations", err); return }
+	if err != nil {
+		h.writeInternal(w, r, "list model configurations", err)
+		return
+	}
 	writeAPIJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"items": items}, "meta": requestMeta(r)})
 }
 
 func (h *modelAdminRoutes) createModel(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.authorize(w, r, true); !ok { return }
+	if _, ok := h.authorize(w, r, true); !ok {
+		return
+	}
 	var input modelRequest
-	if !decodeAuthJSON(w, r, &input) { return }
+	if !decodeAuthJSON(w, r, &input) {
+		return
+	}
 	item, err := h.models.CreateModel(r.Context(), modelgateway.ModelInput{
 		ProviderID: input.ProviderID, Name: input.Name, DisplayName: input.DisplayName,
 		Capabilities: input.Capabilities, ContextWindow: input.ContextWindow,
 		MaxOutputTokens: input.MaxOutputTokens, RoutingPriority: input.RoutingPriority,
 		Enabled: input.Enabled, CapabilitySource: input.CapabilitySource,
 	})
-	if err != nil { h.writeError(w, r, err); return }
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
 	writeAPIJSON(w, http.StatusCreated, map[string]any{"data": item, "meta": requestMeta(r)})
 }
 
@@ -136,7 +183,10 @@ func (h *modelAdminRoutes) authorize(w http.ResponseWriter, r *http.Request, req
 		return nil, false
 	}
 	record, err := h.authentication.AuthenticateSession(r.Context(), cookie.Value)
-	if err != nil { h.writeInternal(w, r, "authenticate model admin session", err); return nil, false }
+	if err != nil {
+		h.writeInternal(w, r, "authenticate model admin session", err)
+		return nil, false
+	}
 	if record == nil {
 		writeAPIError(w, http.StatusUnauthorized, "AUTH_SESSION_EXPIRED", "登录状态已失效，请重新登录", r)
 		return nil, false
@@ -149,7 +199,10 @@ func (h *modelAdminRoutes) authorize(w http.ResponseWriter, r *http.Request, req
 		}
 	}
 	allowed, err := h.authentication.HasPermission(r.Context(), record.UserID, modelManagePermission)
-	if err != nil { h.writeInternal(w, r, "check model administration permission", err); return nil, false }
+	if err != nil {
+		h.writeInternal(w, r, "check model administration permission", err)
+		return nil, false
+	}
 	if !allowed {
 		writeAPIError(w, http.StatusForbidden, "PERMISSION_DENIED", "当前账号没有模型管理权限", r)
 		return nil, false

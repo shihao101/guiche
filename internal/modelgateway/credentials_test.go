@@ -9,13 +9,21 @@ func TestCredentialCipherAuthenticatesProviderIdentity(t *testing.T) {
 	t.Parallel()
 	key := bytes.Repeat([]byte{0x7a}, 32)
 	cipher, err := NewCredentialCipher(key)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	first, err := cipher.Encrypt("provider-a", "secret-api-key")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := cipher.Encrypt("provider-a", "secret-api-key")
-	if err != nil { t.Fatal(err) }
-	if bytes.Equal(first, second) { t.Fatal("AES-GCM encryption must use a fresh random nonce") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(first, second) {
+		t.Fatal("AES-GCM encryption must use a fresh random nonce")
+	}
 
 	plaintext, err := cipher.Decrypt("provider-a", first)
 	if err != nil || plaintext != "secret-api-key" {

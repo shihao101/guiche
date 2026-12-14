@@ -4,7 +4,10 @@ import "testing"
 
 func TestValidateBaseURLProtocolAndNetworkBoundary(t *testing.T) {
 	t.Parallel()
-	valid := []struct { protocol Protocol; url string }{
+	valid := []struct {
+		protocol Protocol
+		url      string
+	}{
 		{ProtocolOpenAICompatible, "https://api.example.com/v1"},
 		{ProtocolAnthropic, "https://api.anthropic.com"},
 		{ProtocolGemini, "https://generativelanguage.googleapis.com"},
@@ -17,7 +20,10 @@ func TestValidateBaseURLProtocolAndNetworkBoundary(t *testing.T) {
 		}
 	}
 
-	invalid := []struct { protocol Protocol; url string }{
+	invalid := []struct {
+		protocol Protocol
+		url      string
+	}{
 		{ProtocolOpenAICompatible, "http://api.example.com/v1"},
 		{ProtocolAnthropic, "http://api.anthropic.com"},
 		{ProtocolGemini, "https://127.0.0.1"},
