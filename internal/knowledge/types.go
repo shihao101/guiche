@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/shihao101/guiche/internal/project"
