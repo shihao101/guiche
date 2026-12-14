@@ -59,6 +59,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         : reason instanceof Error ? reason.message : "登录失败，请重试。";
       setError(message);
       await refreshCaptcha();
+      setError(message);
     } finally {
       setSubmitting(false);
     }
@@ -126,7 +127,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               className="captcha-input"
               autoComplete="off"
               value={captchaAnswer}
-              onChange={(event) => setCaptchaAnswer(event.target.value.toUpperCase().replace(/[^A-Z2-9]/g, "").slice(0, 5))}
+              onChange={(event) => setCaptchaAnswer(event.target.value.toUpperCase().replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g, "").slice(0, 5))}
               placeholder="输入图中字符"
               maxLength={5}
               required
