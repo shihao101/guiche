@@ -76,6 +76,19 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 			JOIN policy_decisions decision
 			  ON decision.id = tool_run.policy_decision_id
 			 AND decision.project_id = tool_run.project_id
+			 AND decision.engagement_id = tool_run.engagement_id
+			 AND decision.task_id = tool_run.task_id
+			 AND decision.agent_run_id = tool_run.agent_run_id
+			JOIN tools registered_tool
+			  ON registered_tool.id = tool_run.tool_id
+			 AND registered_tool.tool_key = 'builtin.kali.nmap_tcp_fingerprint'
+			 AND registered_tool.enabled = TRUE
+			JOIN tool_versions registered_version
+			  ON registered_version.id = tool_run.tool_version_id
+			 AND registered_version.tool_id = registered_tool.id
+			 AND registered_version.status = 'ACTIVE'
+			 AND registered_version.effect_class = 'CONTROLLED_ACTIVE'
+			 AND registered_version.risk_class = 'R1'
 			JOIN tasks task
 			  ON task.id = tool_run.task_id
 			 AND task.project_id = tool_run.project_id
@@ -90,6 +103,7 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 			 AND task_lease.agent_run_id = agent_run.id
 			 AND task_lease.leased_until > NOW()
 			 AND task_lease.lease_generation = task.lease_generation
+			 AND agent_run.lease_generation = task_lease.lease_generation
 			JOIN runtime_runs runtime_run
 			  ON runtime_run.id = task.runtime_run_id
 			 AND runtime_run.project_id = task.project_id
