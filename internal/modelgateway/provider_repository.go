@@ -105,7 +105,7 @@ func (r *PostgresRepository) RecordProviderTest(ctx context.Context, providerID,
 
 const providerSelect = `
 	SELECT id::text, name, protocol, base_url, auth_mode, status,
-	       credential_ciphertext, encryption_key_version, configuration_version,
+	       credential_ciphertext, COALESCE(encryption_key_version, ''), configuration_version,
 	       last_tested_at, COALESCE(last_test_status, ''), created_at, updated_at
 	FROM model_providers
 `
