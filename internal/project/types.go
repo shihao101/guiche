@@ -38,6 +38,51 @@ type UpdateProjectInput struct {
 	Description string
 }
 
+type AuthorizationScopeInput struct {
+	TargetType   string         `json:"target_type"`
+	TargetValue  string         `json:"target_value"`
+	Action       string         `json:"action"`
+	Constraints  map[string]any `json:"constraints"`
+}
+
+type AuthorizationScope struct {
+	ID               string         `json:"id"`
+	TargetType       string         `json:"target_type"`
+	TargetValue      string         `json:"target_value"`
+	NormalizedValue  string         `json:"normalized_value"`
+	Action           string         `json:"action"`
+	Constraints      map[string]any `json:"constraints"`
+}
+
+type CreateAuthorizationInput struct {
+	ProjectID             string
+	Name                  string
+	AuthorityName         string
+	AuthorizationReference string
+	AuthorizationSource   string
+	AuthorizationNote     string
+	ValidFrom             time.Time
+	ValidUntil            *time.Time
+	Confirmed             bool
+	Scopes                []AuthorizationScopeInput
+}
+
+type Authorization struct {
+	ID                    string              `json:"id"`
+	ProjectID             string              `json:"project_id"`
+	Name                  string              `json:"name"`
+	AuthorityName         string              `json:"authority_name"`
+	AuthorizationReference string             `json:"authorization_reference"`
+	AuthorizationSource   string              `json:"authorization_source"`
+	AuthorizationNote     string              `json:"authorization_note"`
+	Status                string              `json:"status"`
+	ValidFrom             time.Time           `json:"valid_from"`
+	ValidUntil            *time.Time          `json:"valid_until,omitempty"`
+	ConfirmedAt           *time.Time          `json:"confirmed_at,omitempty"`
+	Scopes                []AuthorizationScope `json:"scopes"`
+	CreatedAt             time.Time           `json:"created_at"`
+}
+
 type ProjectRepository interface {
 	ListWorkspaces(ctx context.Context, userID string) ([]Workspace, error)
 	CanCreateProject(ctx context.Context, userID, workspaceID string) error
@@ -72,7 +117,15 @@ type EngagementRepository interface {
 	ListEngagements(ctx context.Context, userID, projectID string) ([]Engagement, error)
 }
 
+type AuthorizationRepository interface {
+	CreateAuthorization(ctx context.Context, userID string, input CreateAuthorizationInput, scopes []AuthorizationScope) (Authorization, error)
+	ListAuthorizations(ctx context.Context, userID, projectID string) ([]Authorization, error)
+	ActivateAuthorization(ctx context.Context, userID, projectID, authorizationID string) (Authorization, error)
+	SetEngagementReady(ctx context.Context, userID, projectID, engagementID, authorizationID string) (Engagement, error)
+}
+
 type Repository interface {
 	ProjectRepository
 	EngagementRepository
+	AuthorizationRepository
 }
