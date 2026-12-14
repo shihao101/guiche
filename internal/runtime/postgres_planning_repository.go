@@ -163,7 +163,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 		return PlanningContext{}, fmt.Errorf("load registered read-only Capability definitions: %w", err)
 	}
 	for capabilityRows.Next() {
-		var capability CapabilityDefinition
+		var capability PlanningCapabilityDefinition
 		if err := capabilityRows.Scan(&capability.Key, &capability.Name, &capability.Description,
 			&capability.Version, &capability.EffectClass, &capability.RiskClass); err != nil {
 			capabilityRows.Close()
