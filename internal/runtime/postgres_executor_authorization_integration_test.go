@@ -71,6 +71,10 @@ func assertPostgresKaliExecutionAuthorization(
 	if err != nil {
 		t.Fatal(err)
 	}
+	excludedIPScopeID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var toolID, toolVersionID string
 	if err := pool.QueryRow(ctx, `
 		SELECT tool.id::text, version.id::text
@@ -136,6 +140,7 @@ func assertPostgresKaliExecutionAuthorization(
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", scopeID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", resolvedIPScopeID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", excludedScopeID, projectID)
+		_, _ = pool.Exec(cleanupCtx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", excludedIPScopeID, projectID)
 		_, _ = pool.Exec(cleanupCtx, "UPDATE tasks SET target_refs = $3::jsonb, required_capabilities = $4::jsonb WHERE id = $1 AND project_id = $2",
 			taskID, projectID, originalTaskTargets, originalTaskCapabilities)
 		_, _ = pool.Exec(cleanupCtx, "UPDATE agent_runs SET capability_snapshot = $3::jsonb WHERE id = $1 AND project_id = $2",
@@ -163,6 +168,12 @@ func assertPostgresKaliExecutionAuthorization(
 		t.Fatalf("valid current Tool Run, AUTO_ALLOWED R1 decision and included host should be authorized: %v", err)
 	}
 
+	tamperedIP := input
+	tamperedIP.ResolvedIP = "192.0.2.11"
+	if err := authorizer.Authorize(ctx, tamperedIP); !errors.Is(err, dockerexec.ErrExecutionNotAuthorized) {
+		t.Fatalf("unlisted resolved IP error = %v, want ErrExecutionNotAuthorized", err)
+	}
+
 	_, err = pool.Exec(ctx, `
 		INSERT INTO authorization_scopes (
 			id, project_id, authorization_id, target_type, target_value,
@@ -177,6 +188,21 @@ func assertPostgresKaliExecutionAuthorization(
 	}
 	if _, err := pool.Exec(ctx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", excludedScopeID, projectID); err != nil {
 		t.Fatalf("remove temporary exclusion: %v", err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO authorization_scopes (
+			id, project_id, authorization_id, target_type, target_value,
+			normalized_value, scope_action
+		) VALUES ($1, $2, $3, 'IP', '192.0.2.10', '192.0.2.10', 'EXCLUDE')
+	`, excludedIPScopeID, projectID, authorizationID)
+	if err != nil {
+		t.Fatalf("insert resolved-IP exclusion: %v", err)
+	}
+	if err := authorizer.Authorize(ctx, input); !errors.Is(err, dockerexec.ErrExecutionNotAuthorized) {
+		t.Fatalf("excluded resolved IP error = %v, want ErrExecutionNotAuthorized", err)
+	}
+	if _, err := pool.Exec(ctx, "DELETE FROM authorization_scopes WHERE id = $1 AND project_id = $2", excludedIPScopeID, projectID); err != nil {
+		t.Fatalf("remove resolved-IP exclusion: %v", err)
 	}
 
 	if _, err := pool.Exec(ctx, "UPDATE policy_decisions SET risk_class = 'R2' WHERE id = $1 AND project_id = $2", decisionID, projectID); err != nil {
