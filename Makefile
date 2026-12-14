@@ -35,3 +35,9 @@ web-build:
 	cd web && npm run build
 
 check: fmt-check vet test python-test web-typecheck web-build
+
+
+.PHONY: build-worker
+build-worker:
+	mkdir -p dist
+	go build -trimpath -ldflags "-s -w" -o dist/guiche-worker ./cmd/guiche-worker
