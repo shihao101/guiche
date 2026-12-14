@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-type AnthropicAdapter struct{}
+type AnthropicAdapter struct{ ClientFactory ClientFactory }
 
-func (AnthropicAdapter) ListModels(ctx context.Context, provider Provider, apiKey string) ([]ProviderModel, error) {
-	client, base, err := providerHTTPClient(provider)
+func (a AnthropicAdapter) ListModels(ctx context.Context, provider Provider, apiKey string) ([]ProviderModel, error) {
+	client, base, err := providerHTTPClientWith(provider, a.ClientFactory)
 	if err != nil { return nil, err }
 	var payload struct {
 		Data []struct {
@@ -33,7 +33,7 @@ func (AnthropicAdapter) ListModels(ctx context.Context, provider Provider, apiKe
 	return models, nil
 }
 
-func (AnthropicAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
+func (a AnthropicAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
 	if err := validateGenerateRequest(request); err != nil { return GenerateResponse{}, err }
 	client, base, err := providerHTTPClient(provider)
 	if err != nil { return GenerateResponse{}, err }
