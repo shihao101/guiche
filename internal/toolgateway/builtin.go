@@ -1,0 +1,98 @@
+package toolgateway
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type CoverageReviewHandler struct {
+	pool *pgxpool.Pool
+}
+
+func NewCoverageReviewHandler(pool *pgxpool.Pool) (*CoverageReviewHandler, error) {
+	if pool == nil {
+		return nil, errors.New("PostgreSQL pool is required for coverage review")
+	}
+	return &CoverageReviewHandler{pool: pool}, nil
+}
+
+func (h *CoverageReviewHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
+	rows, err := h.pool.Query(ctx, `
+		SELECT domain, status, COUNT(*)
+		FROM coverage_items
+		WHERE project_id = $1 AND engagement_id = $2
+		GROUP BY domain, status
+		ORDER BY domain, status
+	`, request.ProjectID, request.EngagementID)
+	if err != nil {
+		return nil, fmt.Errorf("read Engagement coverage: %w", err)
+	}
+	defer rows.Close()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var domain, status string
+		var count int
+		if err := rows.Scan(&domain, &status, &count); err != nil {
+			return nil, err
+		}
+		items = append(items, map[string]any{"domain": domain, "status": status, "count": count})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{
+		"status": "COVERAGE_READ",
+		"items": items,
+		"note": "Coverage state is read from PostgreSQL; the model cannot rewrite statuses through this capability.",
+	})
+}
+
+type ReportDraftHandler struct{}
+
+func (ReportDraftHandler) Execute(_ context.Context, request Request) ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"status": "REPORT_DRAFT_CONTEXT_READY",
+		"project_id": request.ProjectID,
+		"engagement_id": request.EngagementID,
+		"task_id": request.TaskID,
+		"task_title": request.TaskTitle,
+		"authorized_targets": request.TargetRefs,
+		"message": "The report generator may only summarize existing evidence and candidate findings; it must not upgrade finding status.",
+	})
+}
+
+func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool) (*Registry, error) {
+	staticReview, err := NewStaticArtifactReviewHandler(store)
+	if err != nil {
+		return nil, err
+	}
+	coverage, err := NewCoverageReviewHandler(pool)
+	if err != nil {
+		return nil, err
+	}
+	registry := NewRegistry()
+	handlers := []struct {
+		key     string
+		handler Handler
+	}{
+		{"builtin.web.passive_metadata", WebPassiveMetadataHandler{}},
+		{"builtin.api.schema_review", HandlerFunc(staticReview.Execute)},
+		{"builtin.cloud.configuration_review", HandlerFunc(staticReview.Execute)},
+		{"builtin.mobile.static_review", HandlerFunc(staticReview.Execute)},
+		{"builtin.mini_program.static_review", HandlerFunc(staticReview.Execute)},
+		{"builtin.llm.application_review", HandlerFunc(staticReview.Execute)},
+		{"builtin.evidence.analysis", HandlerFunc(staticReview.Execute)},
+		{"builtin.coverage.review", coverage},
+		{"builtin.report.draft", ReportDraftHandler{}},
+	}
+	for _, item := range handlers {
+		if err := registry.Register(item.key, item.handler); err != nil {
+			return nil, err
+		}
+	}
+	return registry, nil
+}
