@@ -165,7 +165,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 		ORDER BY capability.capability_key
 	`)
 	if err != nil {
-		return PlanningContext{}, fmt.Errorf("load registered read-only Capability definitions: %w", err)
+		return PlanningContext{}, fmt.Errorf("load registered R0/R1 Capability definitions: %w", err)
 	}
 	for capabilityRows.Next() {
 		var capability PlanningCapabilityDefinition
