@@ -66,7 +66,7 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 							"input_requirements":["task","authorization_scopes","existing_evidence","coverage_test_cases"],
 							"required_capabilities":["api.schema_review"],
 							"model_profile":"default",
-							"budget_defaults":{"max_model_calls":2,"max_tool_calls":3,"max_iterations":2,"max_duration_seconds":150,"max_output_bytes":262144}
+							"budget_defaults":{"max_model_calls":6,"max_tool_calls":8,"max_iterations":4,"max_duration_seconds":600,"max_output_bytes":524288}
 						},
 						"required_capabilities":["api.schema_review"],
 						"dependencies":[],
@@ -146,12 +146,17 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 						ID     string `json:"id"`
 						Domain string `json:"domain"`
 					} `json:"task"`
+					CoverageTestCases []struct {
+						TestCaseKey string `json:"test_case_key"`
+					} `json:"coverage_test_cases"`
 					ToolResults []struct {
 						EvidenceID string `json:"evidence_id"`
 						Status     string `json:"status"`
 					} `json:"tool_results"`
 				}
-				if err := json.Unmarshal([]byte(user), &payload); err != nil || payload.Task.ID == "" || len(payload.ToolResults) == 0 || payload.ToolResults[0].EvidenceID == "" {
+				if err := json.Unmarshal([]byte(user), &payload); err != nil || payload.Task.ID == "" ||
+					len(payload.ToolResults) == 0 || payload.ToolResults[0].EvidenceID == "" ||
+					len(payload.CoverageTestCases) < 2 {
 					http.Error(w, "Agent analysis context did not contain Tool Evidence", http.StatusBadRequest)
 					return
 				}
@@ -178,8 +183,8 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					}},
 					"evidence_ids": []string{evidenceID},
 					"coverage_updates": []map[string]any{
-						{"domain": "API", "test_case_key": payload.Task.ID + ":1", "status": "CANDIDATE_FOUND", "reason": "The schema evidence supports a candidate requiring independent runtime review.", "evidence_id": evidenceID},
-						{"domain": "API", "test_case_key": payload.Task.ID + ":2", "status": "BLOCKED", "reason": "No authenticated runtime API test credentials were included in this synthetic fixture.", "evidence_id": ""},
+						{"domain": "API", "test_case_key": payload.CoverageTestCases[0].TestCaseKey, "status": "CANDIDATE_FOUND", "reason": "The schema evidence supports a candidate requiring independent runtime review.", "evidence_id": evidenceID},
+						{"domain": "API", "test_case_key": payload.CoverageTestCases[1].TestCaseKey, "status": "BLOCKED", "reason": "No authenticated runtime API test credentials were included in this synthetic fixture.", "evidence_id": ""},
 					},
 					"limitations": []string{"This test used a synthetic OpenAPI file; it did not contact an API endpoint."},
 					"recommendations": []string{"Perform separately authorized runtime authentication testing in the local environment."},
