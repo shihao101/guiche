@@ -86,3 +86,13 @@ func (c *UnixSocketClient) Execute(ctx context.Context, input ExecutionInput) (E
 	return *envelope.Result, nil
 }
 
+
+// CloseIdleConnections closes any keep-alive connections retained by the
+// HTTP transport. The Unix client currently disables keep-alives, but this
+// preserves a simple lifecycle contract for Worker shutdown.
+func (c *UnixSocketClient) CloseIdleConnections() {
+	if c == nil || c.client == nil {
+		return
+	}
+	c.client.CloseIdleConnections()
+}
