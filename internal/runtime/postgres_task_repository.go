@@ -331,6 +331,10 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err != nil {
 		return fmt.Errorf("encode Agent Task output: %w", err)
 	}
+	findingCount, coverageCount, err := persistTaskAgentResults(ctx, tx, lease, output)
+	if err != nil {
+		return fmt.Errorf("persist Agent findings, coverage and execution lineage: %w", err)
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE tasks
 		SET status = 'COMPLETED', result_summary = $3, completed_at = NOW(), updated_at = NOW()
@@ -392,7 +396,8 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_COMPLETED", "Agent 已完成 Task 并持久化分析结果。",
 		map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
-			"agent_run_id": lease.AgentRunID, "status": output.Status}); err != nil {
+			"agent_run_id": lease.AgentRunID, "status": output.Status,
+			"candidate_finding_count": findingCount, "coverage_update_count": coverageCount}); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
