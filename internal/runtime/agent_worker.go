@@ -142,7 +142,13 @@ func (w *AgentTaskWorker) RunOnce(ctx context.Context) (bool, error) {
 }
 
 func (w *AgentTaskWorker) executeWithHeartbeat(parent context.Context, lease TaskLease) error {
-	ctx, cancel := context.WithCancel(parent)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if lease.AgentBudget.MaxDurationSeconds > 0 {
+		ctx, cancel = context.WithTimeout(parent, time.Duration(lease.AgentBudget.MaxDurationSeconds)*time.Second)
+	} else {
+		ctx, cancel = context.WithCancel(parent)
+	}
 	defer cancel()
 	interval := time.Duration(w.leaseSeconds/3) * time.Second
 	if interval < time.Second {
@@ -420,6 +426,11 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	encoded, err := json.Marshal(output)
 	if err != nil {
 		_ = w.repository.FailTask(ctx, lease, "AGENT_OUTPUT_ENCODE_FAILED", err.Error())
+		return err
+	}
+	if lease.AgentBudget.MaxOutputBytes > 0 && int64(len(encoded)) > lease.AgentBudget.MaxOutputBytes {
+		err := fmt.Errorf("Agent output size %d exceeds profile budget %d", len(encoded), lease.AgentBudget.MaxOutputBytes)
+		_ = w.repository.FailTask(ctx, lease, "AGENT_OUTPUT_BUDGET_EXCEEDED", err.Error())
 		return err
 	}
 	outputEvidence, err := w.evidence.Save(ctx, evidence.SaveInput{
