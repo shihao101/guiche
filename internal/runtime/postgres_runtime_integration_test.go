@@ -363,7 +363,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidenceRecord, err := evidenceService.Save(ctx, evidence.SaveInput{
+	_, err = evidenceService.Save(ctx, evidence.SaveInput{
 		ProjectID: createdProject.ID,
 		EngagementID: readyEngagement.ID,
 		SourceType: "USER_UPLOAD",
