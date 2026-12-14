@@ -122,6 +122,10 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 	for _, domain := range planning.Domains {
 		domains[domain] = struct{}{}
 	}
+	allowedTargets := make(map[string]struct{}, len(planning.IncludedScopes))
+	for _, scope := range planning.IncludedScopes {
+		allowedTargets[authorizationTargetReference(scope)] = struct{}{}
+	}
 	taskIDs := make(map[string]struct{}, len(proposal.Tasks))
 	dependencies := make(map[string][]string, len(proposal.Tasks))
 	for _, task := range proposal.Tasks {
@@ -142,6 +146,36 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 			len(task.CompletionCriteria) > 12 || len(task.RequiredCapabilities) == 0 ||
 			len(task.RequiredCapabilities) > 12 {
 			return fmt.Errorf("%w: task fields, capabilities or completion criteria are invalid", ErrPlanInvalid)
+		}
+		if len(task.TargetRefs) == 0 || len(task.TargetRefs) > 20 {
+			return fmt.Errorf("%w: every task must include between one and twenty authorized targets", ErrPlanInvalid)
+		}
+		seenTargets := make(map[string]struct{}, len(task.TargetRefs))
+		for _, targetRef := range task.TargetRefs {
+			canonical := strings.TrimSpace(targetRef)
+			if canonical == "" || canonical != targetRef {
+				return fmt.Errorf("%w: task target reference is invalid", ErrPlanInvalid)
+			}
+			if _, allowed := allowedTargets[canonical]; !allowed {
+				return fmt.Errorf("%w: task target %s is outside included authorization scope", ErrPlanInvalid, canonical)
+			}
+			if _, duplicate := seenTargets[canonical]; duplicate {
+				return fmt.Errorf("%w: task target reference is duplicated", ErrPlanInvalid)
+			}
+			seenTargets[canonical] = struct{}{}
+		}
+		domainCapability, ok := domainPassiveCapability(domain)
+		if !ok {
+			return fmt.Errorf("%w: domain has no registered passive review capability", ErrPlanInvalid)
+		}
+		capabilityFound := false
+		for _, capability := range task.RequiredCapabilities {
+			if capability == domainCapability {
+				capabilityFound = true
+			}
+		}
+		if !capabilityFound {
+			return fmt.Errorf("%w: task must include domain capability %s", ErrPlanInvalid, domainCapability)
 		}
 		if _, ok := priorityValue(task.Priority); !ok {
 			return fmt.Errorf("%w: unsupported task priority", ErrPlanInvalid)
@@ -196,6 +230,29 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 		return fmt.Errorf("%w: task dependency graph contains a cycle", ErrPlanInvalid)
 	}
 	return nil
+}
+
+func authorizationTargetReference(scope AuthorizationTarget) string {
+	return strings.ToUpper(strings.TrimSpace(scope.TargetType)) + ":" + strings.TrimSpace(scope.NormalizedValue)
+}
+
+func domainPassiveCapability(domain string) (string, bool) {
+	switch domain {
+	case "WEB":
+		return "web.passive_surface_review", true
+	case "API":
+		return "api.schema_review", true
+	case "CLOUD":
+		return "cloud.configuration_review", true
+	case "MOBILE_APP":
+		return "mobile.app_structure_review", true
+	case "MINI_PROGRAM":
+		return "mini_program.surface_review", true
+	case "LLM":
+		return "llm.application_surface_review", true
+	default:
+		return "", false
+	}
 }
 
 func supportedDomain(domain string) bool {
@@ -337,6 +394,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		priority, _ := priorityValue(task.Priority)
 		capabilitiesJSON, _ := json.Marshal(task.RequiredCapabilities)
 		criteriaJSON, _ := json.Marshal(task.CompletionCriteria)
+		targetRefsJSON, _ := json.Marshal(task.TargetRefs)
 		taskPlan, _ := json.Marshal(task)
 		status := "READY"
 		if len(task.Dependencies) > 0 {
@@ -346,15 +404,15 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 			INSERT INTO tasks (
 				id, project_id, engagement_id, runtime_run_id, plan_revision_id,
 				task_type, title, description, domain, suggested_agent_role,
-				required_capabilities, completion_criteria, status, priority,
+				target_refs, required_capabilities, completion_criteria, status, priority,
 				plan, created_by
 			) VALUES (
 				$1, $2, $3, $4, $5, 'AI_PLANNED', $6, $7, $8, $9,
-				$10, $11, $12, $13, $14, 'AI_ORCHESTRATOR'
+				$10, $11, $12, $13, $14, $15, 'AI_ORCHESTRATOR'
 			)
 		`, taskID, lease.Run.ProjectID, lease.Run.EngagementID, lease.Run.ID, revisionID,
 			task.Title, task.Description, strings.ToUpper(task.Domain), task.SuggestedAgentRole,
-			capabilitiesJSON, criteriaJSON, status, priority, taskPlan)
+			targetRefsJSON, capabilitiesJSON, criteriaJSON, status, priority, taskPlan)
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist planned task %s: %w", task.TemporaryID, err)
 		}
@@ -374,7 +432,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 			Title: task.Title, Description: task.Description, Domain: strings.ToUpper(task.Domain),
 			TaskType: "AI_PLANNED", Priority: priority, AgentRole: task.SuggestedAgentRole,
 			RequiredCapabilities: task.RequiredCapabilities, CompletionCriteria: task.CompletionCriteria,
-			Dependencies: task.Dependencies,
+			Dependencies: task.Dependencies, TargetRefs: task.TargetRefs,
 		})
 	}
 	for _, task := range proposal.Tasks {
