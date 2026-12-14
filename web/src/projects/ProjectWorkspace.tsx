@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import * as api from "./project-api";
 import type { Engagement, Project, Workspace } from "./project-api";
 import "./project-workspace.css";
+import { AuthorizationPanel } from "./AuthorizationPanel";
 
 const domains = [
   ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
@@ -196,6 +197,11 @@ export function ProjectWorkspace() {
             <button className="secondary-button" type="button" onClick={() => setEngagementFormOpen(true)}>＋ 新建测试活动</button>
           </div>
           <div className="project-id-row"><span>Project ID</span><code>{selectedProject.id}</code></div>
+          <AuthorizationPanel
+            projectID={selectedProject.id}
+            engagements={engagements}
+            onEngagementReady={(ready) => setEngagements((items) => items.map((item) => item.id === ready.id ? ready : item))}
+          />
           <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
           {engagements.length === 0 ? (
             <div className="engagement-empty">尚无测试活动。新建活动只保存 DRAFT 草稿，不会自动开始主动测试。</div>
