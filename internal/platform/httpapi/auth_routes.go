@@ -72,6 +72,10 @@ func (h *authRoutes) createCaptcha(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	challenge, err := h.service.CreateCaptcha(r.Context(), binding, clientIP(r))
+	if errors.Is(err, auth.ErrCaptchaRateLimited) {
+		writeAPIError(w, http.StatusTooManyRequests, "AUTH_RATE_LIMITED", "验证码请求过于频繁，请稍后再试", r)
+		return
+	}
 	if err != nil {
 		h.writeInternalError(w, r, "create CAPTCHA challenge", err)
 		return
