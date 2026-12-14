@@ -3,7 +3,6 @@ package toolgateway
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -236,4 +235,3 @@ func TestSecurityRequirementsDefaultToAnonymous(t *testing.T) {
 	}
 }
 
-var _ = json.Valid
