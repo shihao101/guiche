@@ -6,17 +6,21 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
 
 type fakeExecutorService struct {
+	mu     sync.Mutex
 	called bool
 	input  ExecutionInput
 	err    error
 }
 
 func (f *fakeExecutorService) Execute(_ context.Context, input ExecutionInput) (ExecutionResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.called = true
 	f.input = input
 	if f.err != nil {
@@ -79,8 +83,11 @@ func TestUnixSocketExecutorRoundTripAndSocketPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute through Unix socket: %v", err)
 	}
-	if !executor.called || executor.input != input {
-		t.Fatalf("executor received unexpected input: called=%v input=%#v", executor.called, executor.input)
+	executor.mu.Lock()
+	called, receivedInput := executor.called, executor.input
+	executor.mu.Unlock()
+	if !called || receivedInput != input {
+		t.Fatalf("executor received unexpected input: called=%v input=%#v", called, receivedInput)
 	}
 	if result.Target != input.Target || result.Stdout != "bounded-output" {
 		t.Fatalf("unexpected executor result: %#v", result)
