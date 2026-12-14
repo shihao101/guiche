@@ -227,17 +227,14 @@ func validatePreparedExecution(input ExecutionInput) error {
 }
 
 func buildCommand(toolKey, target string) ([]string, string, error) {
-	if toolKey != "builtin.kali.nmap_tcp_fingerprint" { return nil, "", ErrInvalidExecution }
-	normalized := strings.TrimSuffix(strings.ToLower(target), ".")
-	if ip := net.ParseIP(target); ip != nil {
-		if ip.To4() == nil { return nil, "", ErrInvalidExecution }
-		normalized = ip.To4().String()
-	} else {
-		if normalized == "" || len(normalized) > 253 || strings.ContainsAny(normalized, "/?#@:*") { return nil, "", ErrInvalidExecution }
-		for _, label := range strings.Split(normalized, ".") {
-			if label == "" || len(label) > 63 || !hostLabelPattern.MatchString(label) { return nil, "", ErrInvalidExecution }
-		}
+	if toolKey != "builtin.kali.nmap_tcp_fingerprint" {
+		return nil, "", ErrInvalidExecution
 	}
+	ip := net.ParseIP(target)
+	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {
+		return nil, "", ErrInvalidExecution
+	}
+	normalized := ip.To4().String()
 	command := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "100", "--max-retries", "1", "--host-timeout", "25s", "--reason", "-oX", "-", normalized}
 	return command, normalized, nil
 }
