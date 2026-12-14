@@ -1,0 +1,712 @@
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/shihao101/guiche/internal/evidence"
+	"github.com/shihao101/guiche/internal/identity"
+	"github.com/shihao101/guiche/internal/toolgateway"
+)
+
+type AgentTaskWorker struct {
+	repository    Repository
+	models        ModelClient
+	tools         *toolgateway.Service
+	evidence      *evidence.Service
+	workerID      string
+	leaseSeconds  int
+	pollInterval  time.Duration
+	logger        *slog.Logger
+}
+
+type AgentTaskWorkerConfig struct {
+	WorkerID     string
+	LeaseSeconds int
+	PollInterval time.Duration
+	Logger       *slog.Logger
+}
+
+type agentPlan struct {
+	ReasoningSummary string           `json:"reasoning_summary"`
+	CapabilityCalls  []agentToolCall  `json:"capability_calls"`
+	BlockedReasons   []string         `json:"blocked_reasons"`
+}
+
+type agentToolCall struct {
+	CapabilityKey string         `json:"capability_key"`
+	TargetRefs    []string       `json:"target_refs"`
+	EvidenceIDs   []string       `json:"evidence_ids"`
+	Parameters    map[string]any `json:"parameters"`
+}
+
+type agentToolResult struct {
+	CapabilityKey string          `json:"capability_key"`
+	TargetRefs    []string        `json:"target_refs"`
+	Status        string          `json:"status"`
+	EvidenceID    string          `json:"evidence_id,omitempty"`
+	Output        json.RawMessage `json:"output,omitempty"`
+	BlockedReason string          `json:"blocked_reason,omitempty"`
+}
+
+func NewAgentTaskWorker(
+	repository Repository,
+	models ModelClient,
+	tools *toolgateway.Service,
+	evidenceStore *evidence.Service,
+	config AgentTaskWorkerConfig,
+) (*AgentTaskWorker, error) {
+	if repository == nil || models == nil || tools == nil || evidenceStore == nil || config.WorkerID == "" {
+		return nil, errors.New("Agent Task Worker requires repository, Model Gateway, Tool Gateway, Evidence Store and worker ID")
+	}
+	if config.LeaseSeconds == 0 {
+		config.LeaseSeconds = 45
+	}
+	if config.LeaseSeconds < 5 || config.LeaseSeconds > 300 {
+		return nil, errors.New("Agent Task Worker lease must be between 5 and 300 seconds")
+	}
+	if config.PollInterval <= 0 {
+		config.PollInterval = time.Second
+	}
+	if config.Logger == nil {
+		config.Logger = slog.Default()
+	}
+	return &AgentTaskWorker{
+		repository: repository, models: models, tools: tools, evidence: evidenceStore,
+		workerID: config.WorkerID, leaseSeconds: config.LeaseSeconds,
+		pollInterval: config.PollInterval, logger: config.Logger,
+	}, nil
+}
+
+func (w *AgentTaskWorker) Run(ctx context.Context) error {
+	ticker := time.NewTicker(w.pollInterval)
+	defer ticker.Stop()
+	for {
+		worked, err := w.RunOnce(ctx)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			w.logger.ErrorContext(ctx, "Agent Task Worker iteration failed",
+				slog.String("worker_id", w.workerID), slog.Any("error", err))
+		}
+		if worked {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (w *AgentTaskWorker) RunOnce(ctx context.Context) (bool, error) {
+	lease, err := w.repository.ClaimNextTask(ctx, w.workerID, w.leaseSeconds)
+	if err != nil {
+		return false, err
+	}
+	if lease == nil {
+		return false, nil
+	}
+	w.logger.InfoContext(ctx, "Agent Task claimed",
+		slog.String("worker_id", w.workerID),
+		slog.String("runtime_run_id", lease.RuntimeRunID),
+		slog.String("task_id", lease.TaskID),
+		slog.String("agent_run_id", lease.AgentRunID),
+		slog.Int64("lease_generation", lease.Generation),
+	)
+	err = w.executeWithHeartbeat(ctx, *lease)
+	if err != nil {
+		w.logger.ErrorContext(ctx, "Agent Task execution failed",
+			slog.String("task_id", lease.TaskID), slog.Any("error", err))
+		return true, err
+	}
+	return true, nil
+}
+
+func (w *AgentTaskWorker) executeWithHeartbeat(parent context.Context, lease TaskLease) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	interval := time.Duration(w.leaseSeconds/3) * time.Second
+	if interval < time.Second {
+		interval = time.Second
+	}
+	heartbeatDone := make(chan error, 1)
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				heartbeatDone <- nil
+				return
+			case <-ticker.C:
+				if _, err := w.repository.HeartbeatTask(ctx, lease, w.leaseSeconds); err != nil {
+					heartbeatDone <- err
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	executionErr := w.executeTask(ctx, lease)
+	cancel()
+	heartbeatErr := <-heartbeatDone
+	if executionErr != nil {
+		return executionErr
+	}
+	if heartbeatErr != nil && !errors.Is(heartbeatErr, ErrTaskLeaseLost) {
+		return heartbeatErr
+	}
+	return nil
+}
+
+func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) error {
+	taskContext, err := w.repository.GetAgentTaskContext(ctx, lease)
+	if err != nil {
+		_ = w.repository.FailTask(context.Background(), lease, "AGENT_CONTEXT_INVALID", err.Error())
+		return err
+	}
+	evidenceItems, err := w.evidence.ListForEngagement(ctx, taskContext.Run.ProjectID, lease.EngagementID, 60)
+	if err != nil {
+		_ = w.repository.FailTask(context.Background(), lease, "EVIDENCE_LIST_FAILED", err.Error())
+		return err
+	}
+	if !w.targetsStillAuthorized(taskContext) {
+		err := ErrAuthorizationLost
+		_ = w.repository.FailTask(context.Background(), lease, "AUTHORIZATION_SCOPE_INVALID", err.Error())
+		return err
+	}
+
+	model, err := w.models.SelectModel(ctx, []string{"TEXT_INPUT", "TEXT_OUTPUT"})
+	if err != nil {
+		_ = w.repository.FailTask(context.Background(), lease, "AGENT_MODEL_UNAVAILABLE", err.Error())
+		return err
+	}
+	planRequestID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	planReservation, err := w.reserveModelBudget(ctx, lease, "agent-plan", 1, 8000)
+	if err != nil {
+		_ = w.repository.FailTask(context.Background(), lease, "AGENT_MODEL_BUDGET_EXHAUSTED", err.Error())
+		return err
+	}
+	planRequest, err := buildAgentPlanRequest(taskContext, model, planRequestID, evidenceItems)
+	if err != nil {
+		_ = w.repository.ReleaseBudget(ctx, planReservation.TokenID)
+		_ = w.repository.ReleaseBudget(ctx, planReservation.TokenID+"-tokens")
+		_ = w.repository.FailTask(context.Background(), lease, "AGENT_PLAN_INPUT_INVALID", err.Error())
+		return err
+	}
+	planResponse, err := w.models.Generate(ctx, planRequest)
+	if err != nil {
+		_ = w.repository.CommitBudget(ctx, planReservation.CallID, 1)
+		_ = w.repository.ReleaseBudget(ctx, planReservation.TokenID)
+		_ = w.repository.FailTask(context.Background(), lease, "AGENT_PLAN_MODEL_FAILED", err.Error())
+		return err
+	}
+	if err := w.settleModelBudget(ctx, planReservation, planResponse); err != nil {
+		_ = w.repository.FailTask(context.Background(), lease, "AGENT_PLAN_BUDGET_SETTLEMENT_FAILED", err.Error())
+		return err
+	}
+	plan, err := decodeAgentPlan(planResponse.Content)
+	if err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_INVALID_JSON", err.Error())
+		return err
+	}
+	if err := validateAgentPlan(taskContext, evidenceItems, plan); err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_REJECTED", err.Error())
+		return err
+	}
+
+	toolResults := make([]agentToolResult, 0, len(plan.CapabilityCalls))
+	evidenceByID := make(map[string]evidence.Record, len(evidenceItems))
+	for _, item := range evidenceItems {
+		evidenceByID[item.ID] = item
+	}
+	newEvidenceIDs := make([]string, 0)
+	blocked := append([]string(nil), plan.BlockedReasons...)
+	for index, call := range plan.CapabilityCalls {
+		selectedEvidence := make([]evidence.Record, 0, len(call.EvidenceIDs))
+		for _, id := range call.EvidenceIDs {
+			selectedEvidence = append(selectedEvidence, evidenceByID[id])
+		}
+		requestID, err := identity.NewUUID()
+		if err != nil {
+			return err
+		}
+		result, executeErr := w.tools.Execute(ctx, toolgateway.Request{
+			RequestID: requestID,
+			RuntimeRunID: taskContext.Run.ID,
+			ProjectID: taskContext.Run.ProjectID,
+			EngagementID: lease.EngagementID,
+			TaskID: lease.TaskID,
+			AgentRunID: lease.AgentRunID,
+			OwnerUserID: taskContext.OwnerUserID,
+			AuthorizationID: taskContext.AuthorizationID,
+			TaskTitle: taskContext.Task.Title,
+			TaskDescription: taskContext.Task.Description,
+			Domain: taskContext.Task.Domain,
+			CapabilityKey: call.CapabilityKey,
+			RequiredCapabilities: taskContext.Task.RequiredCapabilities,
+			TargetRefs: call.TargetRefs,
+			TaskTargetRefs: taskContext.Task.TargetRefs,
+			IncludedScopes: toToolScopes(taskContext.AuthorizationScopes),
+			ExcludedScopes: toToolScopes(taskContext.ExcludedScopes),
+			Evidence: selectedEvidence,
+			Parameters: call.Parameters,
+		})
+		if executeErr != nil {
+			blockedReason := executeErr.Error()
+			if len(blockedReason) > 800 {
+				blockedReason = blockedReason[:800]
+			}
+			blocked = append(blocked, blockedReason)
+			toolResults = append(toolResults, agentToolResult{
+				CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs,
+				Status: "BLOCKED", BlockedReason: blockedReason,
+			})
+			continue
+		}
+		toolResults = append(toolResults, agentToolResult{
+			CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs,
+			Status: "COMPLETED", EvidenceID: result.EvidenceID, Output: result.Output,
+		})
+		if result.EvidenceID != "" {
+			newEvidenceIDs = append(newEvidenceIDs, result.EvidenceID)
+		}
+		_ = index
+	}
+	if len(toolResults) == 0 {
+		blocked = append(blocked, "The Agent did not request an approved Capability invocation.")
+	}
+
+	analysisRequestID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	analysisReservation, err := w.reserveModelBudget(ctx, lease, "agent-analysis", 1, 12000)
+	if err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_ANALYSIS_BUDGET_EXHAUSTED", err.Error())
+		return err
+	}
+	analysisRequest, err := buildAgentAnalysisRequest(taskContext, model, analysisRequestID, evidenceItems, toolResults, blocked)
+	if err != nil {
+		_ = w.repository.ReleaseBudget(ctx, analysisReservation.TokenID)
+		_ = w.repository.ReleaseBudget(ctx, analysisReservation.TokenID+"-tokens")
+		_ = w.repository.FailTask(ctx, lease, "AGENT_ANALYSIS_INPUT_INVALID", err.Error())
+		return err
+	}
+	analysisResponse, err := w.models.Generate(ctx, analysisRequest)
+	if err != nil {
+		_ = w.repository.CommitBudget(ctx, analysisReservation.CallID, 1)
+		_ = w.repository.ReleaseBudget(ctx, analysisReservation.TokenID)
+		_ = w.repository.FailTask(ctx, lease, "AGENT_ANALYSIS_MODEL_FAILED", err.Error())
+		return err
+	}
+	if err := w.settleModelBudget(ctx, analysisReservation, analysisResponse); err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_ANALYSIS_BUDGET_SETTLEMENT_FAILED", err.Error())
+		return err
+	}
+	output, err := decodeTaskExecutionOutput(analysisResponse.Content)
+	if err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_ANALYSIS_INVALID_JSON", err.Error())
+		return err
+	}
+	validEvidence := make(map[string]struct{}, len(evidenceItems)+len(newEvidenceIDs))
+	for _, item := range evidenceItems {
+		validEvidence[item.ID] = struct{}{}
+	}
+	for _, id := range newEvidenceIDs {
+		validEvidence[id] = struct{}{}
+	}
+	if err := validateAgentOutput(taskContext, validEvidence, output); err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_OUTPUT_REJECTED", err.Error())
+		return err
+	}
+	output.EvidenceIDs = appendUnique(output.EvidenceIDs, newEvidenceIDs...)
+	output.ModelInvocationIDs = appendUnique(output.ModelInvocationIDs, planResponse.InvocationID, analysisResponse.InvocationID)
+	if len(blocked) > 0 {
+		if output.Status == "COMPLETED" {
+			output.Status = "PARTIAL"
+		}
+		output.Limitations = appendUnique(output.Limitations, blocked...)
+	}
+	encoded, err := json.Marshal(output)
+	if err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_OUTPUT_ENCODE_FAILED", err.Error())
+		return err
+	}
+	outputEvidence, err := w.evidence.Save(ctx, evidence.SaveInput{
+		ProjectID: taskContext.Run.ProjectID, EngagementID: lease.EngagementID, TaskID: lease.TaskID,
+		SourceType: "AGENT_OUTPUT", SourceRef: lease.AgentRunID,
+		Title: "Agent Analysis · " + taskContext.Task.Title,
+		Summary: safeSummary(output.Summary), ContentType: "application/json", Content: encoded,
+	})
+	if err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_OUTPUT_EVIDENCE_FAILED", err.Error())
+		return err
+	}
+	output.EvidenceIDs = appendUnique(output.EvidenceIDs, outputEvidence.ID)
+	if err := w.repository.CompleteTask(ctx, lease, output); err != nil {
+		_ = w.repository.FailTask(ctx, lease, "AGENT_TASK_PERSIST_FAILED", err.Error())
+		return err
+	}
+	w.logger.InfoContext(ctx, "Agent Task completed",
+		slog.String("task_id", lease.TaskID),
+		slog.String("agent_run_id", lease.AgentRunID),
+		slog.Int("tool_calls", len(toolResults)),
+		slog.Int("evidence_count", len(output.EvidenceIDs)),
+		slog.Int("candidate_findings", len(output.Candidates)),
+	)
+	return nil
+}
+
+type modelBudgetReservation struct {
+	CallID  string
+	TokenID string
+}
+
+func (w *AgentTaskWorker) reserveModelBudget(ctx context.Context, lease TaskLease, phase string, calls, tokens int64) (modelBudgetReservation, error) {
+	call, err := w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_CALLS", calls,
+		"agent:"+lease.AgentRunID+":"+phase+":calls")
+	if err != nil {
+		return modelBudgetReservation{}, err
+	}
+	token, err := w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_TOKENS", tokens,
+		"agent:"+lease.AgentRunID+":"+phase+":tokens")
+	if err != nil {
+		_ = w.repository.ReleaseBudget(ctx, call.ID)
+		return modelBudgetReservation{}, err
+	}
+	return modelBudgetReservation{CallID: call.ID, TokenID: token.ID}, nil
+}
+
+func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation modelBudgetReservation, response ModelResponse) error {
+	if err := w.repository.CommitBudget(ctx, reservation.CallID, 1); err != nil {
+		_ = w.repository.ReleaseBudget(ctx, reservation.TokenID)
+		return fmt.Errorf("settle Agent model call budget: %w", err)
+	}
+	actual := response.InputTokens + response.OutputTokens
+	if actual < 0 || actual > 12000 {
+		_ = w.repository.ReleaseBudget(ctx, reservation.TokenID)
+		return ErrBudgetExhausted
+	}
+	return w.repository.CommitBudget(ctx, reservation.TokenID, actual)
+}
+
+func buildAgentPlanRequest(
+	task AgentTaskContext, model ModelReference, requestID string, evidenceItems []evidence.Record,
+) (ModelRequest, error) {
+	payload := map[string]any{
+		"objective": task.Run.Objective,
+		"task": map[string]any{
+			"id": task.Task.ID, "title": task.Task.Title, "description": task.Task.Description,
+			"domain": task.Task.Domain, "completion_criteria": task.Task.CompletionCriteria,
+			"target_refs": task.Task.TargetRefs, "required_capabilities": task.Task.RequiredCapabilities,
+			"agent_role": task.AgentProfileName,
+		},
+		"included_scopes": task.AuthorizationScopes,
+		"excluded_scopes": task.ExcludedScopes,
+		"existing_evidence": evidenceMetadata(evidenceItems),
+		"constraints": []string{
+			"Choose only capability_key values listed in task.required_capabilities.",
+			"Every target_refs item must exactly match task.target_refs.",
+			"Use only evidence_ids listed in existing_evidence.",
+			"Do not create targets or assume authorization outside the supplied scopes.",
+			"Do not request exploit payloads, destructive actions, brute force, DoS, credential attacks or OT/ICS actions.",
+			"Only request the registered read-only/passive capabilities supplied by the task.",
+			"Return a JSON object only. Do not output private chain-of-thought.",
+		},
+	}
+	content, err := json.Marshal(payload)
+	if err != nil {
+		return ModelRequest{}, err
+	}
+	system := strings.Join([]string{
+		"You are a Guiche specialist security Agent executing one bounded Task.",
+		"You make the technical decision about which approved Capability to invoke.",
+		"You must not invent tool results, evidence, assets or authorization.",
+		"Return JSON: {reasoning_summary:string, capability_calls:[{capability_key:string,target_refs:string[],evidence_ids:string[],parameters:object}], blocked_reasons:string[]}.",
+		"Each capability call is independently checked by the Go Policy Engine before execution.",
+	}, "
+")
+	return ModelRequest{
+		RequestID: requestID, ProjectID: task.Run.ProjectID,
+		RunID: task.Run.ID, TurnID: task.TurnID, TaskID: task.Task.ID,
+		AgentExecutionID: task.AgentRunID, TaskProfile: "AGENT_EXECUTION",
+		Model: model,
+		Messages: []ModelMessage{
+			{Role: "system", Content: system},
+			{Role: "user", Content: string(content)},
+		},
+		MaxOutputTokens: 4000,
+		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
+	}, nil
+}
+
+func buildAgentAnalysisRequest(
+	task AgentTaskContext,
+	model ModelReference,
+	requestID string,
+	evidenceItems []evidence.Record,
+	toolResults []agentToolResult,
+	blocked []string,
+) (ModelRequest, error) {
+	payload := map[string]any{
+		"objective": task.Run.Objective,
+		"task": map[string]any{
+			"title": task.Task.Title, "description": task.Task.Description,
+			"domain": task.Task.Domain, "completion_criteria": task.Task.CompletionCriteria,
+			"target_refs": task.Task.TargetRefs,
+		},
+		"available_evidence": evidenceMetadata(evidenceItems),
+		"tool_results": toolResults,
+		"blocked_reasons": blocked,
+		"required_output": map[string]any{
+			"status": "COMPLETED|PARTIAL|BLOCKED",
+			"summary": "string",
+			"facts": "AgentFact[]",
+			"hypotheses": "AgentFact[]",
+			"candidate_findings": "FindingCandidate[]",
+			"evidence_ids": "string[]",
+			"coverage_updates": "CoverageUpdate[]",
+			"limitations": "string[]",
+			"recommendations": "string[]",
+		},
+		"coverage_test_cases": coverageTestCases(task),
+		"rules": []string{
+			"Never label a vulnerability CONFIRMED; output only candidate_findings.",
+			"Every fact and candidate must cite evidence_ids from available_evidence or tool_results.",
+			"Do not infer a security flaw from a missing setting without adequate evidence.",
+			"Use TESTED_NO_ISSUE only when the stated coverage criterion was actually examined and evidence exists.",
+			"Use BLOCKED or NOT_TESTED for unexecuted or unsupported criteria.",
+			"Do not upgrade coverage because a plan was created or a tool returned successfully.",
+			"Return JSON only, with no Markdown fences.",
+		},
+	}
+	content, err := json.Marshal(payload)
+	if err != nil {
+		return ModelRequest{}, err
+	}
+	system := strings.Join([]string{
+		"You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.",
+		"Separate directly observed facts from hypotheses and candidate security issues.",
+		"Never claim confirmation; vulnerability confirmation is a separate LLM review stage.",
+		"Return a complete JSON TaskExecutionOutput. Do not output private chain-of-thought.",
+	}, "
+")
+	return ModelRequest{
+		RequestID: requestID, ProjectID: task.Run.ProjectID,
+		RunID: task.Run.ID, TurnID: task.TurnID, TaskID: task.Task.ID,
+		AgentExecutionID: task.AgentRunID, TaskProfile: "EVIDENCE_ANALYSIS",
+		Model: model,
+		Messages: []ModelMessage{
+			{Role: "system", Content: system},
+			{Role: "user", Content: string(content)},
+		},
+		MaxOutputTokens: 6000,
+		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
+	}, nil
+}
+
+func decodeAgentPlan(raw string) (agentPlan, error) {
+	var plan agentPlan
+	if err := decodeStrictJSON(raw, &plan, 1<<20); err != nil {
+		return agentPlan{}, err
+	}
+	if len(plan.CapabilityCalls) > 12 || len(plan.BlockedReasons) > 40 {
+		return agentPlan{}, errors.New("Agent plan exceeds call or blocker limits")
+	}
+	return plan, nil
+}
+
+func decodeTaskExecutionOutput(raw string) (TaskExecutionOutput, error) {
+	var output TaskExecutionOutput
+	if err := decodeStrictJSON(raw, &output, 1<<20); err != nil {
+		return TaskExecutionOutput{}, err
+	}
+	return output, nil
+}
+
+func decodeStrictJSON(raw string, destination any, limit int) error {
+	if strings.TrimSpace(raw) == "" || len(raw) > limit {
+		return errors.New("Agent model response is empty or too large")
+	}
+	decoder := json.NewDecoder(bytes.NewBufferString(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(destination); err != nil {
+		return fmt.Errorf("decode Agent JSON: %w", err)
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("Agent model response contains trailing non-JSON content")
+	}
+	return nil
+}
+
+func validateAgentPlan(task AgentTaskContext, evidenceItems []evidence.Record, plan agentPlan) error {
+	allowedEvidence := make(map[string]struct{}, len(evidenceItems))
+	for _, item := range evidenceItems {
+		allowedEvidence[item.ID] = struct{}{}
+	}
+	for _, call := range plan.CapabilityCalls {
+		if call.CapabilityKey == "" || !containsString(task.Task.RequiredCapabilities, call.CapabilityKey) {
+			return ErrCapabilityNotAllowed
+		}
+		if len(call.TargetRefs) == 0 || !targetsStillInTask(call.TargetRefs, task.Task.TargetRefs) {
+			return ErrTargetNotAuthorized
+		}
+		if len(call.EvidenceIDs) > 40 {
+			return errors.New("Agent selected too many Evidence records")
+		}
+		for _, id := range call.EvidenceIDs {
+			if _, ok := allowedEvidence[id]; !ok {
+				return fmt.Errorf("Agent selected Evidence %s outside its supplied context", id)
+			}
+		}
+		if len(call.Parameters) > 40 {
+			return errors.New("Agent tool parameters exceed the maximum field count")
+		}
+	}
+	return nil
+}
+
+func validateAgentOutput(task AgentTaskContext, evidenceIDs map[string]struct{}, output TaskExecutionOutput) error {
+	switch output.Status {
+	case "COMPLETED", "PARTIAL", "BLOCKED":
+	default:
+		return errors.New("Agent output status is invalid")
+	}
+	if strings.TrimSpace(output.Summary) == "" || len(output.Summary) > 6000 ||
+		len(output.Facts) > 80 || len(output.Hypotheses) > 80 ||
+		len(output.Candidates) > 40 || len(output.Coverage) > 60 ||
+		len(output.Limitations) > 60 || len(output.Recommendations) > 60 {
+		return errors.New("Agent output fields exceed allowed limits")
+	}
+	checkEvidence := func(ids []string) error {
+		if len(ids) == 0 || len(ids) > 20 {
+			return errors.New("Agent fact or finding must cite at least one Evidence ID")
+		}
+		for _, id := range ids {
+			if _, ok := evidenceIDs[id]; !ok {
+				return fmt.Errorf("Agent referenced Evidence %s outside this Task", id)
+			}
+		}
+		return nil
+	}
+	for _, fact := range append(append([]AgentFact(nil), output.Facts...), output.Hypotheses...) {
+		if strings.TrimSpace(fact.Statement) == "" || len(fact.Statement) > 2000 ||
+			(fact.Confidence != "HIGH" && fact.Confidence != "MEDIUM" && fact.Confidence != "LOW") {
+			return errors.New("Agent fact/hypothesis fields are invalid")
+		}
+		if err := checkEvidence(fact.EvidenceIDs); err != nil {
+			return err
+		}
+	}
+	for _, candidate := range output.Candidates {
+		if strings.TrimSpace(candidate.Title) == "" || len(candidate.Title) > 240 ||
+			(candidate.Severity != "CRITICAL" && candidate.Severity != "HIGH" && candidate.Severity != "MEDIUM" &&
+				candidate.Severity != "LOW" && candidate.Severity != "INFO") ||
+			(candidate.Confidence != "HIGH" && candidate.Confidence != "MEDIUM" && candidate.Confidence != "LOW") {
+			return errors.New("Agent candidate finding fields are invalid")
+		}
+		if strings.ToUpper(candidate.Domain) != strings.ToUpper(task.Task.Domain) {
+			return errors.New("Agent candidate finding domain does not match its Task")
+		}
+		if err := checkEvidence(candidate.EvidenceIDs); err != nil {
+			return err
+		}
+	}
+	for _, update := range output.Coverage {
+		switch update.Status {
+		case "TESTED_NO_ISSUE", "CANDIDATE_FOUND", "BLOCKED", "NOT_TESTED", "NOT_APPLICABLE":
+		default:
+			return errors.New("Agent requested an unsupported coverage state")
+		}
+		if !strings.HasPrefix(update.TestCaseKey, task.Task.ID+":") {
+			return errors.New("Agent coverage update references a different Task")
+		}
+		if update.Status == "TESTED_NO_ISSUE" || update.Status == "CANDIDATE_FOUND" {
+			if _, ok := evidenceIDs[update.EvidenceID]; !ok || update.EvidenceID == "" {
+				return errors.New("tested coverage requires a valid Evidence ID")
+			}
+		}
+	}
+	return nil
+}
+
+func targetsStillInTask(requested, planned []string) bool {
+	for _, target := range requested {
+		if !containsString(planned, target) {
+			return false
+		}
+	}
+	return len(requested) > 0
+}
+
+func evidenceMetadata(items []evidence.Record) []map[string]any {
+	result := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		result = append(result, map[string]any{
+			"evidence_id": item.ID,
+			"title": item.Title,
+			"source_type": item.SourceType,
+			"content_type": item.ContentType,
+			"size_bytes": item.SizeBytes,
+			"content_hash": item.ContentHash,
+		})
+	}
+	return result
+}
+
+func coverageTestCases(task AgentTaskContext) []map[string]string {
+	result := make([]map[string]string, 0, len(task.Task.CompletionCriteria))
+	for index, criterion := range task.Task.CompletionCriteria {
+		result = append(result, map[string]string{
+			"test_case_key": fmt.Sprintf("%s:%d", task.Task.ID, index+1),
+			"description": criterion,
+		})
+	}
+	return result
+}
+
+func toToolScopes(scopes []AuthorizationTarget) []toolgateway.TargetScope {
+	result := make([]toolgateway.TargetScope, 0, len(scopes))
+	for _, scope := range scopes {
+		result = append(result, toolgateway.TargetScope{
+			TargetType: scope.TargetType, TargetValue: scope.TargetValue,
+			NormalizedValue: scope.NormalizedValue,
+		})
+	}
+	return result
+}
+
+func appendUnique(values []string, additions ...string) []string {
+	seen := make(map[string]struct{}, len(values)+len(additions))
+	result := make([]string, 0, len(values)+len(additions))
+	for _, value := range append(append([]string(nil), values...), additions...) {
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	return result
+}
+
+func safeSummary(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 5000 {
+		value = value[:5000]
+	}
+	return value
+}
