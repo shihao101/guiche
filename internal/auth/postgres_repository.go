@@ -188,8 +188,8 @@ func (r *PostgresRepository) IsLoginRateLimited(
 		FROM auth_login_attempts
 		WHERE username_fingerprint = $1
 		  AND outcome <> 'SUCCESS'
-		  AND attempted_at >= NOW() - $2::interval
-	`, usernameFingerprint, rateLimitWindow.String()).Scan(&usernameFailures)
+		  AND attempted_at >= NOW() - ($2 * INTERVAL '1 second')
+	`, usernameFingerprint, int64(rateLimitWindow.Seconds())).Scan(&usernameFailures)
 	if err != nil {
 		return false, fmt.Errorf("count username login failures: %w", err)
 	}
@@ -210,7 +210,7 @@ func (r *PostgresRepository) IsLoginRateLimited(
 		WHERE ip_address = $1
 		  AND outcome <> 'SUCCESS'
 		  AND attempted_at >= NOW() - $2::interval
-	`, ipAddress, rateLimitWindow.String()).Scan(&ipFailures)
+	`, ipAddress, int64(rateLimitWindow.Seconds())).Scan(&ipFailures)
 	if err != nil {
 		return false, fmt.Errorf("count IP login failures: %w", err)
 	}
