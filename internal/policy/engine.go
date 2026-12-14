@@ -197,10 +197,11 @@ func (e *Engine) Evaluate(input EvaluationInput) Decision {
 			"A current active authorization is required.", false)
 	}
 	if strings.TrimSpace(input.ProjectID) == "" ||
+		strings.TrimSpace(input.AuthorizationID) == "" ||
 		strings.TrimSpace(input.EngagementID) == "" ||
 		strings.TrimSpace(input.TaskID) == "" {
 		return decision(DecisionDenied, "EXECUTION_CONTEXT_INCOMPLETE",
-			"Project, Engagement, and Task context are required.", false)
+			"Project, Authorization, Engagement, and Task context are required.", false)
 	}
 	if len(input.TargetRefs) == 0 {
 		return decision(DecisionDenied, "TARGETS_REQUIRED",
