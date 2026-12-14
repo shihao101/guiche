@@ -1,6 +1,11 @@
 package runtime
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/shihao101/guiche/internal/evidence"
+)
 
 func validAgentProfileTask() TaskProposal {
 	return TaskProposal{
@@ -71,5 +76,123 @@ func TestValidateAgentProfileSnapshotPinsDefinitionAndCapabilities(t *testing.T)
 	}
 	if err := validateAgentProfileSnapshot(snapshot, "API_SECURITY_SPECIALIST", "1.0.0", task.RequiredCapabilities, []string{"evidence.analysis"}); err == nil {
 		t.Fatal("mismatched capability snapshot accepted")
+	}
+}
+
+func TestAgentDecisionRoundLimitUsesPersistedTaskBudgetAndHardCeiling(t *testing.T) {
+	cases := []struct {
+		name string
+		limits map[string]int64
+		want int
+	}{
+		{name: "missing limit is one", limits: map[string]int64{}, want: 1},
+		{name: "zero cannot disable safety default", limits: map[string]int64{"max_iterations": 0}, want: 1},
+		{name: "configured task budget", limits: map[string]int64{"max_iterations": 3}, want: 3},
+		{name: "hard ceiling", limits: map[string]int64{"max_iterations": 50}, want: 4},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := agentDecisionRoundLimit(test.limits); got != test.want {
+				t.Fatalf("agentDecisionRoundLimit() = %d, want %d", got, test.want)
+			}
+		})
+	}
+}
+
+func TestAgentToolCallFingerprintChangesWhenEvidenceChanges(t *testing.T) {
+	base := agentToolCall{
+		CapabilityKey: "api.schema_review",
+		TargetRefs: []string{"DOMAIN:api.example.test"},
+		EvidenceIDs: []string{"evidence-1"},
+		Parameters: map[string]any{"schema_ref": "asset-1"},
+	}
+	first, err := agentToolCallFingerprint(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := base
+	changed.EvidenceIDs = []string{"evidence-2"}
+	second, err := agentToolCallFingerprint(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatal("calls with materially different Evidence references shared a fingerprint")
+	}
+	reordered := base
+	reordered.Parameters = map[string]any{"schema_ref": "asset-1"}
+	reorderedFingerprint, err := agentToolCallFingerprint(reordered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != reorderedFingerprint {
+		t.Fatal("equivalent parameter maps produced unstable fingerprints")
+	}
+}
+
+func TestCompactAgentToolResultsBoundsPriorRoundContext(t *testing.T) {
+	results := []agentToolResult{
+		{CapabilityKey: "web.passive_surface_review", Status: "COMPLETED", Output: json.RawMessage(`{"detail":"` + string(make([]byte, 9000)) + `"}`)},
+	}
+	compacted := compactAgentToolResults(results)
+	if len(compacted) != 1 || len(compacted[0].Output) >= len(results[0].Output) {
+		t.Fatal("large prior tool output was not compacted")
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal(compacted[0].Output, &envelope); err != nil {
+		t.Fatalf("compacted output is not valid JSON: %v", err)
+	}
+	if envelope["truncated"] != true {
+		t.Fatal("compacted output did not record truncation")
+	}
+}
+
+func TestBuildAgentPlanRequestCarriesPriorEvidenceRoundAndCapabilitySubset(t *testing.T) {
+	proposal := validAgentProfileTask()
+	snapshot := AgentProfileSnapshot{
+		BaseDefinition: "API_SECURITY_SPECIALIST",
+		DefinitionVersion: "1.0.0",
+		ProposedRole: proposal.AgentProfile.ProposedRole,
+		Objective: proposal.AgentProfile.Objective,
+		InputRequirements: proposal.AgentProfile.InputRequirements,
+		RequiredCapabilities: proposal.AgentProfile.RequiredCapabilities,
+		OutputSchema: proposal.AgentProfile.OutputSchema,
+	}
+	task := AgentTaskContext{
+		Run: RuntimeRun{Objective: "Review the synthetic API definition."},
+		Task: PlannedTask{
+			ID: "task-1", Title: "Review API schema", Description: "Inspect a synthetic schema.",
+			Domain: "API", TargetRefs: []string{"DOMAIN:api.example.test"},
+			RequiredCapabilities: proposal.RequiredCapabilities,
+		},
+		AgentProfileName: "API_SECURITY_SPECIALIST",
+		AgentProfileSnapshot: snapshot,
+		AgentAllowedCapabilities: []string{"api.schema_review"},
+	}
+	prior := []agentToolResult{{CapabilityKey: "api.schema_review", Status: "COMPLETED", EvidenceID: "evidence-1"}}
+	request, err := buildAgentPlanRequest(task, ModelReference{}, "request-1", []evidence.Record{{ID: "evidence-1"}}, nil, nil, 2, prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(request.Messages) != 2 {
+		t.Fatalf("model request has %d messages, want 2", len(request.Messages))
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(request.Messages[1].Content), &payload); err != nil {
+		t.Fatalf("decode planner payload: %v", err)
+	}
+	if payload["decision_round"] != float64(2) {
+		t.Fatalf("decision_round = %v, want 2", payload["decision_round"])
+	}
+	priorResults, ok := payload["prior_tool_results"].([]any)
+	if !ok || len(priorResults) != 1 {
+		t.Fatalf("prior_tool_results = %v, want one prior result", payload["prior_tool_results"])
+	}
+	allowed, ok := payload["allowed_capabilities"].([]any)
+	if !ok || len(allowed) != 1 || allowed[0] != "api.schema_review" {
+		t.Fatalf("allowed_capabilities = %v, want the pinned one-capability subset", payload["allowed_capabilities"])
+	}
+	if _, exists := payload["knowledge_references"]; exists {
+		t.Fatal("planner received Knowledge context not requested by its Agent profile")
 	}
 }
