@@ -227,8 +227,14 @@ func parseAuthorizedTargetRef(targetRef, target string) (string, string, error) 
 		}
 		refValue = refIP.To4().String()
 	case "DOMAIN", "SUBDOMAIN":
-		if refValue == "" || refValue != normalizedTarget {
+		if refValue == "" || refValue != normalizedTarget || len(refValue) > 253 ||
+			strings.ContainsAny(refValue, "/?#@:") {
 			return "", "", ErrInvalidExecution
+		}
+		for _, label := range strings.Split(refValue, ".") {
+			if label == "" || len(label) > 63 || !hostLabelPattern.MatchString(label) {
+				return "", "", ErrInvalidExecution
+			}
 		}
 	default:
 		return "", "", ErrInvalidExecution
