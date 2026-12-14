@@ -71,6 +71,21 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if count != 27 {
 		t.Fatalf("applied migrations = %d, want 27", count)
 	}
+	var skillProfileCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM agent_profiles
+		WHERE name IN (
+			'WEB_SECURITY_SPECIALIST', 'API_SECURITY_SPECIALIST', 'CLOUD_SECURITY_SPECIALIST',
+			'MOBILE_APP_SECURITY_SPECIALIST', 'MINI_PROGRAM_SECURITY_SPECIALIST',
+			'LLM_SECURITY_SPECIALIST', 'GENERAL_EVIDENCE_ANALYST'
+		)
+		AND allowed_skills @> '["evidence-analysis"]'::jsonb
+	`).Scan(&skillProfileCount); err != nil {
+		t.Fatalf("verify built-in Skill allowlists: %v", err)
+	}
+	if skillProfileCount != 7 {
+		t.Fatalf("Agent profiles with Evidence Analysis Skill = %d, want 7", skillProfileCount)
+	}
 
 	insertFixtureRows(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
