@@ -17,7 +17,7 @@ func (r *PostgresRepository) CreateProvider(ctx context.Context, item Provider) 
 		INSERT INTO model_providers (
 			id, name, protocol, base_url, auth_mode, credential_ciphertext,
 			encryption_key_version, status, configuration_version
-		) VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''::bytea), NULLIF($7, ''), $8, 1)
+		) VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, 1)
 	`, item.ID, item.Name, string(item.Protocol), item.BaseURL, item.AuthMode,
 		item.CredentialCiphertext, item.EncryptionKeyVersion, item.Status)
 	if err != nil {
