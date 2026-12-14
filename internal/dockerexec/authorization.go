@@ -162,6 +162,15 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 				    AND UPPER(included.target_type) = $8
 				    AND LOWER(RTRIM(included.normalized_value, '.')) = $9
 			  )
+			  AND EXISTS (
+				  SELECT 1
+				  FROM authorization_scopes resolved_ip_scope
+				  WHERE resolved_ip_scope.project_id = task.project_id
+				    AND resolved_ip_scope.authorization_id = authz.id
+				    AND resolved_ip_scope.scope_action = 'INCLUDE'
+				    AND UPPER(resolved_ip_scope.target_type) = 'IP'
+				    AND resolved_ip_scope.normalized_value = $10
+			  )
 			  AND NOT EXISTS (
 				  SELECT 1
 				  FROM authorization_scopes excluded
@@ -170,9 +179,8 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 				    AND excluded.scope_action = 'EXCLUDE'
 				    AND (
 						(
-							$8 = 'IP'
-							AND UPPER(excluded.target_type) = 'IP'
-							AND LOWER(RTRIM(excluded.normalized_value, '.')) = $9
+							UPPER(excluded.target_type) = 'IP'
+							AND excluded.normalized_value = $10
 						)
 						OR
 						(
@@ -188,7 +196,7 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 		)
 	`, input.ToolRunID, input.PolicyDecisionID, input.ProjectID,
 		input.EngagementID, input.TaskID, input.AgentRunID, input.TargetRef,
-		targetType, normalizedTarget).Scan(&allowed)
+		targetType, normalizedTarget, input.ResolvedIP).Scan(&allowed)
 	if err != nil {
 		return fmt.Errorf("revalidate Kali Tool Run authorization: %w", err)
 	}
