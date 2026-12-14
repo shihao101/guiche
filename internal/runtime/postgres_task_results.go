@@ -104,12 +104,18 @@ func persistTaskAgentResults(
 			}
 			candidateEvidence := make(map[string]struct{}, len(candidate.EvidenceIDs))
 			for _, id := range candidate.EvidenceIDs {
-				candidateEvidence[id] = struct{}{}
+				candidateEvidence[strings.TrimSpace(id)] = struct{}{}
 			}
 			if len(judgment.EvidenceIDs) == 0 {
 				return findingCount, 0, errors.New("Finding Judge must cite supporting or contradictory Evidence")
 			}
+			seenJudgmentEvidence := make(map[string]struct{}, len(judgment.EvidenceIDs))
 			for _, id := range judgment.EvidenceIDs {
+				id = strings.TrimSpace(id)
+				if _, duplicate := seenJudgmentEvidence[id]; duplicate {
+					return findingCount, 0, fmt.Errorf("Finding Judge duplicated Evidence %s", id)
+				}
+				seenJudgmentEvidence[id] = struct{}{}
 				if _, ok := validEvidence[id]; !ok {
 					return findingCount, 0, fmt.Errorf("Finding Judge referenced unvalidated Evidence %s", id)
 				}
