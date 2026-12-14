@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	ErrLoginRejected    = errors.New("login failed; check the credentials and CAPTCHA, then try again")
-	ErrLoginRateLimited = errors.New("login rate limit exceeded; try again later")
+	ErrLoginRejected     = errors.New("login failed; check the credentials and CAPTCHA, then try again")
+	ErrLoginRateLimited  = errors.New("login rate limit exceeded; try again later")
+	ErrCaptchaRateLimited = errors.New("CAPTCHA request rate limit exceeded; try again later")
 )
 
 type ServiceConfig struct {
@@ -99,8 +100,8 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 	if strings.TrimSpace(clientBinding) == "" {
 		return CaptchaChallenge{}, errors.New("client binding is required")
 	}
-	if ipAddress != "" && net.ParseIP(ipAddress) == nil {
-		return CaptchaChallenge{}, errors.New("invalid client IP address")
+	if net.ParseIP(ipAddress) == nil {
+		return CaptchaChallenge{}, errors.New("valid client IP address is required for CAPTCHA rate limiting")
 	}
 
 	challengeID, err := identity.NewUUID()
