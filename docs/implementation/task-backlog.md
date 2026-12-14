@@ -29,6 +29,16 @@
 | GQ-P02-DATA-004 | 活动事件与 Outbox 存储 | IMPLEMENTED | DDL 已建；待真实 Publisher / API |
 | GQ-P02-DATA-005 | 项目不可变路径与删除记录 | IMPLEMENTED | 路径触发器及删除 Job DDL；删除执行流程未接通 |
 
+## P3：身份认证与访问控制
+
+| 任务编号 | 任务 | 状态 | 验收要点 |
+|---|---|---|---|
+| GQ-P03-AUTH-001 | Argon2id 密码哈希与 8 位最小密码策略 | IMPLEMENTED | 单元测试覆盖边界；等待 CI |
+| GQ-P03-AUTH-002 | 图形验证码生成、持久化、一次性消费 | IMPLEMENTED | PNG 与 challenge hash 单测；等待 PostgreSQL 18 集成 |
+| GQ-P03-AUTH-003 | 服务端 Session / CSRF Repository | IMPLEMENTED | 仅持久化 Token Hash；HTTP 路由未接通 |
+| GQ-P03-AUTH-004 | 首次管理员本地 CLI 初始化 | IMPLEMENTED | 无默认账号密码；需要 PostgreSQL 迁移完成 |
+| GQ-P03-AUTH-005 | 认证 HTTP API、Cookie 和 CSRF Middleware | NOT_STARTED | 登录、会话恢复、登出真实 API + 浏览器验收 |
+
 ## P10：Policy Engine（先行实现核心门禁）
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
