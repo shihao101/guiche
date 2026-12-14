@@ -136,9 +136,9 @@ func normalizeAuthorizationScope(input AuthorizationScopeInput) (AuthorizationSc
 		}
 		normalized = parsed.String()
 	case "MOBILE_APP", "MINI_PROGRAM", "CLOUD_RESOURCE", "ENVIRONMENT":
-		if strings.ContainsAny(targetValue, "
-	") {
+		if strings.ContainsAny(targetValue, "\\r\\n\\t") {
 			return AuthorizationScope{}, ErrAuthorizationInvalid
+		}
 		}
 		normalized = targetValue
 	default:
