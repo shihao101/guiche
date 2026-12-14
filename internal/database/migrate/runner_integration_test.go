@@ -69,7 +69,7 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 		t.Fatalf("read migration count: %v", err)
 	}
 	if count != 25 {
-		t.Fatalf("applied migrations = %d, want 25", count)
+		t.Fatalf("applied migrations = %d, want 26", count)
 	}
 
 	insertFixtureRows(t, ctx, pool)
