@@ -116,6 +116,20 @@ func (m *StorageManager) Create(projectID, name, description, requestedPath, cre
 		_ = m.Remove(identity)
 		return StorageIdentity{}, fmt.Errorf("close project manifest: %w", err)
 	}
+	directory, err := os.Open(target)
+	if err != nil {
+		_ = m.Remove(identity)
+		return StorageIdentity{}, fmt.Errorf("open project directory for sync: %w", err)
+	}
+	if err := directory.Sync(); err != nil {
+		_ = directory.Close()
+		_ = m.Remove(identity)
+		return StorageIdentity{}, fmt.Errorf("sync project directory: %w", err)
+	}
+	if err := directory.Close(); err != nil {
+		_ = m.Remove(identity)
+		return StorageIdentity{}, fmt.Errorf("close synced project directory: %w", err)
+	}
 	return identity, nil
 }
 
@@ -125,6 +139,14 @@ func (m *StorageManager) Remove(identity StorageIdentity) error {
 	}
 	target, err := filepath.Abs(filepath.Clean(identity.RootPath))
 	if err != nil || !m.isWithinAllowedRoot(target) {
+		return ErrInvalidStoragePath
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(target))
+	if err != nil {
+		return ErrInvalidStoragePath
+	}
+	canonicalTarget := filepath.Join(parent, filepath.Base(target))
+	if canonicalTarget != target || !m.isWithinAllowedRoot(canonicalTarget) {
 		return ErrInvalidStoragePath
 	}
 	current, err := identifyDirectory(target)
