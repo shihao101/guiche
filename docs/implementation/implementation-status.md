@@ -18,7 +18,7 @@
 | P5 | 授权 / 资产 / Scope | IN_PROGRESS | 授权模型与资产 API/UI 已有；授权生命周期、解析边界和跨层一致性仍需 E2E |
 | P6 | Model Gateway | IN_PROGRESS | 模型供应商/模型路由基础已实现；需验证真实供应商兼容和失败回退 |
 | P7 | AI Orchestrator | IN_PROGRESS | LLM 计划生成、计划校验、计划保存和运行调度基础已实现；持续自主重规划需更多 E2E |
-| P8 | Agent Runtime | IN_PROGRESS | 固定 Agent + Run 作用域动态专业化 Profile、租约、快照和预算开始接通；递归子 Agent 委派尚未实现 |
+| P8 | Agent Runtime | IN_PROGRESS | 固定 Agent + Run 作用域动态专业化 Profile、租约、快照和预算已接通；Agent 间委派、消息、交接、Checkpoint/Recovery 尚未实现 |
 | P9 | Skill / Capability / Knowledge / Memory | IN_PROGRESS | 注册、检索和部分调用链已实现；动态选择、版本、作用域与生命周期需整体验收 |
 | P10 | Policy Engine | IN_PROGRESS | 拒绝优先的 R0/R1/R2/R3 策略评估已实现；所有工具入口仍需绕过和集成测试 |
 | P11 | Scheduler / Tool Gateway | IN_PROGRESS | Tool Gateway 是内置工具执行入口；任务调度、回收、预算和真实工具闭环需压力测试 |
@@ -42,7 +42,7 @@
 
 ## 尚未达到 V1.0 的关键点
 
-- 动态 Agent 目前是“每 Task 专业化 Profile + 独立 Agent Run”，不是任意递归子 Agent 委派；创建深度、Agent 数量、跨 Agent 消息和生命周期回收仍待完成。
+- 动态 Agent 已按规范 §1.3 实现“每 Task 专业化 Profile + 独立 Agent Run”，但 spec 11 第 8–9 章的 Parent→Child、Child→Parent、Peer Handoff、Agent Message/Delegation Manager、循环委派检测、委派深度/预算、Agent Checkpoint/Recovery 与孤儿回收仍未实现。
 - Kali 目前只有一个固定 Nmap TCP Top-100 Profile；Web/API/云/APP/小程序/LLM 的完整主动测试能力、工具自动安装/版本依赖和真实覆盖矩阵未完成。
 - Kali 直连/代理的产品级配置、全链路执行审计、部署安全与真实目标验证仍需独立验收。
 - 项目、授权、模型、Orchestrator、Agent、Evidence、Finding Judge、Coverage、Report、SSE UI 尚无一次完整真实环境 E2E 证据。
