@@ -247,17 +247,17 @@ func (r *PostgresRepository) SetEngagementReady(ctx context.Context, userID, pro
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1
-			FROM authorizations authorization
-			WHERE authorization.id = $1
-			  AND authorization.project_id = $2
-			  AND authorization.status = 'ACTIVE'
-			  AND authorization.valid_from <= NOW()
-			  AND (authorization.valid_until IS NULL OR authorization.valid_until > NOW())
-			  AND authorization.confirmed_by_user_id IS NOT NULL
+			FROM authorizations authz
+			WHERE authz.id = $1
+			  AND authz.project_id = $2
+			  AND authz.status = 'ACTIVE'
+			  AND authz.valid_from <= NOW()
+			  AND (authz.valid_until IS NULL OR authz.valid_until > NOW())
+			  AND authz.confirmed_by_user_id IS NOT NULL
 			  AND EXISTS (
 				SELECT 1 FROM authorization_scopes scope
-				WHERE scope.authorization_id = authorization.id
-				  AND scope.project_id = authorization.project_id
+				WHERE scope.authorization_id = authz.id
+				  AND scope.project_id = authz.project_id
 				  AND scope.scope_action = 'INCLUDE'
 			  )
 		)
