@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/shihao101/guiche/internal/agentconsole"
+	"github.com/shihao101/guiche/internal/assessment"
 	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/evidence"
@@ -41,6 +42,7 @@ type Dependencies struct {
 	Evidence       *evidence.Service
 	AgentConsole   *agentconsole.Service
 	Activity       *activity.Service
+	Assessment     *assessment.Service
 }
 
 type Server struct {
@@ -94,6 +96,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Activity != nil {
 		registerActivityRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Activity, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Assessment != nil {
+		registerAssessmentRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Assessment, logger)
 	}
 
 	server.httpServer = &http.Server{
