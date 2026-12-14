@@ -21,6 +21,7 @@ ALTER TABLE agent_runs
         ));
 ALTER TABLE task_leases DROP COLUMN IF EXISTS lease_generation;
 ALTER TABLE tasks
+    DROP CONSTRAINT IF EXISTS chk_task_plan_revision_requires_runtime_run,
     DROP CONSTRAINT IF EXISTS fk_tasks_plan_revision,
     DROP CONSTRAINT IF EXISTS fk_tasks_runtime_run,
     DROP COLUMN IF EXISTS lease_generation,
