@@ -186,6 +186,7 @@ type AgentTaskContext struct {
 	AgentProfileVersion string
 	AgentInputSchema    map[string]any
 	AgentOutputSchema   map[string]any
+	AllowedSkills       []string
 	BudgetDefaults      map[string]int64
 }
 
