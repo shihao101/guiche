@@ -14,6 +14,12 @@ func cancelRuntimeAgentTasksInTx(
 	projectID string,
 	failedTaskID string,
 ) error {
+	var lockedRunID string
+	if err := tx.QueryRow(ctx, `
+		SELECT id::text FROM runtime_runs WHERE id = $1 AND project_id = $2 FOR UPDATE
+	`, runID, projectID).Scan(&lockedRunID); err != nil {
+		return fmt.Errorf("lock failed Runtime Run before cancelling Agents: %w", err)
+	}
 	rows, err := tx.Query(ctx, `
 		SELECT lease.agent_run_id::text
 		FROM task_leases lease
@@ -87,7 +93,6 @@ func cancelRuntimeAgentTasksInTx(
 		FROM runtime_budget_reservations
 		WHERE runtime_run_id = $1 AND project_id = $2 AND status = 'RESERVED'
 		GROUP BY resource_type
-		FOR UPDATE
 	`, runID, projectID)
 	if err != nil {
 		return fmt.Errorf("load outstanding Runtime budget reservations: %w", err)
