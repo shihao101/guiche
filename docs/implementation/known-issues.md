@@ -1,7 +1,7 @@
 # 鬼車 V1.0 已知问题与阻塞
 
 最后更新：2026-12-14
-研发分支：`work/v1.0-foundation`
+主线：`main`
 
 | 编号 | 问题 | 影响 | 状态 | 下一步 |
 |---|---|---|---|---|
@@ -9,7 +9,7 @@
 | GQ-KNOWN-002 | Model Gateway 尚未用用户配置的真实 Provider 完成端到端联调 | 不能验证真实模型路由、响应格式差异、超时/重试和成本/预算 | OPEN | 在用户环境配置 Provider 后执行连通性、模型发现、规划、分析和 Finding Judge 流程 |
 | GQ-KNOWN-003 | 六大领域能力尚未达到完整实战覆盖 | 当前 Web 有被动元数据与单主机 TCP 指纹；API/Cloud/APP/小程序/LLM 主要是静态制品审查 | OPEN | 按领域建立能力包、目标适配器、只读/受控主动测试矩阵、Evidence 和边界用例 |
 | GQ-KNOWN-004 | 尚未构建和验证正式 Kali Executor 镜像 | 未验证真实 Docker Daemon、Kali 工具版本、Digest、代理、网络与资源限制 | OPEN | 构建固定 Digest 镜像，在隔离自建环境测试启动、执行、超时、停止和清理 |
-| GQ-KNOWN-005 | Agent Runtime 当前核心路径以单次任务计划/执行/分析/判断为主 | 覆盖缺口驱动多轮重规划、动态 Agent 生命周期、长时任务恢复和智能并发仍需补齐 | OPEN | 按第 10/11/22 份方案实现并验收多轮 Run 状态机与动态调度 |
+| GQ-KNOWN-005 | Run 级历史重规划与 Agent 有界多轮决策已进入 main | 这些机制尚需当前 HEAD 的 PG18 多轮集成证据；Agent-to-Agent Delegation/Messaging、暂停/取消/Checkpoint/Recovery 仍未实现 | OPEN | 补齐 Parent/Child/Peer 委派、消息、循环检测、深度/预算约束及恢复测试 |
 | GQ-KNOWN-006 | Skill 动态管理生命周期尚未验收 | 内置 Skill Registry 已完成加载、Front Matter 校验、Profile allowlist、Domain/Capability 过滤和 Prompt 安全注入；但用户 Skill 的 ZIP 导入、审核、版本、激活/停用和隔离执行仍未实现 | OPEN | 补齐第 17 份方案的 ZIP 安全校验、Manifest、输入输出 Schema、隔离与生命周期测试 |
 | GQ-KNOWN-007 | 统一活动时间线实时闭环尚未验收 | Outbox 发布、SSE 断线恢复、游标续传、顺序和浏览器实时更新尚未形成完整证据 | OPEN | 补齐 Publisher/SSE 集成、断线重连和 UI E2E |
 | GQ-KNOWN-008 | 报告交付仍未达到实际文件生成验收 | 当前报告工具主要提供报告上下文；PDF/DOCX/HTML 文件、快照和下载闭环未完成 | OPEN | 实现快照、模板、实际渲染、格式一致性、文件哈希与下载权限 |
@@ -22,7 +22,7 @@
 - Go 源码格式、静态检查、Race 单测与构建：CI #666 通过。
 - Python 协议测试：CI #666 通过。
 - Web TypeScript 类型检查与生产构建：CI #666 通过。
-- PostgreSQL 18 当前 27 组 Migration、Skill Profile 白名单断言及现有完整性/Runtime 集成测试：CI #666 通过。
+- PostgreSQL 18 当前 29 组 Migration、Skill Profile 白名单断言及现有完整性/Runtime 集成测试：CI #666 通过。
 - Go 依赖校验文件和 Web 锁文件已纳入仓库工作流；本轮不再将其记录为当前阻塞。
 
 ## 证据边界
