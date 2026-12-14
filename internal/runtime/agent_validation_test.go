@@ -53,6 +53,7 @@ func TestValidateAgentPlanRejectsUnapprovedCapabilitiesAndTargets(t *testing.T) 
 			TargetRefs: []string{"DOMAIN:example.com"},
 			RequiredCapabilities: []string{"web.passive_surface_review"},
 		},
+		AgentAllowedCapabilities: []string{"web.passive_surface_review"},
 	}
 	evidenceItems := []evidence.Record{{ID: "evidence-1"}}
 	cases := []struct {
