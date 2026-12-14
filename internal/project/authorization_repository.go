@@ -352,8 +352,8 @@ func (r *PostgresRepository) loadAuthorizationScopes(ctx context.Context, projec
 	return items, nil
 }
 
-func (r *PostgresRepository) CheckProjectPermission(ctx context.Context, userID, projectID, permissionKey string) error {
-	return r.checkProjectPermission(ctx, userID, projectID, permissionKey)
+func (r *PostgresRepository) CheckProjectPermission(ctx context.Context, userID, projectID string, permissionKeys ...string) error {
+	return r.checkProjectPermission(ctx, userID, projectID, permissionKeys...)
 }
 
 func (r *PostgresRepository) checkProjectPermission(ctx context.Context, userID, projectID string, permissions ...string) error {
