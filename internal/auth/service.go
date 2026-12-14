@@ -12,7 +12,10 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 )
 
-var ErrLoginRejected = errors.New("login failed; check the credentials and CAPTCHA, then try again")
+var (
+	ErrLoginRejected    = errors.New("login failed; check the credentials and CAPTCHA, then try again")
+	ErrLoginRateLimited = errors.New("login rate limit exceeded; try again later")
+)
 
 type ServiceConfig struct {
 	HMACKey            []byte
@@ -160,13 +163,17 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 		return LoginResult{}, err
 	}
 	if limited {
-		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginRateLimited, input.RequestID)
-		return LoginResult{}, ErrLoginRejected
+		if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginRateLimited, input.RequestID); err != nil {
+			return LoginResult{}, err
+		}
+		return LoginResult{}, ErrLoginRateLimited
 	}
 
 	answerHash, err := HashCaptchaAnswer(s.config.HMACKey, input.CaptchaID, input.CaptchaAnswer)
 	if err != nil {
-		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginCaptchaFailure, input.RequestID)
+		if recordErr := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginCaptchaFailure, input.RequestID); recordErr != nil {
+			return LoginResult{}, recordErr
+		}
 		return LoginResult{}, ErrLoginRejected
 	}
 	bindingHash, err := ClientBindingFingerprint(s.config.HMACKey, input.ClientBinding)
@@ -192,7 +199,9 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, err
 	}
 	if errors.Is(findErr, ErrUserNotFound) {
 		_ = VerifyPassword(s.dummyHash, input.Password)
-		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginPasswordFailure, input.RequestID)
+		if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginPasswordFailure, input.RequestID); err != nil {
+			return LoginResult{}, err
+		}
 		return LoginResult{}, ErrLoginRejected
 	}
 
