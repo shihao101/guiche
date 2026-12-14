@@ -113,13 +113,26 @@ func parsePasswordHash(encoded string) (Argon2Params, []byte, []byte, error) {
 		return Argon2Params{}, nil, nil, errors.New("unsupported password hash format")
 	}
 
-	var memory, iterations, parallelism uint32
-	if _, err := fmt.Sscanf(fields[3], "m=%d,t=%d,p=%d", &memory, &iterations, &parallelism); err != nil {
+	parameters := strings.Split(fields[3], ",")
+	if len(parameters) != 3 {
 		return Argon2Params{}, nil, nil, errors.New("invalid Argon2id parameters")
 	}
-	if parallelism > 255 {
+	values := make([]uint64, 3)
+	prefixes := []string{"m=", "t=", "p="}
+	for i, prefix := range prefixes {
+		if !strings.HasPrefix(parameters[i], prefix) {
+			return Argon2Params{}, nil, nil, errors.New("invalid Argon2id parameters")
+		}
+		value, err := strconv.ParseUint(strings.TrimPrefix(parameters[i], prefix), 10, 32)
+		if err != nil {
+			return Argon2Params{}, nil, nil, errors.New("invalid Argon2id parameters")
+		}
+		values[i] = value
+	}
+	if values[2] > 255 {
 		return Argon2Params{}, nil, nil, errors.New("invalid Argon2id parallelism")
 	}
+	memory, iterations, parallelism := uint32(values[0]), uint32(values[1]), uint8(values[2])
 
 	salt, err := base64.RawStdEncoding.DecodeString(fields[4])
 	if err != nil {
@@ -172,6 +185,3 @@ func PasswordHashParameters(encoded string) (Argon2Params, error) {
 	return params, nil
 }
 
-func parseUint(value string, bitSize int) (uint64, error) {
-	return strconv.ParseUint(value, 10, bitSize)
-}
