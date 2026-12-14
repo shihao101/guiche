@@ -1,9 +1,9 @@
 # 鬼車 V1.0 研发任务台账
 
-## 主线整合快照（2026-12-14）
+## 主线整合快照（2026-12-15）
 
 - PR #11 已合并至 main；旧 Draft PR #7/#9 已关闭为 superseded，勿再合并旧 Agent Profile/Migration 版本。
-- main 当前 29 组 Migration；包含稳定 Coverage Key、历史上下文驱动重规划、项目/Run 作用域动态 Agent、不可变 Snapshot 和有界多轮决策。
+- main 当前 29 组 Migration；包含稳定 Coverage Key、历史上下文、项目/Run 作用域动态 Agent、不可变 Snapshot 和有界多轮决策。最新 main CI Run #49343727407 的四个 Job 全部通过。Run 级自动 Coverage 再入队仍是 OPEN。
 - V1.0 仍 NOT READY：真实 Docker/Kali、六领域完整实战、Agent 间委派/消息、浏览器 E2E 和报告文件交付未完成。
 
 ## P0：项目工程基线
@@ -11,9 +11,9 @@
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
 | GQ-P00-BASE-001 | 建立仓库结构 | IMPLEMENTED | 目录职责清晰，无无意义空目录；待审查 |
-| GQ-P00-BASE-002 | 建立代码规范 | CI_VERIFIED | Go / TS / Python 格式和静态检查通过 CI #666 |
-| GQ-P00-BASE-003 | 依赖与版本管理 | CI_VERIFIED | Go 模块、Node 锁文件与 CI 依赖解析通过 #666 |
-| GQ-P00-BASE-004 | CI 检查流水线 | CI_VERIFIED | Go、Python、Web、PostgreSQL 18 四个 Job 在 CI #666 全部成功 |
+| GQ-P00-BASE-002 | 建立代码规范 | CI_VERIFIED | Go / TS / Python 格式和静态检查通过最新 main CI Run #49343727407 |
+| GQ-P00-BASE-003 | 依赖与版本管理 | CI_VERIFIED | Go 模块、Node 锁文件与 CI 依赖解析通过最新 main CI Run #49343727407 |
+| GQ-P00-BASE-004 | CI 检查流水线 | CI_VERIFIED | Go、Python、Web、PostgreSQL 18 四个 Job 在最新 main CI Run #49343727407 全部成功 |
 | GQ-P00-BASE-005 | 研发台账与文档追踪 | IMPLEMENTED | 任务、依赖、决策、证据持续维护 |
 
 ## P1：基础设施和服务启动
@@ -29,9 +29,9 @@
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
-| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 29 组 Migration 在 PostgreSQL 18 CI 空库成功执行 |
+| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 29 组 Migration 在最新 main CI Run #49343727407 PostgreSQL 18 空 Schema 成功执行 |
 | GQ-P02-DATA-002 | 认证、Workspace、Project、Runtime 等 Repository | CI_VERIFIED / IN_PROGRESS | 已有 Repository 与 PG18 集成测试；全生命周期 E2E 仍待验收 |
-| GQ-P02-DATA-003 | 版本化 Migration Runner | CI_VERIFIED | advisory lock、checksum、事务和 PG18 Migration 集成测试通过 |
+| GQ-P02-DATA-003 | 版本化 Migration Runner | CI_VERIFIED | advisory lock、checksum、事务和 29 组 PG18 Migration 集成测试在最新 main CI Run #49343727407 通过 |
 | GQ-P02-DATA-004 | 活动事件与 Outbox 存储 | IMPLEMENTED | DDL 已建；待真实 Publisher / API |
 | GQ-P02-DATA-005 | 项目不可变路径与删除记录 | IMPLEMENTED | 路径触发器及删除 Job DDL；删除执行流程未接通 |
 
@@ -39,7 +39,7 @@
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
-| GQ-P03-AUTH-001 | Argon2id 密码哈希与 8 位最小密码策略 | CI_VERIFIED | 单元与 PostgreSQL 集成测试通过 CI #666；浏览器 E2E 待做 |
+| GQ-P03-AUTH-001 | Argon2id 密码哈希与 8 位最小密码策略 | CI_VERIFIED | 单元与 PostgreSQL 集成测试通过 历史 CI #666；浏览器 E2E 待做 |
 | GQ-P03-AUTH-002 | 图形验证码生成、PNG 持久化、一次性消费 | CI_VERIFIED / IN_PROGRESS | 独立图片端点、客户端绑定和 PG18 集成测试通过；真实浏览器 E2E 待做 |
 | GQ-P03-AUTH-003 | 服务端 Session / CSRF Repository | CI_VERIFIED / IN_PROGRESS | 仅持久化 Token Hash；PG18 集成通过；Cookie/CSRF 浏览器 E2E 待做 |
 | GQ-P03-AUTH-004 | 首次管理员本地 CLI 初始化 | IMPLEMENTED | 无默认账号密码；需要 PostgreSQL 迁移完成 |
