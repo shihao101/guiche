@@ -327,6 +327,36 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("run after plan: %+v error=%v", runAfterPlan, err)
 	}
 
+	untestedCoverageID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	untestedCoverageKey := coverageTestCaseKey("API", []string{"API_ENDPOINT:https://api.example.com/openapi.json"}, "Verify an explicitly untested authorization boundary.")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO coverage_items (
+			id, project_id, engagement_id, domain, category,
+			test_dimension, test_case_key, description, priority, status
+		) VALUES ($1, $2, $3, 'API', 'INTEGRATION_REPLAN_GATE',
+		          'AUTHORIZATION_BOUNDARY', $4, 'Verify an explicitly untested authorization boundary.', 95, 'NOT_TESTED')
+	`, untestedCoverageID, createdProject.ID, readyEngagement.ID, untestedCoverageKey); err != nil {
+		t.Fatalf("insert independent NOT_TESTED Coverage item: %v", err)
+	}
+	blockedCoverageID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blockedCoverageKey := coverageTestCaseKey("API", []string{"API_ENDPOINT:https://api.example.com/openapi.json"}, "Manual prerequisite is required before testing.")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO coverage_items (
+			id, project_id, engagement_id, domain, category,
+			test_dimension, test_case_key, description, priority, status, blocker_reason
+		) VALUES ($1, $2, $3, 'API', 'INTEGRATION_REPLAN_GATE',
+		          'MANUAL_PREREQUISITE', $4, 'Manual prerequisite is required before testing.', 90, 'BLOCKED',
+		          'Requires a changed authorization or user-supplied prerequisite.')
+	`, blockedCoverageID, createdProject.ID, readyEngagement.ID, blockedCoverageKey); err != nil {
+		t.Fatalf("insert blocked Coverage item: %v", err)
+	}
+
 	var persistedTargetRefs []byte
 	if err := pool.QueryRow(ctx, "SELECT target_refs FROM tasks WHERE id = $1 AND project_id = $2", tasks[0].ID, createdProject.ID).Scan(&persistedTargetRefs); err != nil {
 		t.Fatalf("load persisted task targets: %v", err)
@@ -599,8 +629,80 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("Agent count/concurrency budget = %d/%d, want 2/0", agentCountUsed, concurrencyReserved)
 	}
 	runAfterAgents, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
-	if err != nil || runAfterAgents.Status != RunSucceeded {
-		t.Fatalf("Runtime Run after successful Agent Task = %+v, error=%v; want SUCCEEDED", runAfterAgents, err)
+	if err != nil || runAfterAgents.Status != RunQueued {
+		t.Fatalf("Runtime Run after the last Agent Task = %+v, error=%v; want QUEUED for Coverage-driven re-planning", runAfterAgents, err)
+	}
+	var replanBudgetUsed int64
+	if err := pool.QueryRow(ctx, `
+		SELECT used_amount FROM runtime_budget_counters
+		WHERE runtime_run_id = $1 AND project_id = $2 AND resource_type = 'REPLAN_COUNT'
+	`, run.ID, createdProject.ID).Scan(&replanBudgetUsed); err != nil {
+		t.Fatalf("read atomic REPLAN_COUNT usage: %v", err)
+	}
+	if replanBudgetUsed != 1 {
+		t.Fatalf("REPLAN_COUNT used = %d, want exactly 1", replanBudgetUsed)
+	}
+	var committedReplanReservations int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM runtime_budget_reservations
+		WHERE runtime_run_id = $1 AND project_id = $2
+		  AND resource_type = 'REPLAN_COUNT' AND status = 'COMMITTED'
+		  AND reserved_amount = 1 AND actual_amount = 1
+	`, run.ID, createdProject.ID).Scan(&committedReplanReservations); err != nil {
+		t.Fatalf("verify committed re-plan budget ledger: %v", err)
+	}
+	if committedReplanReservations != 1 {
+		t.Fatalf("committed re-plan budget reservations = %d, want 1", committedReplanReservations)
+	}
+
+	replanLease, err := repository.ClaimNextRun(ctx, "replan-worker", 30)
+	if err != nil || replanLease == nil || replanLease.Run.ID != run.ID {
+		t.Fatalf("claim Coverage-driven re-plan Run: lease=%+v error=%v", replanLease, err)
+	}
+	replanning, err := repository.GetPlanningContext(ctx, *replanLease)
+	if err != nil {
+		t.Fatalf("load Coverage-driven re-planning context: %v", err)
+	}
+	if !replanning.IsReplan || replanning.ReplanCount != 1 || replanning.TurnID == "" {
+		t.Fatalf("re-planning context lost re-plan turn/history/budget: IsReplan=%v ReplanCount=%d TurnID=%q",
+			replanning.IsReplan, replanning.ReplanCount, replanning.TurnID)
+	}
+	var foundUntested, foundBlocked bool
+	for _, item := range replanning.CoverageItems {
+		if item.ID == untestedCoverageID && item.Status == "NOT_TESTED" {
+			foundUntested = true
+		}
+		if item.ID == blockedCoverageID && item.Status == "BLOCKED" {
+			foundBlocked = true
+		}
+	}
+	if !foundUntested || !foundBlocked {
+		t.Fatalf("Planner context must retain actionable and blocked Coverage separately: untested=%v blocked=%v items=%+v",
+			foundUntested, foundBlocked, replanning.CoverageItems)
+	}
+	if _, _, err := planner.Plan(ctx, *replanLease); err != nil {
+		t.Fatalf("run LLM Planner for the queued Coverage re-plan: %v", err)
+	}
+	var replanTurnStatus string
+	if err := pool.QueryRow(ctx, `
+		SELECT status FROM runtime_turns WHERE id = $1 AND runtime_run_id = $2
+		  AND turn_type = 'REPLAN'
+	`, replanning.TurnID, run.ID).Scan(&replanTurnStatus); err != nil {
+		t.Fatalf("load persisted re-plan turn after Planner execution: %v", err)
+	}
+	if replanTurnStatus != "COMPLETED" {
+		t.Fatalf("re-plan turn status = %s, want COMPLETED", replanTurnStatus)
+	}
+	var revisionCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM plan_revisions WHERE runtime_run_id = $1", run.ID).Scan(&revisionCount); err != nil {
+		t.Fatalf("count initial and re-planned Plan Revisions: %v", err)
+	}
+	if revisionCount != 2 {
+		t.Fatalf("Plan Revision count = %d, want 2 after one automatic re-plan", revisionCount)
+	}
+	runAfterReplan, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
+	if err != nil || runAfterReplan.Status != RunRunning {
+		t.Fatalf("Runtime Run after Planner persisted re-plan = %+v, error=%v; want RUNNING", runAfterReplan, err)
 	}
 
 }

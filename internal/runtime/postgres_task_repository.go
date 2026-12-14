@@ -703,42 +703,8 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		return fmt.Errorf("release completed Task lease: %w", err)
 	}
 
-	var pendingCount int
-	if err := tx.QueryRow(ctx, `
-		SELECT COUNT(*) FROM tasks
-		WHERE runtime_run_id = $1 AND project_id = $2
-		  AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
-	`, lease.RuntimeRunID, lease.ProjectID).Scan(&pendingCount); err != nil {
-		return fmt.Errorf("check remaining Runtime tasks: %w", err)
-	}
-	if pendingCount == 0 {
-		var failedCount int
-		if err := tx.QueryRow(ctx, `
-			SELECT COUNT(*) FROM tasks
-			WHERE runtime_run_id = $1 AND project_id = $2 AND status = 'FAILED'
-		`, lease.RuntimeRunID, lease.ProjectID).Scan(&failedCount); err != nil {
-			return fmt.Errorf("count failed Runtime tasks: %w", err)
-		}
-		runStatus := "SUCCEEDED"
-		controlStatus := "COMPLETED"
-		controlSummary := fmt.Sprintf("人工指令执行完成。已完成 %d 个 Task，产生 %d 个候选漏洞记录，更新 %d 项测试覆盖。漏洞候选仍需独立判断，未自动确认为漏洞。", 1, findingCount, coverageCount)
-		if failedCount > 0 {
-			runStatus = "FAILED"
-			controlStatus = "FAILED"
-			controlSummary = "人工指令执行失败：至少一个 Agent Task 未能完成。请检查执行事件和错误详情后重试。"
-		}
-		_, err = tx.Exec(ctx, `
-			UPDATE runtime_runs
-			SET status = $3, completed_at = NOW(), updated_at = NOW()
-			WHERE id = $1 AND project_id = $2 AND status = 'RUNNING'
-		`, lease.RuntimeRunID, lease.ProjectID, runStatus)
-		if err != nil {
-			return fmt.Errorf("complete Runtime Run after all Tasks: %w", err)
-		}
-		if err := completeManualConsoleTurnInTx(ctx, tx, lease.RuntimeRunID,
-			lease.ProjectID, controlStatus, controlSummary); err != nil {
-			return fmt.Errorf("finalize Manual Console Control Turn: %w", err)
-		}
+	if err := finalizeRuntimeRunAfterTaskCompletionInTx(ctx, tx, lease); err != nil {
+		return fmt.Errorf("evaluate Runtime completion and Coverage-driven re-plan: %w", err)
 	}
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_COMPLETED", "Agent 已完成 Task 并持久化分析结果。",

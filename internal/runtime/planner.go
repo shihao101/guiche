@@ -179,7 +179,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 			"This is an autonomous re-planning turn after real Tasks have executed. It is not a fresh assessment.",
 			"Review previous_plan_revisions, previous_task_results, coverage_items, evidence_summaries and finding_judgments before proposing new work.",
 			"Do not repeat completed work or reopen TESTED_NO_ISSUE, CANDIDATE_FOUND, CONFIRMED, NOT_APPLICABLE or EXCLUDED Coverage items.",
-			"Prioritize PLANNED, NOT_TESTED and NOT_ASSESSED Coverage gaps that remain in the active authorization scope and can be safely tested with registered R0/R1 capabilities.",
+			"Prioritize IN_PROGRESS, PLANNED, NOT_TESTED and NOT_ASSESSED Coverage gaps that remain in the active authorization scope and can be safely tested with registered R0/R1 capabilities.",
 			"Do not retry a BLOCKED item unless new Evidence or a changed authorized condition materially changes its blocker; explain the changed condition in the new task objective.",
 			"Use existing Evidence and Finding judgments to refine test direction, avoid duplicate collection and create the smallest set of new Tasks that reduce remaining Coverage gaps.",
 			"Do not assume a tool response confirms a vulnerability. A candidate still requires the independent LLM Finding Judge.",

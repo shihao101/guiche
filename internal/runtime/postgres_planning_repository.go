@@ -438,42 +438,80 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 	`, lease.Run.ID).Scan(&nextRevision); err != nil {
 		return PlanRevision{}, nil, fmt.Errorf("allocate plan revision number: %w", err)
 	}
-	var turnNumber int
-	if err := tx.QueryRow(ctx, `
-		SELECT COALESCE(MAX(turn_number), 0) + 1
-		FROM runtime_turns WHERE runtime_run_id = $1
-	`, lease.Run.ID).Scan(&turnNumber); err != nil {
-		return PlanRevision{}, nil, fmt.Errorf("allocate planning turn number: %w", err)
-	}
-	turnID, err := identity.NewUUID()
-	if err != nil {
-		return PlanRevision{}, nil, err
-	}
-	revisionID, err := identity.NewUUID()
-	if err != nil {
-		return PlanRevision{}, nil, err
-	}
+	turnID := ""
 	planJSON, err := json.Marshal(proposal)
 	if err != nil {
 		return PlanRevision{}, nil, fmt.Errorf("encode plan proposal: %w", err)
 	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO runtime_turns (
-			id, runtime_run_id, project_id, turn_number, turn_type,
-			status, input_summary, output_summary, started_at, completed_at
-		) VALUES ($1, $2, $3, $4,
-		          CASE WHEN $5 = 1 THEN 'INITIAL_PLAN' ELSE 'REPLAN' END,
-		          'COMPLETED', 'AI-generated structured plan', $6, NOW(), NOW())
-	`, turnID, lease.Run.ID, lease.Run.ProjectID, turnNumber, nextRevision, planJSON)
+	pendingTurnErr := tx.QueryRow(ctx, `
+		SELECT id::text
+		FROM runtime_turns
+		WHERE runtime_run_id = $1 AND project_id = $2
+		  AND turn_type = 'REPLAN'
+		  AND status IN ('RECEIVED', 'PROCESSING')
+		ORDER BY turn_number DESC
+		LIMIT 1
+		FOR UPDATE
+	`, lease.Run.ID, lease.Run.ProjectID).Scan(&turnID)
+	if pendingTurnErr == nil {
+		command, updateErr := tx.Exec(ctx, `
+			UPDATE runtime_turns
+			SET status = 'COMPLETED',
+			    output_summary = $3,
+			    started_at = COALESCE(started_at, NOW()),
+			    completed_at = NOW()
+			WHERE id = $1 AND runtime_run_id = $2
+			  AND turn_type = 'REPLAN' AND status IN ('RECEIVED', 'PROCESSING')
+		`, turnID, lease.Run.ID, planJSON)
+		if updateErr != nil {
+			return PlanRevision{}, nil, fmt.Errorf("complete queued Coverage re-plan turn: %w", updateErr)
+		}
+		if command.RowsAffected() != 1 {
+			return PlanRevision{}, nil, fmt.Errorf("%w: queued re-plan turn changed before plan persistence", ErrInvalidTransition)
+		}
+	} else if errors.Is(pendingTurnErr, pgx.ErrNoRows) {
+		var turnNumber int
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(MAX(turn_number), 0) + 1
+			FROM runtime_turns WHERE runtime_run_id = $1
+		`, lease.Run.ID).Scan(&turnNumber); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("allocate planning turn number: %w", err)
+		}
+		turnID, err = identity.NewUUID()
+		if err != nil {
+			return PlanRevision{}, nil, err
+		}
+		turnType := "INITIAL_PLAN"
+		if nextRevision > 1 {
+			turnType = "REPLAN"
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO runtime_turns (
+				id, runtime_run_id, project_id, turn_number, turn_type,
+				status, input_summary, output_summary, started_at, completed_at
+			) VALUES ($1, $2, $3, $4, $5,
+			          'COMPLETED', 'AI-generated structured plan', $6, NOW(), NOW())
+		`, turnID, lease.Run.ID, lease.Run.ProjectID, turnNumber, turnType, planJSON)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist planning turn: %w", err)
+		}
+	} else {
+		return PlanRevision{}, nil, fmt.Errorf("load queued Coverage re-plan turn: %w", pendingTurnErr)
+	}
+	changeReason := "初始任务计划"
+	if nextRevision > 1 {
+		changeReason = "根据已执行任务结果与 Coverage 缺口自动重规划"
+	}
+	revisionID, err := identity.NewUUID()
 	if err != nil {
-		return PlanRevision{}, nil, fmt.Errorf("persist planning turn: %w", err)
+		return PlanRevision{}, nil, err
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO plan_revisions (
 			id, runtime_run_id, project_id, runtime_turn_id, revision_number,
 			created_by_type, change_reason, plan, validation_status, validation_report
 		) VALUES ($1, $2, $3, $4, $5, 'ORCHESTRATOR', $6, $7, 'VALID', '{}'::jsonb)
-	`, revisionID, lease.Run.ID, lease.Run.ProjectID, turnID, nextRevision, "初始任务计划", planJSON)
+	`, revisionID, lease.Run.ID, lease.Run.ProjectID, turnID, nextRevision, changeReason, planJSON)
 	if err != nil {
 		return PlanRevision{}, nil, fmt.Errorf("persist plan revision: %w", err)
 	}
@@ -705,9 +743,13 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 	`, lease.Run.ID); err != nil {
 		return PlanRevision{}, nil, fmt.Errorf("complete user instruction turn: %w", err)
 	}
+	eventSummary := "AI 已生成并通过 Go 校验的初始任务计划。"
+	if nextRevision > 1 {
+		eventSummary = "AI 已根据运行结果和 Coverage 缺口生成新的计划修订。"
+	}
 	if err := appendRuntimeEvent(ctx, tx, lease.Run.ProjectID, lease.Run.EngagementID, "",
-		"PLAN_REVISION_CREATED", "AI 已生成并通过 Go 校验的初始任务计划。",
-		map[string]any{"run_id": lease.Run.ID, "revision_id": revisionID, "revision_number": nextRevision, "task_count": len(planned)}); err != nil {
+		"PLAN_REVISION_CREATED", eventSummary,
+		map[string]any{"run_id": lease.Run.ID, "revision_id": revisionID, "revision_number": nextRevision, "task_count": len(planned), "runtime_turn_id": turnID}); err != nil {
 		return PlanRevision{}, nil, err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -722,7 +764,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 	}
 	return PlanRevision{
 		ID: revisionID, RuntimeRunID: lease.Run.ID, ProjectID: lease.Run.ProjectID,
-		TurnID: turnID, RevisionNumber: nextRevision, ChangeReason: "初始任务计划",
+		TurnID: turnID, RevisionNumber: nextRevision, ChangeReason: changeReason,
 		Plan: proposal, CreatedAt: time.Now().UTC(),
 	}, planned, nil
 }
