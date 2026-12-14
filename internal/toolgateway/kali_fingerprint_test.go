@@ -1,0 +1,122 @@
+package toolgateway
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/shihao101/guiche/internal/dockerexec"
+)
+
+type fakeKaliExecutor struct {
+	input dockerexec.ExecutionInput
+	calls int
+	err   error
+}
+
+func (f *fakeKaliExecutor) Execute(_ context.Context, input dockerexec.ExecutionInput) (dockerexec.ExecutionResult, error) {
+	f.calls++
+	f.input = input
+	if f.err != nil {
+		return dockerexec.ExecutionResult{}, f.err
+	}
+	now := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	return dockerexec.ExecutionResult{
+		ToolKey: kaliTCPFingerprintTool,
+		Target: input.Target,
+		ExitCode: 0,
+		Stdout: "<nmaprun />",
+		Duration: time.Second,
+		StartedAt: now,
+		CompletedAt: now.Add(time.Second),
+	}, nil
+}
+
+func fingerprintRequest() Request {
+	return Request{
+		RequestID:    "11111111-1111-4111-8111-111111111111",
+		ProjectID:    "22222222-2222-4222-8222-222222222222",
+		EngagementID: "33333333-3333-4333-8333-333333333333",
+		TaskID:       "44444444-4444-4444-8444-444444444444",
+		AgentRunID:   "55555555-5555-4555-8555-555555555555",
+		CapabilityKey: kaliTCPFingerprintCapability,
+		TargetRefs: []string{"DOMAIN:example.test"},
+		IncludedScopes: []TargetScope{{
+			TargetType: "DOMAIN", TargetValue: "example.test", NormalizedValue: "example.test",
+		}},
+		Parameters: map[string]any{"target": "attacker.invalid", "command": "id"},
+	}
+}
+
+func TestKaliFingerprintUsesOnlyAuthorizedScopeTarget(t *testing.T) {
+	executor := &fakeKaliExecutor{}
+	handler, err := NewKaliTCPFingerprintHandler(executor)
+	if err != nil {
+		t.Fatalf("NewKaliTCPFingerprintHandler: %v", err)
+	}
+	request := fingerprintRequest()
+	raw, err := handler.Execute(context.Background(), request)
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if executor.calls != 1 || executor.input.Target != "example.test" {
+		t.Fatalf("executor received an unexpected target: %#v", executor.input)
+	}
+	if executor.input.ToolKey != kaliTCPFingerprintTool {
+		t.Fatalf("unexpected tool key: %q", executor.input.ToolKey)
+	}
+	var output map[string]any
+	if err := json.Unmarshal(raw, &output); err != nil {
+		t.Fatalf("invalid handler JSON: %v", err)
+	}
+	if output["status"] != "COMPLETED" || output["target"] != "example.test" {
+		t.Fatalf("unexpected output: %s", raw)
+	}
+}
+
+func TestKaliFingerprintRejectsUnmatchedOrMultipleTargets(t *testing.T) {
+	executor := &fakeKaliExecutor{}
+	handler, _ := NewKaliTCPFingerprintHandler(executor)
+
+	request := fingerprintRequest()
+	request.TargetRefs = []string{"DOMAIN:other.test"}
+	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrTargetNotAuthorized) {
+		t.Fatalf("unmatched scope should be denied, got %v", err)
+	}
+
+	request = fingerprintRequest()
+	request.TargetRefs = append(request.TargetRefs, "DOMAIN:other.test")
+	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("multiple targets should be rejected, got %v", err)
+	}
+	if executor.calls != 0 {
+		t.Fatalf("executor must not be called for rejected targets, calls=%d", executor.calls)
+	}
+}
+
+func TestKaliFingerprintRejectsExcludedAndUnsupportedScope(t *testing.T) {
+	executor := &fakeKaliExecutor{}
+	handler, _ := NewKaliTCPFingerprintHandler(executor)
+
+	request := fingerprintRequest()
+	request.ExcludedScopes = []TargetScope{{
+		TargetType: "DOMAIN", NormalizedValue: "example.test",
+	}}
+	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrTargetNotAuthorized) {
+		t.Fatalf("excluded host should be denied, got %v", err)
+	}
+
+	request = fingerprintRequest()
+	request.IncludedScopes = []TargetScope{{
+		TargetType: "IP_RANGE", TargetValue: "192.0.2.0/24", NormalizedValue: "192.0.2.0/24",
+	}}
+	request.TargetRefs = []string{"IP_RANGE:192.0.2.0/24"}
+	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("IP range is not a supported single host target, got %v", err)
+	}
+	if executor.calls != 0 {
+		t.Fatalf("executor must not be called for rejected scope, calls=%d", executor.calls)
+	}
+}
