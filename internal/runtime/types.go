@@ -187,6 +187,18 @@ type TaskLease struct {
 	ExpiresAt            time.Time
 }
 
+type agentProfileSnapshot struct {
+	ID                 string         `json:"id"`
+	Name               string         `json:"name"`
+	Version            string         `json:"version"`
+	Description        string         `json:"description"`
+	DynamicInstructions string        `json:"dynamic_instructions"`
+	InputSchema        map[string]any `json:"input_schema"`
+	OutputSchema       map[string]any `json:"output_schema"`
+	BudgetDefaults     map[string]int64 `json:"budget_defaults"`
+	IsDynamic          bool           `json:"is_dynamic"`
+}
+
 type AgentTaskContext struct {
 	Run                 RuntimeRun
 	TurnID              string
