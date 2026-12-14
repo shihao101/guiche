@@ -249,6 +249,13 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 				TargetRefs:           []string{"API_ENDPOINT:https://api.example.com/openapi.json"},
 				Priority:             "HIGH",
 				SuggestedAgentRole:   "API_SECURITY_SPECIALIST",
+				AgentProfile: &AgentProfileProposal{
+					ProposedRole: "API Schema Assurance Specialist",
+					Objective: "Review declared operations and security requirements in the supplied API schema.",
+					InputRequirements: []string{"task", "authorization_scopes", "existing_evidence"},
+					RequiredCapabilities: []string{"api.schema_review"},
+					OutputSchema: agentTaskExecutionOutputSchema,
+				},
 				RequiredCapabilities: []string{"api.schema_review"},
 				Dependencies:         []string{},
 				CompletionCriteria:   []string{"Record analyzed assets and their source references.", "List untested areas and limitations."},
@@ -416,8 +423,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("load authorized Agent task context: %v", err)
 	}
 	if agentContext.TurnID == "" || agentContext.AgentProfileName != "API_SECURITY_SPECIALIST" ||
+		agentContext.AgentProfileSnapshot.ProposedRole != "API Schema Assurance Specialist" ||
+		agentContext.AgentProfileSnapshot.DefinitionVersion != agentContext.AgentProfileVersion ||
+		agentContext.AgentProfileSnapshot.OutputSchema != agentTaskExecutionOutputSchema ||
+		len(agentContext.AgentAllowedCapabilities) != 1 ||
+		agentContext.AgentAllowedCapabilities[0] != "api.schema_review" ||
+		agentContext.ExecutionLimits["max_iterations"] != 4 ||
+		agentContext.ExecutionLimits["max_tool_calls"] != 12 ||
 		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
-		t.Fatalf("Agent Task context lost profile, Turn or authorization scopes: %+v", agentContext)
+		t.Fatalf("Agent Task context lost dynamic profile, immutable capabilities, budgets or authorization scopes: %+v", agentContext)
 	}
 
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
