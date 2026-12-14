@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ type Config struct {
 	BuildID           string
 	HTTPAddr          string
 	DatabaseURL       string
+	ProjectStorageRoots []string
 	AuthHMACKey       []byte
 	CookieSecure      bool
 	ReadHeaderTimeout time.Duration
@@ -42,6 +44,7 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		BuildID:           valueOr(lookup, "GQ_BUILD_ID", "local"),
 		HTTPAddr:          valueOr(lookup, "GQ_HTTP_ADDR", "127.0.0.1:8080"),
 		DatabaseURL:       valueOr(lookup, "GQ_DATABASE_URL", ""),
+		ProjectStorageRoots: filepath.SplitList(valueOr(lookup, "GQ_PROJECT_STORAGE_ROOTS", "./data/projects")),
 		AuthHMACKey:       []byte(valueOr(lookup, "GQ_AUTH_HMAC_KEY", "")),
 		CookieSecure:      cfgCookieSecure(lookup, valueOr(lookup, "GQ_ENV", "development") == "production"),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -92,6 +95,14 @@ func (c Config) Validate() error {
 	}
 	if len(c.AuthHMACKey) > 0 && len(c.AuthHMACKey) < 32 {
 		return fmt.Errorf("GQ_AUTH_HMAC_KEY must contain at least 32 bytes")
+	}
+	if len(c.ProjectStorageRoots) == 0 {
+		return fmt.Errorf("GQ_PROJECT_STORAGE_ROOTS must include at least one allowed directory")
+	}
+	for _, root := range c.ProjectStorageRoots {
+		if strings.TrimSpace(root) == "" {
+			return fmt.Errorf("GQ_PROJECT_STORAGE_ROOTS contains an empty path")
+		}
 	}
 	if strings.TrimSpace(c.HTTPAddr) == "" {
 		return fmt.Errorf("GQ_HTTP_ADDR must not be empty")
