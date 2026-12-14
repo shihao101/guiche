@@ -438,3 +438,34 @@ export function consoleEventsURL(conversationID: string, afterSequence = 0): str
   return "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) +
     "/events?after=" + encodeURIComponent(String(afterSequence));
 }
+
+
+export interface ProjectActivityEvent {
+  id: string;
+  project_id: string;
+  engagement_id?: string;
+  task_id?: string;
+  agent_run_id?: string;
+  tool_run_id?: string;
+  sequence: number;
+  event_type: string;
+  severity: string;
+  summary: string;
+  detail: Record<string, unknown>;
+  occurred_at: string;
+}
+
+export async function listProjectActivityEvents(
+  projectID: string,
+  afterSequence = 0,
+): Promise<{ items: ProjectActivityEvent[]; next_sequence: number }> {
+  return request<{ items: ProjectActivityEvent[]; next_sequence: number }>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) +
+      "/events?after=" + encodeURIComponent(String(afterSequence)) + "&limit=100",
+  );
+}
+
+export function projectActivityStreamURL(projectID: string, afterSequence = 0): string {
+  return "/api/v1/projects/" + encodeURIComponent(projectID) +
+    "/events/stream?after=" + encodeURIComponent(String(afterSequence));
+}
