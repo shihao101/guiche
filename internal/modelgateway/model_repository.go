@@ -122,15 +122,21 @@ func scanModel(row interface{ Scan(...any) error }) (Model, error) {
 func (r *PostgresRepository) RecordInvocation(ctx context.Context, item InvocationRecord) error {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO llm_invocations (
-			id, request_id, project_id, provider_id, model_config_id, task_profile,
-			routing_policy_version, capability_snapshot, invocation_status, started_at,
-			finished_at, input_tokens, output_tokens, total_tokens, latency_ms,
-			error_code, error_summary
-		) VALUES ($1, $2, NULLIF($3, '')::uuid, $4, $5, $6, 'routing-v1',
-		          '{}'::jsonb, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), NULLIF($15, ''))
-	`, item.ID, item.RequestID, item.ProjectID, item.ProviderID, item.ModelID, item.TaskProfile,
-		item.Status, item.StartedAt, nullableTime(item.FinishedAt), nullableToken(item.InputTokens),
-		nullableToken(item.OutputTokens), nullableToken(item.TotalTokens), nullableInt(item.LatencyMillis),
+			id, request_id, project_id, run_id, turn_id, task_id, agent_execution_id,
+			provider_id, model_config_id, task_profile, routing_policy_version,
+			capability_snapshot, invocation_status, started_at, finished_at,
+			input_tokens, output_tokens, total_tokens, latency_ms, error_code, error_summary
+		) VALUES (
+			$1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid,
+			NULLIF($5, '')::uuid, NULLIF($6, '')::uuid, NULLIF($7, '')::uuid,
+			$8, $9, $10, 'routing-v1', '{}'::jsonb, $11, $12, $13,
+			$14, $15, $16, $17, NULLIF($18, ''), NULLIF($19, '')
+		)
+	`, item.ID, item.RequestID, item.ProjectID, item.RunID, item.TurnID, item.TaskID,
+		item.AgentExecutionID, item.ProviderID, item.ModelID, item.TaskProfile,
+		item.Status, item.StartedAt, nullableTime(item.FinishedAt),
+		nullableToken(item.InputTokens), nullableToken(item.OutputTokens),
+		nullableToken(item.TotalTokens), nullableInt(item.LatencyMillis),
 		item.ErrorCode, item.ErrorSummary)
 	if err != nil {
 		return fmt.Errorf("record model invocation: %w", err)
@@ -145,10 +151,17 @@ func (r *PostgresRepository) RecordUsage(ctx context.Context, item UsageRecord) 
 	}
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO model_usage (
-			id, project_id, model_config_id, operation_type, input_tokens,
+			id, project_id, model_config_id, runtime_run_id, runtime_turn_id,
+			task_id, agent_run_id, operation_type, input_tokens,
 			output_tokens, duration_ms, status
-		) VALUES ($1, $2, $3, 'GENERATE', $4, $5, $6, $7)
-	`, usageID, item.ProjectID, item.ModelID, item.InputTokens, item.OutputTokens, item.DurationMS, item.Status)
+		) VALUES (
+			$1, $2, $3, NULLIF($4, '')::uuid, NULLIF($5, '')::uuid,
+			NULLIF($6, '')::uuid, NULLIF($7, '')::uuid, 'GENERATE',
+			$8, $9, $10, $11
+		)
+	`, usageID, item.ProjectID, item.ModelID, item.RunID, item.TurnID,
+		item.TaskID, item.AgentRunID, item.InputTokens, item.OutputTokens,
+		item.DurationMS, item.Status)
 	if err != nil {
 		return fmt.Errorf("record model token usage: %w", err)
 	}
