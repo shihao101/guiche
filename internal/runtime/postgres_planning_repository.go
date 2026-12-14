@@ -293,7 +293,11 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 				SELECT EXISTS (
 					SELECT 1 FROM capabilities
 					WHERE capability_key = $1 AND enabled = TRUE
-					  AND effect_class = 'READ_ONLY'
+					  AND (
+					      (effect_class = 'READ_ONLY' AND risk_class = 'R0')
+					      OR
+					      (effect_class = 'CONTROLLED_ACTIVE' AND risk_class = 'R1')
+					  )
 				)
 			`, key).Scan(&registered)
 			if err != nil {
