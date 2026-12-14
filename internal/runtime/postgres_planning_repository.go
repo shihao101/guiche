@@ -255,6 +255,9 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 		if task.SuggestedAgentRole == "" {
 			return fmt.Errorf("%w: task must reference a registered base Agent role", ErrPlanInvalid)
 		}
+		if err := validateAgentProfileProposal(task); err != nil {
+			return err
+		}
 		requiredCapabilitiesJSON, err := json.Marshal(task.RequiredCapabilities)
 		if err != nil {
 			return fmt.Errorf("%w: cannot encode required Agent capabilities", ErrPlanInvalid)
