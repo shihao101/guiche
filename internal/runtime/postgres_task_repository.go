@@ -30,13 +30,20 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 
 	var lease TaskLease
 	var profileVersion string
-	var targetsJSON, capabilitiesJSON []byte
+	var targetsJSON, capabilitiesJSON, profileSnapshotJSON, profileBudgetJSON []byte
 	err = tx.QueryRow(ctx, `
 		SELECT task.id::text, task.project_id::text, task.runtime_run_id::text,
 		       task.engagement_id::text, COALESCE(run.source_control_turn_id::text, ''), run.owner_user_id::text,
 		       task.title, COALESCE(task.domain, ''), COALESCE(task.suggested_agent_role, ''),
 		       task.target_refs, task.required_capabilities,
-		       profile.id::text, profile.version
+		       profile.id::text, profile.version,
+		       jsonb_build_object(
+				'id', profile.id::text, 'name', profile.name, 'version', profile.version,
+				'description', profile.description, 'dynamic_instructions', profile.dynamic_instructions,
+				'input_schema', profile.input_schema, 'output_schema', profile.output_schema,
+				'budget_defaults', profile.budget_defaults, 'is_dynamic', profile.is_dynamic,
+				'base_profile_id', profile.base_profile_id
+			), profile.budget_defaults
 		FROM tasks task
 		JOIN runtime_runs run ON run.id = task.runtime_run_id
 			AND run.project_id = task.project_id AND run.status = 'RUNNING'
@@ -53,6 +60,8 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 			AND profile.enabled = TRUE
 			AND profile.domain IN (task.domain, 'GENERAL')
 			AND profile.requested_capabilities @> task.required_capabilities
+			AND (profile.project_id IS NULL OR
+			     (profile.project_id = task.project_id AND profile.created_by_run_id = task.runtime_run_id))
 		LEFT JOIN task_budgets budget ON budget.task_id = task.id AND budget.project_id = task.project_id
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
@@ -89,6 +98,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		&lease.TaskID, &lease.ProjectID, &lease.RuntimeRunID, &lease.EngagementID,
 		&lease.ControlTurnID, &lease.OwnerUserID, &lease.TaskTitle, &lease.TaskDomain, &lease.TaskRole,
 		&targetsJSON, &capabilitiesJSON, &lease.AgentProfileID, &profileVersion,
+		&profileSnapshotJSON, &profileBudgetJSON,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -160,15 +170,15 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		INSERT INTO agent_runs (
 			id, project_id, engagement_id, task_id, agent_profile_id,
 			status, input_snapshot, prompt_version, runtime_run_id,
-			definition_version, capability_snapshot, budget_snapshot,
+			definition_version, profile_snapshot, capability_snapshot, budget_snapshot,
 			lease_generation, started_at
 		) VALUES (
 			$1, $2, $3, $4, $5, 'INITIALIZING', $6, $7, $8,
-			$7, $9::jsonb, '{}'::jsonb, $10, NOW()
+			$7, $9::jsonb, $10::jsonb, $11::jsonb, $12, NOW()
 		)
 	`, agentRunID, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		lease.AgentProfileID, inputSnapshot, profileVersion, lease.RuntimeRunID,
-		capabilitiesJSON, lease.Generation)
+		profileSnapshotJSON, capabilitiesJSON, profileBudgetJSON, lease.Generation)
 	if err != nil {
 		return nil, fmt.Errorf("create Agent Run: %w", err)
 	}
