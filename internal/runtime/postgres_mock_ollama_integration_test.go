@@ -59,6 +59,13 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 						"target_refs":["API_ENDPOINT:https://api.example.com/openapi.json"],
 						"priority":"HIGH",
 						"suggested_agent_role":"API_SECURITY_SPECIALIST",
+						"agent_profile":{
+							"proposed_role":"API Schema Assurance Specialist",
+							"objective":"Review declared operations and security requirements in the supplied API schema.",
+							"input_requirements":["task","authorization_scopes","existing_evidence"],
+							"required_capabilities":["api.schema_review"],
+							"output_schema":"agent_task_execution.v1"
+						},
 						"required_capabilities":["api.schema_review"],
 						"dependencies":[],
 						"completion_criteria":["Record declared operations and security requirements from the supplied schema.","Identify untested areas and limitations in the supplied schema."]
@@ -69,28 +76,46 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 				}`
 			case strings.Contains(system, "You are a Guiche specialist security Agent executing one bounded Task."):
 				var payload struct {
+					DecisionRound int `json:"decision_round"`
 					ExistingEvidence []struct {
 						EvidenceID string `json:"evidence_id"`
 					} `json:"existing_evidence"`
+					PriorToolResults []struct {
+						Status string `json:"status"`
+						EvidenceID string `json:"evidence_id"`
+					} `json:"prior_tool_results"`
 					Task struct {
 						TargetRefs []string `json:"target_refs"`
 						RequiredCapabilities []string `json:"required_capabilities"`
 					} `json:"task"`
 				}
-				if err := json.Unmarshal([]byte(user), &payload); err != nil || len(payload.ExistingEvidence) == 0 {
-					http.Error(w, "Agent plan context did not contain test Evidence", http.StatusBadRequest)
+				if err := json.Unmarshal([]byte(user), &payload); err != nil || len(payload.ExistingEvidence) == 0 || payload.DecisionRound < 1 {
+					http.Error(w, "Agent plan context did not contain test Evidence or a decision round", http.StatusBadRequest)
 					return
 				}
-				responseJSON, _ := json.Marshal(map[string]any{
-					"reasoning_summary": "The supplied OpenAPI document is the only test input; the registered API schema review capability is sufficient.",
-					"capability_calls": []map[string]any{{
-						"capability_key": "api.schema_review",
-						"target_refs": payload.Task.TargetRefs,
-						"evidence_ids": []string{payload.ExistingEvidence[0].EvidenceID},
-						"parameters": map[string]any{},
-					}},
-					"blocked_reasons": []string{},
-				})
+				var responseJSON []byte
+				if len(payload.PriorToolResults) > 0 {
+					if payload.PriorToolResults[0].Status != "COMPLETED" || payload.PriorToolResults[0].EvidenceID == "" {
+						http.Error(w, "second Agent decision did not receive completed Tool Evidence", http.StatusBadRequest)
+						return
+					}
+					responseJSON, _ = json.Marshal(map[string]any{
+						"reasoning_summary": "The new Tool Evidence answers the assigned schema-review question; no additional approved Capability call is useful for this Task.",
+						"capability_calls": []map[string]any{},
+						"blocked_reasons": []string{},
+					})
+				} else {
+					responseJSON, _ = json.Marshal(map[string]any{
+						"reasoning_summary": "The supplied OpenAPI document is the only test input; the registered API schema review capability is sufficient.",
+						"capability_calls": []map[string]any{{
+							"capability_key": "api.schema_review",
+							"target_refs": payload.Task.TargetRefs,
+							"evidence_ids": []string{payload.ExistingEvidence[0].EvidenceID},
+							"parameters": map[string]any{},
+						}},
+						"blocked_reasons": []string{},
+					})
+				}
 				response = string(responseJSON)
 			case strings.Contains(system, "You are the independent Guiche V1.0 Finding Judge."):
 				var payload struct {
