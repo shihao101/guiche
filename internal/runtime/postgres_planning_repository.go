@@ -111,20 +111,22 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 
 	profileRows, err := r.pool.Query(ctx, `
-		SELECT name, domain, description, version, requested_capabilities, budget_defaults
+		SELECT id::text, name, domain, description, version,
+		       requested_capabilities, budget_defaults, is_dynamic
 		FROM agent_profiles
 		WHERE enabled = TRUE
 		  AND (domain = ANY($1::text[]) OR domain = 'GENERAL')
-		ORDER BY domain, name
-	`, result.Domains)
+		  AND (project_id IS NULL OR (project_id = $2 AND created_by_run_id = $3))
+		ORDER BY is_dynamic, domain, name
+	`, result.Domains, item.ProjectID, item.ID)
 	if err != nil {
 		return PlanningContext{}, fmt.Errorf("load registered Agent profiles for planning: %w", err)
 	}
 	for profileRows.Next() {
 		var profile AgentProfileDefinition
 		var requestedCapabilities, budgetDefaults []byte
-		if err := profileRows.Scan(&profile.Name, &profile.Domain, &profile.Description,
-			&profile.Version, &requestedCapabilities, &budgetDefaults); err != nil {
+		if err := profileRows.Scan(&profile.ID, &profile.Name, &profile.Domain, &profile.Description,
+			&profile.Version, &requestedCapabilities, &budgetDefaults, &profile.IsDynamic); err != nil {
 			profileRows.Close()
 			return PlanningContext{}, fmt.Errorf("scan Agent profile definition: %w", err)
 		}
