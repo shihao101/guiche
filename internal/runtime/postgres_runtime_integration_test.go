@@ -22,6 +22,7 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/modelgateway"
+	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/migrations"
@@ -434,6 +435,11 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("initialize Agent Task Worker: %v", err)
 	}
+	skillRegistry, err := skillruntime.NewBuiltinRegistry()
+	if err != nil {
+		t.Fatalf("load built-in Agent Skills: %v", err)
+	}
+	agentWorker.SetSkillRegistry(skillRegistry)
 	if err := agentWorker.executeWithHeartbeat(ctx, *secondAgentLease); err != nil {
 		t.Fatalf("execute LLM-directed Agent, static API tool and Evidence analysis: %v", err)
 	}
