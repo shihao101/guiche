@@ -92,6 +92,8 @@ func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, in
 		  AND p.status = 'ACTIVE'
 		  AND e.status = 'READY'
 		  AND a.status = 'ACTIVE'
+		  AND a.confirmed_by_user_id IS NOT NULL
+		  AND a.confirmed_at IS NOT NULL
 		  AND a.valid_from <= NOW()
 		  AND (a.valid_until IS NULL OR a.valid_until > NOW())
 		  AND EXISTS (
