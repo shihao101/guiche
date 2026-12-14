@@ -2,12 +2,10 @@ package runtime
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -183,7 +181,7 @@ func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, in
 	if err != nil {
 		return RuntimeRun{}, fmt.Errorf("audit runtime run creation: %w", err)
 	}
-	if err := appendRuntimeEvent(ctx, tx, input.ProjectID, input.EngagementID, nil, "RUNTIME_RUN_CREATED",
+	if err := appendRuntimeEvent(ctx, tx, input.ProjectID, input.EngagementID, "", "RUNTIME_RUN_CREATED",
 		"已创建授权范围内的 AI 运行，等待 Orchestrator 规划。", map[string]any{
 			"run_id": runID, "command_id": commandID, "engagement_name": engagementName,
 		}); err != nil {
