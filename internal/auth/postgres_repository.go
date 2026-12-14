@@ -73,8 +73,8 @@ func (r *PostgresRepository) CreateCaptchaChallenge(
 }
 
 // GetCaptchaImage exposes only a pending, unexpired challenge image.
-func (r *PostgresRepository) GetCaptchaImage(ctx context.Context, id string) ([]byte, error) {
-	if id == "" {
+func (r *PostgresRepository) GetCaptchaImage(ctx context.Context, id string, clientBindingHash []byte) ([]byte, error) {
+	if id == "" || len(clientBindingHash) != 32 {
 		return nil, errors.New("CAPTCHA challenge ID is required")
 	}
 	var imagePNG []byte
@@ -82,10 +82,11 @@ func (r *PostgresRepository) GetCaptchaImage(ctx context.Context, id string) ([]
 		SELECT image_png
 		FROM auth_captcha_challenges
 		WHERE id = $1
+		  AND client_binding_hash = $2
 		  AND consumed_at IS NULL
 		  AND attempts < max_attempts
 		  AND expires_at > NOW()
-	`, id).Scan(&imagePNG)
+	`, id, clientBindingHash).Scan(&imagePNG)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
