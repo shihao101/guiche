@@ -232,3 +232,77 @@ export function getRuntimeRun(projectID: string, runID: string): Promise<Runtime
     "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" + encodeURIComponent(runID),
   );
 }
+
+
+export interface EvidenceRecord {
+  id: string;
+  project_id: string;
+  engagement_id?: string;
+  task_id?: string;
+  source_type: string;
+  source_ref: string;
+  title: string;
+  summary: string;
+  content_hash: string;
+  content_type: string;
+  size_bytes: number;
+  redaction_state: string;
+  integrity_state: string;
+  collected_at: string;
+  created_at: string;
+}
+
+export async function listEvidence(projectID: string, engagementID: string): Promise<EvidenceRecord[]> {
+  const path = "/api/v1/projects/" + encodeURIComponent(projectID) +
+    "/engagements/" + encodeURIComponent(engagementID) + "/evidence";
+  const data = await request<{ items: EvidenceRecord[] }>(path);
+  return data.items;
+}
+
+export async function uploadEvidence(
+  projectID: string,
+  engagementID: string,
+  file: File,
+  summary: string,
+): Promise<EvidenceRecord> {
+  const token = csrfToken();
+  if (!token) {
+    throw new ProjectApiError("安全校验信息已失效，请刷新后重试。", 403, "CSRF_VALIDATION_FAILED");
+  }
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("summary", summary);
+  let response: Response;
+  try {
+    response = await fetch(
+      "/api/v1/projects/" + encodeURIComponent(projectID) +
+        "/engagements/" + encodeURIComponent(engagementID) + "/evidence",
+      {
+        method: "POST",
+        body: form,
+        headers: { Accept: "application/json", "X-CSRF-Token": token },
+        credentials: "same-origin",
+        cache: "no-store",
+      },
+    );
+  } catch {
+    throw new ProjectApiError("无法连接鬼車服务，请检查服务状态。", 0, "NETWORK_ERROR");
+  }
+  const payload = await response.json().catch(() => null) as (Envelope<EvidenceRecord> & ErrorEnvelope) | null;
+  if (!response.ok) {
+    throw new ProjectApiError(
+      payload?.error?.message ?? "上传证据失败，请稍后重试。",
+      response.status,
+      payload?.error?.code ?? "HTTP_ERROR",
+    );
+  }
+  if (!payload || !("data" in payload)) {
+    throw new ProjectApiError("服务返回的证据数据格式无效。", response.status, "INVALID_RESPONSE");
+  }
+  return payload.data;
+}
+
+export function evidenceContentURL(projectID: string, evidenceID: string): string {
+  return "/api/v1/projects/" + encodeURIComponent(projectID) +
+    "/evidence/" + encodeURIComponent(evidenceID) + "/content";
+}
