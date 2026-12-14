@@ -1,6 +1,6 @@
 # 鬼車 V1.0 实施状态
 
-最后更新：2026-12-14  
+最后更新：2026-12-15  
 主线：`main`  
 整合记录：PR [#11](https://github.com/shihao101/guiche/pull/11) 已合并；后续稳定 Coverage 校验与部署配置修复直接提交到 main。  
 当前结论：**核心运行时已显著整合，但完整 V1.0 仍 NOT READY。**
@@ -9,14 +9,14 @@
 
 | 阶段 | 内容 | 当前状态 | 已验证边界 |
 |---|---|---|---|
-| P0 | 工程基线与 CI | IN_PROGRESS | Go、Python、Web、PG18 CI 工作流存在；最近 Coverage 主线修复仍在重新验证，不能沿用旧 SHA 的成功结果 |
+| P0 | 工程基线与 CI | IN_PROGRESS | 最新 main 提交 `e7b45ab` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #49343727407） |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | main 当前有 29 组 Migration；最新稳定 Coverage/数据库集成修复需在当前 HEAD 重新通过 PG18 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | main 当前 29 组 Migration，已在 PostgreSQL 18 Run #49343727407 空 Schema 成功执行；含当前稳定 Coverage 与多轮 Agent 集成断言 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
 | P6 | Model Gateway | PARTIAL | Provider/Model 管理、凭据加密、模型能力路由和调用适配器已存在；真实外部 Provider 端到端验证未完成 |
-| P7 | AI Orchestrator | PARTIAL | LLM 计划生成/校验/持久化、历史上下文、Coverage/Evidence/Finding 输入与有界 Run 级重规划已接入；连续多轮真实模型 E2E 仍需验收 |
+| P7 | AI Orchestrator | PARTIAL | LLM 计划生成/校验/持久化、历史上下文、Coverage/Evidence/Finding 输入和 REPLAN 预算提示已接入；Task 全部结束后的 Run 级 Coverage 触发再入队尚未实现 |
 | P8 | Agent Runtime | PARTIAL | 固定基础 Definition、Run 作用域动态 Profile、不可变 Agent Snapshot、有界多轮模型/工具决策和预算已接入；Agent-to-Agent Delegation/Messaging、Checkpoint/Recovery 尚未完成 |
 | P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill 有严格 Registry、Profile allowlist 和不可信上下文隔离；用户 Skill 导入/审批/版本/隔离执行与完整 Memory 生命周期仍待验收 |
 | P10 | Policy Engine | PARTIAL | 拒绝优先 R0/R1/R2/R3 决策、R1 门禁及 Executor 数据库最后授权核验已接入；全工具面绕过测试仍待完成 |
@@ -30,10 +30,10 @@
 
 - PR #11 已将整合分支合入 main；旧 PR #7/#9 已关闭并标记为 superseded，避免将过时的 Profile 实现或重复 Migration 再合并。
 - 29 组 PostgreSQL Migration：包括内置 Skill allowlist、项目/Run 作用域动态 Agent Profile，以及受限多轮决策预算。
-- Planner 将历史计划、既有 Task、Coverage、Evidence、Finding 摘要带入重规划；REPLAN_COUNT 有明确预算上限。
+- Planner 可读取历史计划、既有 Task、Coverage、Evidence、Finding 摘要；REPLAN_COUNT 上限已建模，但 Task 完成后 Run 级自动再入队尚未接通。
 - 动态专业 Agent 从静态基础 Definition 继承 Capability/Skill/Schema/预算，只能收窄；Agent Run 使用不可变 Profile、Capability、Budget 快照。
 - Agent 在受限轮次内读取最新 Tool Result/Evidence，再决定下一项已注册 Capability 或停止；模型调用同时受 Task 与 Runtime 预算约束。
-- Coverage 采用与 Task UUID 无关的稳定 Key；Agent 输出校验将 Key 绑定到当前 Task 的 Domain、TargetRefs 和 CompletionCriteria，跨计划不会重新生成同一测试维度的身份。
+- Coverage 采用与 Task UUID 无关的稳定 Key；Agent 输出校验将 Key 绑定到当前 Task 的 Domain、TargetRefs 和 CompletionCriteria，跨计划不会重新生成同一测试维度的身份；当前 PG18 最新主线集成测试已验证多轮 Agent 执行、Tool Evidence、Finding Judge 与执行步骤谱系。
 - 独立 Executor 从只读 DB 角色重新验证 Tool Run、Policy Decision、Lease、授权与精确 INCLUDE/EXCLUDE；域名必须解析到唯一 IPv4，解析 IP 也必须明确授权，Nmap 不进行容器内 DNS 解析。
 - Executor 和 Worker 的 systemd 配置分开管理环境文件；Executor 专属 Docker 组只通过其 systemd 单元授予，不应把服务账号持久加入宿主 Docker 组。
 
