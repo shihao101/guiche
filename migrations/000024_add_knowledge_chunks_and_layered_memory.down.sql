@@ -1,3 +1,11 @@
+ALTER TABLE knowledge_chunks
+    DROP CONSTRAINT IF EXISTS knowledge_chunks_source_id_project_id_fkey,
+    DROP CONSTRAINT IF EXISTS knowledge_chunks_document_id_project_id_fkey;
+ALTER TABLE knowledge_documents
+    DROP CONSTRAINT IF EXISTS fk_knowledge_documents_source_scope,
+    DROP CONSTRAINT IF EXISTS uq_knowledge_documents_id_project;
+ALTER TABLE knowledge_sources
+    DROP CONSTRAINT IF EXISTS uq_knowledge_sources_id_project;
 DROP TABLE IF EXISTS memory_retrieval_logs;
 DROP TABLE IF EXISTS memory_summaries;
 DROP TABLE IF EXISTS memory_access_logs;
