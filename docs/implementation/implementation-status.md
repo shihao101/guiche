@@ -1,6 +1,6 @@
 # 鬼車 V1.0 实施状态
 
-当前阶段：P0 项目工程基线
+当前阶段：P0 工程基线与 P2 数据库基础并行推进
 研发分支：work/v1.0-foundation
 最后更新：2026-12-14
 
@@ -9,8 +9,8 @@
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | P0 | 项目工程基线 | IN_PROGRESS |
-| P1 | 基础设施和服务启动 | NOT_STARTED |
-| P2 | 领域模型与 PostgreSQL 持久化 | NOT_STARTED |
+| P1 | 基础设施和服务启动 | IN_PROGRESS |
+| P2 | 领域模型与 PostgreSQL 18 持久化 | IN_PROGRESS |
 | P3 | 身份认证与访问控制 | NOT_STARTED |
 | P4 | Workspace、Project、Engagement | NOT_STARTED |
 | P5 | 授权与资产基础 | NOT_STARTED |
@@ -18,30 +18,29 @@
 | P7 | AI Orchestrator | NOT_STARTED |
 | P8 | Agent Runtime | NOT_STARTED |
 | P9 | Skill 与 Knowledge | NOT_STARTED |
-| P10 | Policy Engine | NOT_STARTED |
+| P10 | Policy Engine | IN_PROGRESS |
 | P11 | Scheduler 与 Tool Gateway | NOT_STARTED |
 | P12 | Docker、Kali 与 Executor | NOT_STARTED |
 | P13 | 六大领域能力 | NOT_STARTED |
-| P14 | Evidence、Finding、Coverage、Report | NOT_STARTED |
+| P14 | Evidence、Finding、Coverage、Report | IN_PROGRESS |
 | P15 | Web UI 联调与发布验收 | NOT_STARTED |
 
-## 当前已完成的工程基线
+## 已写入研发分支的实现
+
 - [x] 核实 23 份规范文档编号连续。
-- [x] 创建研发分支。
-- [x] 添加仓库说明、Go Module、Makefile、忽略规则和非敏感配置示例。
-- [ ] 建立 Go API 入口和健康检查。
-- [ ] 建立配置与服务生命周期。
-- [ ] 建立基础 CI。
-- [ ] 建立前端与 Python 工程。
-- [ ] 建立真实 PostgreSQL Migration 和 Repository。
-- [ ] 其余阶段尚未实施。
+- [x] 创建隔离开发分支并保持 main 规范基线不变。
+- [x] 建立 Go Module、服务入口、配置校验、HTTP 生命周期和健康端点代码。
+- [x] 建立 React + TypeScript 纵向优先中文工作台骨架。
+- [x] 建立 Python 严格请求信封协议；未知操作默认拒绝。
+- [x] 建立 Go Policy Engine 第一版确定性评估器与单元测试。
+- [x] 建立 000001～000010 共 10 组 PostgreSQL Migration 文件。
+- [x] 建立嵌入式 Migration Runner、advisory lock、事务与 SHA-256 校验。
+- [x] 建立人工对话控制台 Human Message 来源门禁数据库触发器。
+- [x] 建立 PostgreSQL 18 CI integration job 和关键约束集成测试。
+- [ ] CI 绿色运行结果和 go.sum / package-lock 仍待确认。
+- [ ] Migration 尚未在真实 PostgreSQL 18 环境执行确认。
+- [ ] API、Repository、认证、Model Gateway、Agent Runtime、Tool Gateway 等尚未接通。
 
-## 完成状态规则
-IMPLEMENTED：已编码，不代表通过验收。
-TESTING：正在测试。
-VERIFIED：真实测试通过且证据可复核。
-BLOCKED：存在明确阻塞。
-DEFERRED：有明确延期决策。
-NOT_APPLICABLE：有事实依据证明不适用。
+## 验收状态
 
-未执行的测试不得标记通过；未通过的功能不得标记 VERIFIED。
+当前没有宣称任何完整业务模块达到 VERIFIED。代码已写入不等于真实测试通过；CI pending、缺少运行环境和真实依赖的任务继续保持待验证状态。
