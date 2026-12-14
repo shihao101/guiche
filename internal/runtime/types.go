@@ -110,6 +110,22 @@ type PlanProposal struct {
 	CompletionConditions []string       `json:"completion_conditions"`
 }
 
+type AgentProfileProposal struct {
+	ProposedRole         string   `json:"proposed_role"`
+	Objective            string   `json:"objective"`
+	InputRequirements    []string `json:"input_requirements"`
+	RequiredCapabilities []string `json:"required_capabilities"`
+}
+
+type AgentProfileSnapshot struct {
+	BaseDefinition       string   `json:"base_definition"`
+	DefinitionVersion    string   `json:"definition_version"`
+	ProposedRole         string   `json:"proposed_role"`
+	Objective            string   `json:"objective"`
+	InputRequirements    []string `json:"input_requirements"`
+	RequiredCapabilities []string `json:"required_capabilities"`
+}
+
 type TaskProposal struct {
 	TemporaryID          string   `json:"temp_id"`
 	Title                string   `json:"title"`
@@ -117,8 +133,9 @@ type TaskProposal struct {
 	Domain               string   `json:"domain"`
 	TargetRefs           []string `json:"target_refs"`
 	Priority             string   `json:"priority"`
-	SuggestedAgentRole   string   `json:"suggested_agent_role"`
-	RequiredCapabilities []string `json:"required_capabilities"`
+	SuggestedAgentRole   string                `json:"suggested_agent_role"`
+	AgentProfile         *AgentProfileProposal `json:"agent_profile"`
+	RequiredCapabilities []string              `json:"required_capabilities"`
 	Dependencies         []string `json:"dependencies"`
 	CompletionCriteria   []string `json:"completion_criteria"`
 }
@@ -182,9 +199,11 @@ type AgentTaskContext struct {
 	ExcludedScopes      []AuthorizationTarget
 	AgentRunID          string
 	AgentProfileID      string
-	AgentProfileName    string
-	AgentProfileVersion string
-	AgentInputSchema    map[string]any
+	AgentProfileName         string
+	AgentProfileVersion      string
+	AgentProfileSnapshot     AgentProfileSnapshot
+	AgentAllowedCapabilities []string
+	AgentInputSchema         map[string]any
 	AgentOutputSchema   map[string]any
 	BudgetDefaults      map[string]int64
 }
