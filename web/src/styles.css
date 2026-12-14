@@ -274,3 +274,6 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+.nav-item-button { width:100%; border:0; font:inherit; text-align:left; cursor:pointer; }
+.nav-item-button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
