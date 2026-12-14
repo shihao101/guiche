@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/database/migrate"
 	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/migrations"
@@ -108,6 +109,14 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	evidenceRepository, err := evidence.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	evidenceService, err := evidence.NewService(evidenceRepository)
+	if err != nil {
+		return err
+	}
 	modelRepository, err := modelgateway.NewPostgresRepository(pool)
 	if err != nil {
 		return err
@@ -124,7 +133,7 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {
