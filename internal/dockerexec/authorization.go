@@ -20,6 +20,10 @@ type Executor interface {
 	Execute(context.Context, ExecutionInput) (ExecutionResult, error)
 }
 
+type ExecutionPreparer interface {
+	Prepare(context.Context, ExecutionInput) (ExecutionInput, error)
+}
+
 type AuthorizedExecutor struct {
 	authorizer ExecutionAuthorizer
 	executor   Executor
@@ -35,6 +39,13 @@ func NewAuthorizedExecutor(authorizer ExecutionAuthorizer, executor Executor) (*
 func (e *AuthorizedExecutor) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
 	if e == nil || e.authorizer == nil || e.executor == nil {
 		return ExecutionResult{}, ErrDisabled
+	}
+	if preparer, ok := e.executor.(ExecutionPreparer); ok {
+		prepared, err := preparer.Prepare(ctx, input)
+		if err != nil {
+			return ExecutionResult{}, err
+		}
+		input = prepared
 	}
 	if err := e.authorizer.Authorize(ctx, input); err != nil {
 		return ExecutionResult{}, err
@@ -60,7 +71,7 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 	if a == nil || a.pool == nil {
 		return ErrExecutionNotAuthorized
 	}
-	if err := validateExecution(input); err != nil {
+	if err := validatePreparedExecution(input); err != nil {
 		return err
 	}
 	targetType, normalizedTarget, err := parseAuthorizedTargetRef(input.TargetRef, input.Target)
