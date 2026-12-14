@@ -194,7 +194,7 @@ func (h *evidenceRoutes) download(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	disposition, _ := mime.FormatMediaType("attachment", map[string]string{"filename": item.Title})
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": item.Title})
 	w.Header().Set("Content-Type", item.ContentType)
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(content)))
 	w.Header().Set("Content-Disposition", disposition)
