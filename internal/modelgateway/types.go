@@ -142,25 +142,25 @@ type Repository interface {
 }
 
 type InvocationRecord struct {
-	ID                string
-	RequestID         string
-	ProjectID         string
-	RunID             string
-	TurnID            string
-	TaskID            string
-	AgentExecutionID  string
-	ProviderID    string
-	ModelID       string
-	TaskProfile   string
-	Status        string
-	StartedAt     time.Time
-	FinishedAt    time.Time
-	InputTokens   int64
-	OutputTokens  int64
-	TotalTokens   int64
-	LatencyMillis int64
-	ErrorCode     string
-	ErrorSummary  string
+	ID               string
+	RequestID        string
+	ProjectID        string
+	RunID            string
+	TurnID           string
+	TaskID           string
+	AgentExecutionID string
+	ProviderID       string
+	ModelID          string
+	TaskProfile      string
+	Status           string
+	StartedAt        time.Time
+	FinishedAt       time.Time
+	InputTokens      int64
+	OutputTokens     int64
+	TotalTokens      int64
+	LatencyMillis    int64
+	ErrorCode        string
+	ErrorSummary     string
 }
 
 type UsageRecord struct {

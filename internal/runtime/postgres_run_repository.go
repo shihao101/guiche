@@ -13,17 +13,17 @@ import (
 )
 
 var (
-	ErrRunNotFound       = errors.New("runtime run not found")
-	ErrRunNotAuthorized  = errors.New("runtime run is not authorized")
-	ErrRunNotReady       = errors.New("engagement is not ready for execution")
-	ErrAuthorizationLost = errors.New("active authorization or included target scope is missing")
-	ErrRunLeaseLost      = errors.New("runtime run lease is expired or no longer owned by this worker")
-	ErrInvalidTransition = errors.New("runtime run state transition is invalid")
-	ErrDuplicateRequest  = errors.New("idempotency key was already used for a different command")
-	ErrPlanInvalid       = errors.New("AI plan proposal did not pass deterministic validation")
-	ErrBudgetExhausted = errors.New("runtime budget exhausted")
+	ErrRunNotFound               = errors.New("runtime run not found")
+	ErrRunNotAuthorized          = errors.New("runtime run is not authorized")
+	ErrRunNotReady               = errors.New("engagement is not ready for execution")
+	ErrAuthorizationLost         = errors.New("active authorization or included target scope is missing")
+	ErrRunLeaseLost              = errors.New("runtime run lease is expired or no longer owned by this worker")
+	ErrInvalidTransition         = errors.New("runtime run state transition is invalid")
+	ErrDuplicateRequest          = errors.New("idempotency key was already used for a different command")
+	ErrPlanInvalid               = errors.New("AI plan proposal did not pass deterministic validation")
+	ErrBudgetExhausted           = errors.New("runtime budget exhausted")
 	ErrBudgetReservationNotFound = errors.New("runtime budget reservation not found")
-	ErrBudgetSettlementInvalid = errors.New("runtime budget settlement is invalid")
+	ErrBudgetSettlementInvalid   = errors.New("runtime budget settlement is invalid")
 )
 
 type PostgresRepository struct {
@@ -231,15 +231,15 @@ func (r *PostgresRepository) GetRun(ctx context.Context, userID, projectID, runI
 func defaultRunBudgets() map[string]int64 {
 	return map[string]int64{
 		"TOTAL_RUNTIME_SECONDS": 14400,
-		"MODEL_CALLS": 100,
-		"MODEL_TOKENS": 200000,
-		"TOOL_CALLS": 80,
-		"AGENT_COUNT": 12,
-		"AGENT_DEPTH": 2,
-		"REPLAN_COUNT": 3,
-		"RETRY_COUNT": 5,
-		"CONCURRENCY": 3,
-		"OUTPUT_BYTES": 52428800,
+		"MODEL_CALLS":           100,
+		"MODEL_TOKENS":          200000,
+		"TOOL_CALLS":            80,
+		"AGENT_COUNT":           12,
+		"AGENT_DEPTH":           2,
+		"REPLAN_COUNT":          3,
+		"RETRY_COUNT":           5,
+		"CONCURRENCY":           3,
+		"OUTPUT_BYTES":          52428800,
 	}
 }
 

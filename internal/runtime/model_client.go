@@ -45,10 +45,10 @@ func (c *GatewayModelClient) Generate(ctx context.Context, request ModelRequest)
 		RequestID: request.RequestID, ProjectID: request.ProjectID,
 		RunID: request.RunID, TurnID: request.TurnID, TaskID: request.TaskID,
 		AgentExecutionID: request.AgentExecutionID, TaskProfile: request.TaskProfile,
-		Model: modelgateway.ModelReference{ProviderID: request.Model.ProviderID, ModelID: request.Model.ModelID},
+		Model:    modelgateway.ModelReference{ProviderID: request.Model.ProviderID, ModelID: request.Model.ModelID},
 		Messages: messages, MaxOutputTokens: request.MaxOutputTokens,
 		RequiredCapabilities: request.RequiredCapabilities,
-		Deadline: time.Now().Add(2 * time.Minute),
+		Deadline:             time.Now().Add(2 * time.Minute),
 	})
 	if err != nil {
 		return ModelResponse{}, err

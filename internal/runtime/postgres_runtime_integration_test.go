@@ -16,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/database/migrate"
-	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/identity"
+	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/migrations"
 )
 
@@ -95,13 +95,13 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 
 	createdAuthorization, err := projectService.CreateAuthorization(ctx, admin.User.ID, project.CreateAuthorizationInput{
-		ProjectID: createdProject.ID,
-		Name: "Runtime test authorization",
-		AuthorityName: "Runtime Integration Test Owner",
+		ProjectID:           createdProject.ID,
+		Name:                "Runtime test authorization",
+		AuthorityName:       "Runtime Integration Test Owner",
 		AuthorizationSource: "USER_ATTESTATION",
-		AuthorizationNote: "Integration test fixture; target is an isolated example domain.",
-		ValidFrom: time.Now().UTC().Add(-time.Hour),
-		Confirmed: true,
+		AuthorizationNote:   "Integration test fixture; target is an isolated example domain.",
+		ValidFrom:           time.Now().UTC().Add(-time.Hour),
+		Confirmed:           true,
 		Scopes: []project.AuthorizationScopeInput{
 			{TargetType: "DOMAIN", TargetValue: "example.com", Action: "INCLUDE"},
 			{TargetType: "SUBDOMAIN", TargetValue: "blocked.example.com", Action: "EXCLUDE"},
@@ -123,11 +123,11 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 
 	engagement, err := projectService.CreateEngagement(ctx, admin.User.ID, project.CreateEngagementInput{
-		ProjectID: createdProject.ID,
-		Name: "Authorized Web baseline",
-		Description: "Only a planned assessment; no active tool execution is enabled in this integration fixture.",
+		ProjectID:       createdProject.ID,
+		Name:            "Authorized Web baseline",
+		Description:     "Only a planned assessment; no active tool execution is enabled in this integration fixture.",
 		AuthorizationID: activeAuthorization.ID,
-		Domains: []string{"WEB"},
+		Domains:         []string{"WEB"},
 	})
 	if err != nil {
 		t.Fatalf("create DRAFT engagement: %v", err)
@@ -148,9 +148,9 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
-		ProjectID: createdProject.ID,
-		EngagementID: readyEngagement.ID,
-		Objective: "Review the authorized example.com Web target using only passive capabilities.",
+		ProjectID:      createdProject.ID,
+		EngagementID:   readyEngagement.ID,
+		Objective:      "Review the authorized example.com Web target using only passive capabilities.",
 		IdempotencyKey: "runtime-integration-human-start-001",
 	})
 	if err != nil {
@@ -218,24 +218,24 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 
 	proposal := PlanProposal{
-		PlanTitle: "Authorized Web passive review",
-		Objective: "Review exact included targets and preserve exclusions.",
+		PlanTitle:        "Authorized Web passive review",
+		Objective:        "Review exact included targets and preserve exclusions.",
 		ReasoningSummary: "The authorized target is a domain scope; the excluded subdomain is not part of this plan.",
 		Tasks: []TaskProposal{
 			{
-				TemporaryID: "web-passive-1",
-				Title: "Review public Web surface metadata",
-				Description: "Analyze only supplied or passively available Web metadata for the exact included domain.",
-				Domain: "WEB",
-				TargetRefs: []string{"DOMAIN:example.com"},
-				Priority: "HIGH",
-				SuggestedAgentRole: "WEB_SECURITY_SPECIALIST",
+				TemporaryID:          "web-passive-1",
+				Title:                "Review public Web surface metadata",
+				Description:          "Analyze only supplied or passively available Web metadata for the exact included domain.",
+				Domain:               "WEB",
+				TargetRefs:           []string{"DOMAIN:example.com"},
+				Priority:             "HIGH",
+				SuggestedAgentRole:   "WEB_SECURITY_SPECIALIST",
 				RequiredCapabilities: []string{"web.passive_surface_review"},
-				Dependencies: []string{},
-				CompletionCriteria: []string{"Record analyzed assets and their source references.", "List untested areas and limitations."},
+				Dependencies:         []string{},
+				CompletionCriteria:   []string{"Record analyzed assets and their source references.", "List untested areas and limitations."},
 			},
 		},
-		CoverageGoals: []string{"WEB"},
+		CoverageGoals:        []string{"WEB"},
 		CompletionConditions: []string{"All planned passive review tasks have an explicit result."},
 	}
 	if err := repository.ValidatePlanProposal(ctx, planning, proposal); err != nil {
@@ -249,7 +249,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	if err := repository.ValidatePlanProposal(ctx, planning, PlanProposal{
 		PlanTitle: "Empty target plan", Objective: "invalid",
-		Tasks: []TaskProposal{{TemporaryID:"no-target",Title:"No target",Domain:"WEB",Priority:"HIGH",SuggestedAgentRole:"WEB_SECURITY_SPECIALIST",RequiredCapabilities:[]string{"web.passive_surface_review"},CompletionCriteria:[]string{"done"}}},
+		Tasks: []TaskProposal{{TemporaryID: "no-target", Title: "No target", Domain: "WEB", Priority: "HIGH", SuggestedAgentRole: "WEB_SECURITY_SPECIALIST", RequiredCapabilities: []string{"web.passive_surface_review"}, CompletionCriteria: []string{"done"}}},
 	}); !errors.Is(err, ErrPlanInvalid) {
 		t.Fatalf("target-less task plan error = %v, want ErrPlanInvalid", err)
 	}

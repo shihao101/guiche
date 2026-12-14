@@ -18,14 +18,14 @@ type authorizationScopeRequest struct {
 }
 
 type authorizationRequest struct {
-	Name                   string                     `json:"name"`
-	AuthorityName          string                     `json:"authority_name"`
-	AuthorizationReference string                     `json:"authorization_reference"`
-	AuthorizationSource    string                     `json:"authorization_source"`
-	AuthorizationNote      string                     `json:"authorization_note"`
-	ValidFrom              time.Time                  `json:"valid_from"`
-	ValidUntil             *time.Time                 `json:"valid_until"`
-	Confirmed              bool                       `json:"confirmed"`
+	Name                   string                      `json:"name"`
+	AuthorityName          string                      `json:"authority_name"`
+	AuthorizationReference string                      `json:"authorization_reference"`
+	AuthorizationSource    string                      `json:"authorization_source"`
+	AuthorizationNote      string                      `json:"authorization_note"`
+	ValidFrom              time.Time                   `json:"valid_from"`
+	ValidUntil             *time.Time                  `json:"valid_until"`
+	Confirmed              bool                        `json:"confirmed"`
 	Scopes                 []authorizationScopeRequest `json:"scopes"`
 }
 
@@ -74,11 +74,11 @@ func (h *projectRoutes) createAuthorization(w http.ResponseWriter, r *http.Reque
 	}
 	item, err := h.projects.CreateAuthorization(r.Context(), session.UserID, project.CreateAuthorizationInput{
 		ProjectID: r.PathValue("projectID"),
-		Name: request.Name, AuthorityName: request.AuthorityName,
+		Name:      request.Name, AuthorityName: request.AuthorityName,
 		AuthorizationReference: request.AuthorizationReference,
-		AuthorizationSource: strings.ToUpper(strings.TrimSpace(request.AuthorizationSource)),
-		AuthorizationNote: request.AuthorizationNote,
-		ValidFrom: request.ValidFrom, ValidUntil: request.ValidUntil,
+		AuthorizationSource:    strings.ToUpper(strings.TrimSpace(request.AuthorizationSource)),
+		AuthorizationNote:      request.AuthorizationNote,
+		ValidFrom:              request.ValidFrom, ValidUntil: request.ValidUntil,
 		Confirmed: request.Confirmed, Scopes: scopes,
 	})
 	if err != nil {

@@ -245,7 +245,6 @@ func isTerminalRunStatus(status RunStatus) bool {
 	}
 }
 
-
 func (r *PostgresRepository) ReleaseRunLease(ctx context.Context, lease RunLease) error {
 	hash := sha256.Sum256([]byte(lease.Token))
 	command, err := r.pool.Exec(ctx, `

@@ -39,9 +39,9 @@ func (h *runtimeRoutes) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, err := h.repository.StartUserRun(r.Context(), session.UserID, runtime.StartRunInput{
-		ProjectID: r.PathValue("projectID"),
-		EngagementID: r.PathValue("engagementID"),
-		Objective: strings.TrimSpace(input.Objective),
+		ProjectID:      r.PathValue("projectID"),
+		EngagementID:   r.PathValue("engagementID"),
+		Objective:      strings.TrimSpace(input.Objective),
 		IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 	})
 	if err != nil {

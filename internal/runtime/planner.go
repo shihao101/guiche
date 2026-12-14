@@ -114,27 +114,27 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 	included := make([]map[string]string, 0, len(planning.IncludedScopes))
 	for _, scope := range planning.IncludedScopes {
 		included = append(included, map[string]string{
-			"target_ref": authorizationTargetReference(scope),
-			"target_type": scope.TargetType,
-			"target_value": scope.TargetValue,
+			"target_ref":       authorizationTargetReference(scope),
+			"target_type":      scope.TargetType,
+			"target_value":     scope.TargetValue,
 			"normalized_value": scope.NormalizedValue,
 		})
 	}
 	excluded := make([]map[string]string, 0, len(planning.ExcludedScopes))
 	for _, scope := range planning.ExcludedScopes {
 		excluded = append(excluded, map[string]string{
-			"target_ref": authorizationTargetReference(scope),
-			"target_type": scope.TargetType,
+			"target_ref":       authorizationTargetReference(scope),
+			"target_type":      scope.TargetType,
 			"normalized_value": scope.NormalizedValue,
 		})
 	}
 	contextPayload := map[string]any{
-		"objective": planning.Run.Objective,
-		"engagement_name": planning.EngagementName,
+		"objective":              planning.Run.Objective,
+		"engagement_name":        planning.EngagementName,
 		"engagement_description": planning.EngagementDescription,
-		"domains": planning.Domains,
-		"included_targets": included,
-		"excluded_targets": excluded,
+		"domains":                planning.Domains,
+		"included_targets":       included,
+		"excluded_targets":       excluded,
 		"available_agent_roles": []string{
 			"WEB_SECURITY_SPECIALIST", "API_SECURITY_SPECIALIST", "CLOUD_SECURITY_SPECIALIST",
 			"MOBILE_SECURITY_SPECIALIST", "MINI_PROGRAM_SECURITY_SPECIALIST", "LLM_SECURITY_SPECIALIST",
@@ -178,7 +178,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: string(encoded)},
 		},
-		MaxOutputTokens: 6000,
+		MaxOutputTokens:      6000,
 		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
 	}, nil
 }
@@ -198,4 +198,3 @@ func decodePlanProposal(raw string) (PlanProposal, error) {
 	}
 	return proposal, nil
 }
-

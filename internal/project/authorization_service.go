@@ -14,10 +14,10 @@ import (
 )
 
 var (
-	ErrAuthorizationInvalid = errors.New("authorization information is invalid")
+	ErrAuthorizationInvalid  = errors.New("authorization information is invalid")
 	ErrAuthorizationNotFound = errors.New("authorization not found")
 	ErrAuthorizationNotReady = errors.New("authorization is not active and valid")
-	ErrEngagementNotReady = errors.New("engagement is not ready for execution")
+	ErrEngagementNotReady    = errors.New("engagement is not ready for execution")
 )
 
 var domainLabelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
