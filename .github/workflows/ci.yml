@@ -2,7 +2,7 @@ name: Guiche CI
 
 on:
   push:
-    branches: ["main", "work/v1.0-foundation"]
+    branches: ["main", "work/v1.0-foundation", "work/v1.0-dynamic-agent-profile"]
   pull_request:
   workflow_dispatch:
 
