@@ -164,6 +164,8 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 		_ = s.commitToolBudget(ctx, reservation)
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey}, err
 	}
+	request.ToolRunID = runID
+	request.PolicyDecisionID = decisionID
 	output, executeErr := handler.Execute(runCtx, request)
 	duration := time.Since(started)
 	if executeErr != nil {
