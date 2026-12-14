@@ -58,6 +58,7 @@ func TestValidateAgentProfileSnapshotPinsDefinitionAndCapabilities(t *testing.T)
 		Objective: profile.Objective,
 		InputRequirements: profile.InputRequirements,
 		RequiredCapabilities: profile.RequiredCapabilities,
+		OutputSchema: profile.OutputSchema,
 	}
 	if err := validateAgentProfileSnapshot(snapshot, "API_SECURITY_SPECIALIST", "1.0.0", task.RequiredCapabilities, []string{"api.schema_review"}); err != nil {
 		t.Fatalf("valid snapshot rejected: %v", err)
