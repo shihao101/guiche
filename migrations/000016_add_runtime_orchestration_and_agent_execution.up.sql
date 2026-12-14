@@ -95,6 +95,7 @@ ALTER TABLE tasks
     ADD COLUMN plan_revision_id UUID,
     ADD COLUMN domain TEXT,
     ADD COLUMN suggested_agent_role TEXT,
+    ADD COLUMN target_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN required_capabilities JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN completion_criteria JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
