@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/shihao101/guiche/internal/project"
@@ -61,7 +62,7 @@ type CandidateInput struct {
 type Repository interface {
 	Retrieve(ctx context.Context, input SearchInput) ([]Record, error)
 	CreateCandidate(ctx context.Context, input CandidateInput) (Record, error)
-	ReviewCandidate(ctx context.Context, reviewerUserID, candidateID, decision, reason string) error
+	ReviewCandidate(ctx context.Context, reviewerUserID, projectID, candidateID, decision, reason string) error
 }
 
 type ProjectAuthorizer interface {
@@ -181,4 +182,5 @@ var (
 	ErrDependenciesRequired = project.ErrInvalidInput
 	ErrInvalidInput          = project.ErrInvalidInput
 	ErrForbidden             = project.ErrForbidden
+	ErrNotFound              = project.ErrNotFound
 )
