@@ -42,8 +42,8 @@ func (r *PostgresRepository) ClaimNextRun(ctx context.Context, workerID string, 
 		ORDER BY
 			CASE WHEN rr.status = 'QUEUED' THEN 0 ELSE 1 END,
 			rr.created_at, rr.id
-		FOR UPDATE OF rr SKIP LOCKED
 		LIMIT 1
+		FOR UPDATE OF rr SKIP LOCKED
 	`))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -245,4 +245,23 @@ func isTerminalRunStatus(status RunStatus) bool {
 	}
 }
 
-var _ = time.Second
+
+func (r *PostgresRepository) ReleaseRunLease(ctx context.Context, lease RunLease) error {
+	hash := sha256.Sum256([]byte(lease.Token))
+	command, err := r.pool.Exec(ctx, `
+		DELETE FROM runtime_run_leases
+		WHERE runtime_run_id = $1
+		  AND project_id = $2
+		  AND worker_id = $3
+		  AND lease_token_hash = $4
+		  AND lease_generation = $5
+		  AND leased_until > NOW()
+	`, lease.Run.ID, lease.Run.ProjectID, lease.WorkerID, hash[:], lease.Generation)
+	if err != nil {
+		return fmt.Errorf("release runtime run lease: %w", err)
+	}
+	if command.RowsAffected() == 0 {
+		return ErrRunLeaseLost
+	}
+	return nil
+}
