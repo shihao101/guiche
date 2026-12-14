@@ -4,6 +4,7 @@ import * as api from "./project-api";
 import type { Engagement, EvidenceRecord, Project, Workspace } from "./project-api";
 import "./project-workspace.css";
 import { AuthorizationPanel } from "./AuthorizationPanel";
+import { ProjectActivityTimeline } from "./ProjectActivityTimeline";
 
 const domains = [
   ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
@@ -251,6 +252,7 @@ export function ProjectWorkspace() {
             onEngagementReady={(ready) => setEngagements((items) => items.map((item) => item.id === ready.id ? ready : item))}
           />
           <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
+          <ProjectActivityTimeline projectID={selectedProject.id} />
           {engagements.length > 0 && (
             <label className="evidence-engagement-select">
               <span>当前证据归属的测试活动</span>
