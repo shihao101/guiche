@@ -39,6 +39,14 @@ func Load() (Config, error) {
 
 // LoadFromLookup makes environment parsing deterministic and testable.
 func LoadFromLookup(lookup lookupEnv) (Config, error) {
+	var modelEncryptionKey []byte
+	if raw := valueOr(lookup, "GQ_MODEL_ENCRYPTION_KEY_HEX", ""); raw != "" {
+		decoded, err := hex.DecodeString(raw)
+		if err != nil || len(decoded) != 32 {
+			return Config{}, fmt.Errorf("GQ_MODEL_ENCRYPTION_KEY_HEX must be valid hexadecimal encoding of exactly 32 bytes")
+		}
+		modelEncryptionKey = decoded
+	}
 	cfg := Config{
 		Environment:         valueOr(lookup, "GQ_ENV", "development"),
 		ServiceName:         valueOr(lookup, "GQ_SERVICE_NAME", "guiche-api"),
@@ -48,7 +56,7 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		DatabaseURL:         valueOr(lookup, "GQ_DATABASE_URL", ""),
 		ProjectStorageRoots: filepath.SplitList(valueOr(lookup, "GQ_PROJECT_STORAGE_ROOTS", "./data/projects")),
 		AuthHMACKey:         []byte(valueOr(lookup, "GQ_AUTH_HMAC_KEY", "")),
-		ModelEncryptionKey:  decodeHexSecret(valueOr(lookup, "GQ_MODEL_ENCRYPTION_KEY_HEX", "")),
+		ModelEncryptionKey:  modelEncryptionKey,
 		CookieSecure:        cfgCookieSecure(lookup, valueOr(lookup, "GQ_ENV", "development") == "production"),
 		ReadHeaderTimeout:   5 * time.Second,
 		ReadTimeout:         15 * time.Second,
@@ -169,17 +177,4 @@ func cfgCookieSecure(lookup lookupEnv, fallback bool) bool {
 		return fallback
 	}
 	return parsed
-}
-
-
-// decodeHexSecret decodes an optional hexadecimal key without echoing its value.
-func decodeHexSecret(value string) []byte {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	decoded, err := hex.DecodeString(strings.TrimSpace(value))
-	if err != nil {
-		return nil
-	}
-	return decoded
 }
