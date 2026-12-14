@@ -16,6 +16,7 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/knowledge"
 	"github.com/shihao101/guiche/internal/modelgateway"
+	"github.com/shihao101/guiche/internal/memory"
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
@@ -138,6 +139,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	memoryRepository, err := memory.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	memoryService, err := memory.NewService(memoryRepository, projectService)
+	if err != nil {
+		return err
+	}
 	agentWorker, err := runtime.NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, runtime.AgentTaskWorkerConfig{
 		WorkerID: workerID + "-agents", LeaseSeconds: 45, PollInterval: time.Second, Logger: logger,
 	})
@@ -145,6 +154,7 @@ func run() error {
 		return err
 	}
 	agentWorker.SetKnowledgeService(knowledgeService)
+	agentWorker.SetMemoryService(memoryService)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
