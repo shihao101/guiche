@@ -29,7 +29,7 @@ func (a OpenAICompatibleAdapter) ListModels(ctx context.Context, provider Provid
 
 func (a OpenAICompatibleAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
 	if err := validateGenerateRequest(request); err != nil { return GenerateResponse{}, err }
-	client, base, err := providerHTTPClient(provider)
+	client, base, err := providerHTTPClientWith(provider, a.ClientFactory)
 	if err != nil { return GenerateResponse{}, err }
 	messages := make([]map[string]string, 0, len(request.Messages))
 	for _, item := range request.Messages { messages = append(messages, map[string]string{"role": item.Role, "content": item.Content}) }
