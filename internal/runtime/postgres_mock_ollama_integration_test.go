@@ -59,6 +59,12 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 						"target_refs":["API_ENDPOINT:https://api.example.com/openapi.json"],
 						"priority":"HIGH",
 						"suggested_agent_role":"API_SECURITY_SPECIALIST",
+						"agent_profile":{
+							"proposed_role":"API Schema Assurance Specialist",
+							"objective":"Review declared operations and security requirements in the supplied API schema.",
+							"input_requirements":["task","authorization_scopes","existing_evidence"],
+							"required_capabilities":["api.schema_review"]
+						},
 						"required_capabilities":["api.schema_review"],
 						"dependencies":[],
 						"completion_criteria":["Record declared operations and security requirements from the supplied schema.","Identify untested areas and limitations in the supplied schema."]
