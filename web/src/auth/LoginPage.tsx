@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { AuthApiError, getCaptcha } from "./auth-api";
-import type { AuthUser, CaptchaChallenge } from "./auth-api";
+import type { CaptchaChallenge } from "./auth-api";
 import "./auth.css";
 
 interface LoginPageProps {
@@ -40,7 +41,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     void refreshCaptcha();
   }, [refreshCaptcha]);
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!captcha || submitting || loadingCaptcha) return;
     setSubmitting(true);
