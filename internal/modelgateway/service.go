@@ -113,7 +113,9 @@ func (s *Service) DiscoverModels(ctx context.Context, providerID string) ([]Prov
 	models, callErr := adapter.ListModels(ctx, provider, apiKey)
 	status := "SUCCESS"
 	if callErr != nil { status = "FAILED" }
-	_ = s.repository.RecordProviderTest(ctx, providerID, status)
+	if recordErr := s.repository.RecordProviderTest(ctx, providerID, status); recordErr != nil {
+		return nil, fmt.Errorf("record provider test result: %w", recordErr)
+	}
 	if callErr != nil { return nil, callErr }
 	return models, nil
 }
