@@ -51,5 +51,6 @@ type Repository interface {
 	RevokeSession(ctx context.Context, sessionID string) error
 	RevokeUserSessions(ctx context.Context, userID string) error
 	UpdateLastLogin(ctx context.Context, userID string) error
+	HasPermission(ctx context.Context, userID, permissionKey string) (bool, error)
 	BootstrapInitialAdmin(ctx context.Context, input BootstrapInput) (BootstrapResult, error)
 }
