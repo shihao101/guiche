@@ -131,8 +131,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 
 	engagement, err := projectService.CreateEngagement(ctx, admin.User.ID, project.CreateEngagementInput{
 		ProjectID:       createdProject.ID,
-		Name:            "Authorized Web baseline",
-		Description:     "Only a planned assessment; no active tool execution is enabled in this integration fixture.",
+		Name:            "Authorized API baseline",
+		Description:     "Static analysis of a user-supplied synthetic OpenAPI fixture only.",
 		AuthorizationID: activeAuthorization.ID,
 		Domains:         []string{"API"},
 	})
@@ -228,11 +228,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := repository.TransitionRun(ctx, *workerA, RunFailed, "STALE_WORKER", "must not persist"); !errors.Is(err, ErrRunLeaseLost) {
 		t.Fatalf("stale Run transition error = %v, want ErrRunLeaseLost", err)
 	}
-	if err := repository.TransitionRun(ctx, *workerB, RunPlanning, "", ""); err != nil {
-		t.Fatalf("transition Run to PLANNING: %v", err)
-	}
-
-	planning, err := repository.GetPlanningContext(ctx, *workerB)
+		planning, err := repository.GetPlanningContext(ctx, *workerB)
 	if err != nil {
 		t.Fatalf("load authorized planning context: %v", err)
 	}
@@ -246,7 +242,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		ReasoningSummary: "The authorized API endpoint is exact; the excluded subdomain is not part of this plan.",
 		Tasks: []TaskProposal{
 			{
-				TemporaryID:          "web-passive-1",
+				TemporaryID:          "api-schema-review",
 				Title:                "Review the supplied OpenAPI schema",
 				Description:          "Analyze only the user-supplied OpenAPI document for the exact included API endpoint.",
 				Domain:               "API",
@@ -258,7 +254,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 				CompletionCriteria:   []string{"Record analyzed assets and their source references.", "List untested areas and limitations."},
 			},
 		},
-		CoverageGoals:        []string{"WEB"},
+		CoverageGoals:        []string{"API"},
 		CompletionConditions: []string{"All planned passive review tasks have an explicit result."},
 	}
 	if err := repository.ValidatePlanProposal(ctx, planning, proposal); err != nil {
@@ -277,9 +273,52 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("target-less task plan error = %v, want ErrPlanInvalid", err)
 	}
 
-	revision, tasks, err := repository.SavePlan(ctx, *workerB, proposal)
+	ollamaServer := newDeterministicOllamaServer(t)
+	defer ollamaServer.Close()
+	modelRepository, err := modelgateway.NewPostgresRepository(pool)
 	if err != nil {
-		t.Fatalf("persist valid plan revision and tasks: %v", err)
+		t.Fatal(err)
+	}
+	modelService, err := modelgateway.NewService(modelRepository, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := modelService.CreateProvider(ctx, modelgateway.ProviderInput{
+		Name: "PG18 Integration Ollama",
+		Protocol: modelgateway.ProtocolOllama,
+		BaseURL: ollamaServer.URL,
+	})
+	if err != nil {
+		t.Fatalf("create test Ollama Provider: %v", err)
+	}
+	providerTest, err := modelService.TestProvider(ctx, provider.ID)
+	if err != nil || len(providerTest.Models) != 1 {
+		t.Fatalf("test Ollama Provider: result=%+v error=%v", providerTest, err)
+	}
+	if _, err := modelService.CreateModel(ctx, modelgateway.ModelInput{
+		ProviderID: provider.ID,
+		Name: providerTest.Models[0].ID,
+		DisplayName: "Guiche Integration Model",
+		Capabilities: map[string]bool{"TEXT_INPUT": true, "TEXT_OUTPUT": true},
+		ContextWindow: 32000,
+		MaxOutputTokens: 4096,
+		RoutingPriority: 100,
+		Enabled: true,
+		CapabilitySource: "PROVIDER_METADATA",
+	}); err != nil {
+		t.Fatalf("register test Ollama model: %v", err)
+	}
+	modelClient, err := NewGatewayModelClient(modelService)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planner, err := NewPlannerService(repository, modelClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision, tasks, err := planner.Plan(ctx, *workerB)
+	if err != nil {
+		t.Fatalf("run LLM Planner through Model Gateway: %v", err)
 	}
 	if revision.ID == "" || revision.RevisionNumber != 1 || len(tasks) != 1 {
 		t.Fatalf("unexpected saved plan: revision=%+v tasks=%+v", revision, tasks)
