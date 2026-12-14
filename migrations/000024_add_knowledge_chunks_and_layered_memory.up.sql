@@ -177,6 +177,12 @@ CREATE TABLE memory_records (
     UNIQUE (id, project_id)
 );
 
+ALTER TABLE memory_records
+    ADD COLUMN search_vector TSVECTOR
+        GENERATED ALWAYS AS (to_tsvector('simple', title || ' ' || content)) STORED;
+
+CREATE INDEX idx_memory_search
+    ON memory_records USING GIN (search_vector);
 CREATE INDEX idx_memory_scope_status
     ON memory_records(scope_type, scope_id, status, updated_at DESC);
 CREATE INDEX idx_memory_project_retrieval
