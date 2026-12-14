@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useAuth } from "./auth/AuthContext";
+import { LoginPage } from "./auth/LoginPage";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
@@ -39,7 +41,8 @@ function EmptyState({ title, detail }: { title: string; detail: string }) {
   );
 }
 
-export default function App() {
+function Dashboard() {
+  const { user, logout } = useAuth();
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
@@ -83,7 +86,7 @@ export default function App() {
         <div className="sidebar-bottom">
           <div className="connection-state">
             <span className="state-dot state-dot-muted" />
-            <span>核心服务尚未接通</span>
+            <span>PostgreSQL 认证服务已连接</span>
           </div>
           <div className="sidebar-version">GUICHE V1.0 · DEVELOPMENT</div>
         </div>
@@ -100,7 +103,7 @@ export default function App() {
             </div>
           </div>
           <div className="topbar-actions">
-            <span className="environment-pill"><span className="state-dot state-dot-muted" />初始化阶段</span>
+            <span className="environment-pill"><span className="state-dot" />认证已连接</span>
             <button
               className="icon-button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -109,7 +112,7 @@ export default function App() {
             >
               <Icon name={theme === "dark" ? "sun" : "moon"} />
             </button>
-            <div className="user-avatar" title="本地用户">U</div>
+            <button className="user-avatar user-avatar-button" type="button" title={`退出登录：${user?.username ?? ""}`} aria-label="退出登录" onClick={() => void logout()}>{user?.username?.slice(0, 1).toUpperCase() ?? "U"}</button>
           </div>
         </header>
 
@@ -130,8 +133,8 @@ export default function App() {
           <section className="status-grid" aria-label="系统概况">
             <div className="status-card status-card-featured">
               <div className="status-card-top"><span>系统状态</span><span className="status-icon">◈</span></div>
-              <div className="status-value status-value-text">工程初始化中</div>
-              <div className="status-foot"><span className="state-dot state-dot-muted" />核心服务与数据库尚未联调</div>
+              <div className="status-value status-value-text">认证服务已连接</div>
+              <div className="status-foot"><span className="state-dot" />当前账号 Session 已验证</div>
             </div>
             <div className="status-card">
               <div className="status-card-top"><span>活动项目</span><span className="status-icon">▰</span></div>
@@ -248,6 +251,41 @@ export default function App() {
       {workspaceOpen && <button className="mobile-scrim workspace-scrim" aria-label="关闭项目工作区" onClick={() => setWorkspaceOpen(false)} />}
     </div>
   );
+}
+
+export default function App() {
+  const { status, error, login, retry } = useAuth();
+
+  if (status === "loading") {
+    return (
+      <main className="auth-state-shell">
+        <div className="auth-state-card">
+          <div className="login-brand-mark">鬼</div>
+          <strong>正在验证登录状态</strong>
+          <span>正在连接鬼車认证服务…</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (status === "unavailable") {
+    return (
+      <main className="auth-state-shell">
+        <div className="auth-state-card">
+          <div className="login-brand-mark">鬼</div>
+          <strong>认证服务暂时不可用</strong>
+          <span>{error ?? "无法连接后端，请检查服务和数据库状态。"}</span>
+          <button className="login-submit" type="button" onClick={retry}>重新连接</button>
+        </div>
+      </main>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return <LoginPage onLogin={login} />;
+  }
+
+  return <Dashboard />;
 }
 
 function iconFor(label: string): string {
