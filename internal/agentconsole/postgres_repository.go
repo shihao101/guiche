@@ -484,15 +484,15 @@ func (r *PostgresRepository) ListTurnEvents(
 	rows, err := r.pool.Query(ctx, `
 		SELECT event.id::text, event.conversation_id::text,
 		       event.command_turn_id::text, event.event_type,
-		       event.sequence_no, event.payload, event.occurred_at, event.persisted_at
+		       event.conversation_sequence_no, event.payload, event.occurred_at, event.persisted_at
 		FROM control_turn_events event
 		JOIN control_conversations conversation
 		  ON conversation.id = event.conversation_id
 		WHERE event.conversation_id = $1
 		  AND conversation.owner_user_id = $2
 		  AND conversation.status = 'ACTIVE'
-		  AND event.sequence_no > $3
-		ORDER BY event.command_turn_id, event.sequence_no
+		  AND event.conversation_sequence_no > $3
+		ORDER BY event.conversation_sequence_no
 		LIMIT $4
 	`, conversationID, ownerUserID, afterSequence, limit)
 	if err != nil {
