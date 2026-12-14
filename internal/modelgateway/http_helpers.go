@@ -15,9 +15,16 @@ import (
 
 const maxProviderResponseBytes = 4 << 20
 
+type ClientFactory func(Provider) (*http.Client, *url.URL, error)
+
 func providerHTTPClient(provider Provider) (*http.Client, *url.URL, error) {
+	return providerHTTPClientWith(provider, nil)
+}
+
+func providerHTTPClientWith(provider Provider, factory ClientFactory) (*http.Client, *url.URL, error) {
 	base, err := ValidateBaseURL(provider.Protocol, provider.BaseURL)
 	if err != nil { return nil, nil, err }
+	if factory != nil { return factory(provider) }
 	client, err := NewProviderHTTPClient(provider.Protocol, provider.BaseURL)
 	if err != nil { return nil, nil, err }
 	return client, base, nil
