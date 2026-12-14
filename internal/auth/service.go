@@ -253,7 +253,7 @@ func (s *Service) AuthenticateSession(ctx context.Context, sessionToken string) 
 
 func (s *Service) VerifyCSRF(record *SessionRecord, csrfCookie, csrfHeader string) bool {
 	if record == nil || len(record.CSRFTokenHash) != sha256.Size ||
-		csrfCookie == "" || csrfHeader == "" || csrfCookie != csrfHeader {
+		csrfCookie == "" || csrfHeader == "" || !constantTimeTokenEqual(csrfCookie, csrfHeader) {
 		return false
 	}
 	return constantTimeCSRFMatch(record.CSRFTokenHash, csrfHeader)
