@@ -118,7 +118,7 @@ type EngagementRepository interface {
 }
 
 type AuthorizationRepository interface {
-	CheckProjectPermission(ctx context.Context, userID, projectID, permissionKey string) error
+	CheckProjectPermission(ctx context.Context, userID, projectID string, permissionKeys ...string) error
 	CreateAuthorization(ctx context.Context, userID string, input CreateAuthorizationInput, scopes []AuthorizationScope) (Authorization, error)
 	ListAuthorizations(ctx context.Context, userID, projectID string) ([]Authorization, error)
 	ActivateAuthorization(ctx context.Context, userID, projectID, authorizationID string) (Authorization, error)
