@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/agentconsole"
+	"github.com/shihao101/guiche/internal/assessment"
+	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/database/migrate"
@@ -138,11 +140,27 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	activityRepository, err := activity.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	activityService, err := activity.NewService(activityRepository, projectService)
+	if err != nil {
+		return err
+	}
+	assessmentRepository, err := assessment.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	assessmentService, err := assessment.NewService(assessmentRepository)
+	if err != nil {
+		return err
+	}
 
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {

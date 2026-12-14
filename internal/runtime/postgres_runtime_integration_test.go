@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/assessment"
 	"github.com/shihao101/guiche/internal/database/migrate"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
@@ -436,15 +437,46 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("execute LLM-directed Agent, static API tool and Evidence analysis: %v", err)
 	}
 
-	var findingID, findingStatus string
+	var findingID, findingStatus, judgeModelID, judgePromptVersion string
+	var reviewedAt time.Time
 	if err := pool.QueryRow(ctx, `
-		SELECT id::text, status FROM findings
+		SELECT id::text, status, judge_model_id::text, judge_prompt_version, reviewed_at
+		FROM findings
 		WHERE engagement_id = $1 AND title = $2
-	`, readyEngagement.ID, "API operation has no declared security requirement").Scan(&findingID, &findingStatus); err != nil {
-		t.Fatalf("load persisted candidate Finding: %v", err)
+	`, readyEngagement.ID, "API operation has no declared security requirement").Scan(
+		&findingID, &findingStatus, &judgeModelID, &judgePromptVersion, &reviewedAt,
+	); err != nil {
+		t.Fatalf("load independently reviewed Finding: %v", err)
 	}
-	if findingStatus != "CANDIDATE" {
-		t.Fatalf("Agent Finding status = %s, want CANDIDATE", findingStatus)
+	if findingStatus != "UNDER_REVIEW" {
+		t.Fatalf("Finding status = %s, want UNDER_REVIEW because static schema evidence cannot prove runtime exploitability", findingStatus)
+	}
+	if judgeModelID == "" || judgePromptVersion != findingJudgePromptVersion || reviewedAt.IsZero() {
+		t.Fatalf("Finding Judge provenance is incomplete: model=%q prompt=%q reviewed_at=%v", judgeModelID, judgePromptVersion, reviewedAt)
+	}
+	assessmentRepository, err := assessment.NewPostgresRepository(pool)
+	if err != nil {
+		t.Fatalf("initialize assessment result repository: %v", err)
+	}
+	assessmentService, err := assessment.NewService(assessmentRepository)
+	if err != nil {
+		t.Fatalf("initialize assessment result service: %v", err)
+	}
+	listedFindings, err := assessmentService.ListFindings(ctx, createdProject.ID, readyEngagement.ID, assessment.Filter{Limit: 20})
+	if err != nil {
+		t.Fatalf("list independently judged Findings: %v", err)
+	}
+	if len(listedFindings) != 1 || listedFindings[0].Status != "UNDER_REVIEW" ||
+		listedFindings[0].JudgeModelID == nil || *listedFindings[0].JudgeModelID != judgeModelID ||
+		listedFindings[0].JudgePromptVersion != findingJudgePromptVersion || len(listedFindings[0].Evidence) != 1 {
+		t.Fatalf("assessment service did not expose complete Finding provenance and Evidence: %+v", listedFindings)
+	}
+	coverageResult, err := assessmentService.ListCoverage(ctx, createdProject.ID, readyEngagement.ID, assessment.Filter{Limit: 500})
+	if err != nil {
+		t.Fatalf("list project Coverage matrix: %v", err)
+	}
+	if coverageResult.Summary.Total == 0 || coverageResult.Summary.ByStatus["CANDIDATE_FOUND"] == 0 {
+		t.Fatalf("assessment service did not expose Task Coverage updates: %+v", coverageResult.Summary)
 	}
 	var findingEvidenceCount int
 	if err := pool.QueryRow(ctx, `
@@ -475,8 +507,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, createdProject.ID, run.ID, tasks[0].ID, secondAgentLease.AgentRunID).Scan(&agentInvocationCount); err != nil {
 		t.Fatal(err)
 	}
-	if agentInvocationCount != 2 {
-		t.Fatalf("Agent LLM invocations = %d, want 2", agentInvocationCount)
+	if agentInvocationCount != 3 {
+		t.Fatalf("Agent LLM invocations = %d, want 3 (planner, evidence analysis and independent Finding Judge)", agentInvocationCount)
 	}
 	var coverageEventCount int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM coverage_events WHERE project_id = $1 AND related_task_id = $2", createdProject.ID, tasks[0].ID).Scan(&coverageEventCount); err != nil {
@@ -493,8 +525,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, secondAgentLease.AgentRunID).Scan(&executionStepCount); err != nil {
 		t.Fatal(err)
 	}
-	if executionStepCount != 5 {
-		t.Fatalf("Agent execution step count = %d, want 5", executionStepCount)
+	if executionStepCount != 6 {
+		t.Fatalf("Agent execution step count = %d, want 6 including independent Finding Judge", executionStepCount)
 	}
 	var agentCountUsed, concurrencyReserved int64
 	if err := pool.QueryRow(ctx, `

@@ -109,6 +109,7 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 	methods := []string{"get", "post", "put", "patch", "delete", "head", "options"}
 	operations := make([]map[string]any, 0)
 	withoutSecurity := make([]string, 0)
+	anonymousAccess := make([]string, 0)
 	for path, raw := range paths {
 		item, ok := raw.(map[string]any)
 		if !ok {
@@ -124,10 +125,17 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 				entry["operation_id"] = operation["operationId"]
 			}
 			operations = append(operations, entry)
-			_, globalSecurity := document["security"]
-			_, operationSecurity := operation["security"]
-			if !globalSecurity && !operationSecurity {
-				withoutSecurity = append(withoutSecurity, strings.ToUpper(method)+" "+path)
+			_, globalSecurityDeclared := document["security"]
+			operationSecurity, operationSecurityDeclared := operation["security"]
+			if !operationSecurityDeclared {
+				operationSecurity = document["security"]
+			}
+			operationRef := strings.ToUpper(method) + " " + path
+			if !globalSecurityDeclared && !operationSecurityDeclared {
+				withoutSecurity = append(withoutSecurity, operationRef)
+			}
+			if !securityEnforcesAuthentication(operationSecurity) {
+				anonymousAccess = append(anonymousAccess, operationRef)
 			}
 		}
 	}
@@ -139,8 +147,26 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 		"operation_count":                      len(operations),
 		"operations":                           operations[:min(len(operations), 120)],
 		"operations_without_declared_security": withoutSecurity[:min(len(withoutSecurity), 120)],
+		"operations_allowing_anonymous_access": anonymousAccess[:min(len(anonymousAccess), 120)],
 		"security_scheme_count":                nestedMapLength(document, "components", "securitySchemes"),
 	}, nil
+}
+
+// securityEnforcesAuthentication returns true only when every OpenAPI security
+// alternative requires at least one scheme. An empty array, empty object, absent
+// requirement, or malformed value is treated as allowing anonymous access.
+func securityEnforcesAuthentication(value any) bool {
+	requirements, ok := value.([]any)
+	if !ok || len(requirements) == 0 {
+		return false
+	}
+	for _, requirement := range requirements {
+		schemes, ok := requirement.(map[string]any)
+		if !ok || len(schemes) == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func reviewCloudConfiguration(content []byte) (map[string]any, error) {
@@ -163,9 +189,13 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			if isWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_PRINCIPAL", "observation": "Policy uses a wildcard principal."})
 			}
-		case "acl", "publicaccess", "public_access":
-			if strings.Contains(strings.ToLower(fmt.Sprint(value)), "public") || value == false {
-				warnings = append(warnings, map[string]string{"path": path, "category": "PUBLIC_ACCESS_SETTING", "observation": "Configuration contains a possible public-access setting."})
+		case "acl":
+			if strings.Contains(strings.ToLower(fmt.Sprint(value)), "public") {
+				warnings = append(warnings, map[string]string{"path": path, "category": "PUBLIC_ACCESS_SETTING", "observation": "ACL value appears to grant public access."})
+			}
+		case "publicaccess", "public_access":
+			if publicAccessEnabled(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "PUBLIC_ACCESS_SETTING", "observation": "Configuration explicitly enables or declares public access."})
 			}
 		case "cidr", "cidrblock", "source":
 			if strings.Contains(fmt.Sprint(value), "0.0.0.0/0") || strings.Contains(fmt.Sprint(value), "::/0") {
@@ -306,6 +336,18 @@ func nestedMapLength(root map[string]any, keys ...string) int {
 	}
 	item, _ := current.(map[string]any)
 	return len(item)
+}
+
+func publicAccessEnabled(value any) bool {
+	if enabled, ok := value.(bool); ok {
+		return enabled
+	}
+	switch strings.ToLower(strings.TrimSpace(fmt.Sprint(value))) {
+	case "true", "enabled", "public", "allow", "allowed", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 func walkJSON(value any, path string, visit func(string, string, any)) {

@@ -210,15 +210,26 @@ type AgentFact struct {
 }
 
 type FindingCandidate struct {
-	Title       string   `json:"title"`
-	Domain      string   `json:"domain"`
-	Category    string   `json:"category"`
-	Severity    string   `json:"severity"`
-	Confidence  string   `json:"confidence"`
-	Description string   `json:"description"`
-	Impact      string   `json:"impact"`
-	Remediation string   `json:"remediation"`
-	EvidenceIDs []string `json:"evidence_ids"`
+	Title       string           `json:"title"`
+	Domain      string           `json:"domain"`
+	Category    string           `json:"category"`
+	Severity    string           `json:"severity"`
+	Confidence  string           `json:"confidence"`
+	Description string           `json:"description"`
+	Impact      string           `json:"impact"`
+	Remediation string           `json:"remediation"`
+	EvidenceIDs []string         `json:"evidence_ids"`
+	JudgeResult *FindingJudgment `json:"judge_result,omitempty"`
+}
+
+type FindingJudgment struct {
+	Decision     string   `json:"decision"`
+	Reasoning    string   `json:"reasoning"`
+	Severity     string   `json:"severity"`
+	Confidence   string   `json:"confidence"`
+	EvidenceIDs  []string `json:"evidence_ids"`
+	ModelID      string   `json:"model_id"`
+	PromptVersion string  `json:"prompt_version"`
 }
 
 type CoverageUpdate struct {

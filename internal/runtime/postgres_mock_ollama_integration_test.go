@@ -92,6 +92,27 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					"blocked_reasons": []string{},
 				})
 				response = string(responseJSON)
+			case strings.Contains(system, "You are the independent Guiche V1.0 Finding Judge."):
+				var payload struct {
+					Candidates []struct {
+						EvidenceIDs []string `json:"evidence_ids"`
+					} `json:"candidate_findings"`
+				} 
+				if err := json.Unmarshal([]byte(user), &payload); err != nil || len(payload.Candidates) != 1 || len(payload.Candidates[0].EvidenceIDs) == 0 {
+					http.Error(w, "Finding Judge context did not contain one candidate with Evidence", http.StatusBadRequest)
+					return
+				}
+				responseJSON, _ := json.Marshal(map[string]any{
+					"judgments": []map[string]any{{
+						"candidate_index": 0,
+						"decision": "NEEDS_REVIEW",
+						"reasoning": "The supplied OpenAPI schema does not prove whether the running endpoint enforces authentication. A separately authorized runtime check is required before confirmation.",
+						"severity": "LOW",
+						"confidence": "HIGH",
+						"evidence_ids": payload.Candidates[0].EvidenceIDs,
+					}},
+				})
+				response = string(responseJSON)
 			case strings.Contains(system, "You are the Guiche Evidence Analyst for one completed tool-evidence collection phase."):
 				var payload struct {
 					Task struct {
