@@ -1,0 +1,204 @@
+package dockerexec
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var ErrExecutionNotAuthorized = errors.New("Kali execution is not backed by a current authorized Tool Run")
+
+type ExecutionAuthorizer interface {
+	Authorize(context.Context, ExecutionInput) error
+}
+
+type Executor interface {
+	Execute(context.Context, ExecutionInput) (ExecutionResult, error)
+}
+
+type AuthorizedExecutor struct {
+	authorizer ExecutionAuthorizer
+	executor   Executor
+}
+
+func NewAuthorizedExecutor(authorizer ExecutionAuthorizer, executor Executor) (*AuthorizedExecutor, error) {
+	if authorizer == nil || executor == nil {
+		return nil, errors.New("Kali execution authorizer and executor are required")
+	}
+	return &AuthorizedExecutor{authorizer: authorizer, executor: executor}, nil
+}
+
+func (e *AuthorizedExecutor) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
+	if e == nil || e.authorizer == nil || e.executor == nil {
+		return ExecutionResult{}, ErrDisabled
+	}
+	if err := e.authorizer.Authorize(ctx, input); err != nil {
+		return ExecutionResult{}, err
+	}
+	return e.executor.Execute(ctx, input)
+}
+
+// PostgresExecutionAuthorizer revalidates the persisted Tool Run, policy
+// decision, Task, Agent Run, active authorization and exact target scope at
+// the last privileged boundary, immediately before Docker is invoked.
+type PostgresExecutionAuthorizer struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresExecutionAuthorizer(pool *pgxpool.Pool) (*PostgresExecutionAuthorizer, error) {
+	if pool == nil {
+		return nil, errors.New("PostgreSQL pool is required for Kali execution authorization")
+	}
+	return &PostgresExecutionAuthorizer{pool: pool}, nil
+}
+
+func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input ExecutionInput) error {
+	if a == nil || a.pool == nil {
+		return ErrExecutionNotAuthorized
+	}
+	if err := validateExecution(input); err != nil {
+		return err
+	}
+	targetType, normalizedTarget, err := parseAuthorizedTargetRef(input.TargetRef, input.Target)
+	if err != nil {
+		return err
+	}
+
+	var allowed bool
+	err = a.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM tool_runs tool_run
+			JOIN policy_decisions decision
+			  ON decision.id = tool_run.policy_decision_id
+			 AND decision.project_id = tool_run.project_id
+			JOIN tasks task
+			  ON task.id = tool_run.task_id
+			 AND task.project_id = tool_run.project_id
+			JOIN agent_runs agent_run
+			  ON agent_run.id = tool_run.agent_run_id
+			 AND agent_run.project_id = tool_run.project_id
+			 AND agent_run.task_id = task.id
+			 AND agent_run.runtime_run_id = task.runtime_run_id
+			JOIN task_leases task_lease
+			  ON task_lease.task_id = task.id
+			 AND task_lease.project_id = task.project_id
+			 AND task_lease.agent_run_id = agent_run.id
+			 AND task_lease.leased_until > NOW()
+			 AND task_lease.lease_generation = task.lease_generation
+			JOIN runtime_runs runtime_run
+			  ON runtime_run.id = task.runtime_run_id
+			 AND runtime_run.project_id = task.project_id
+			JOIN engagements engagement
+			  ON engagement.id = task.engagement_id
+			 AND engagement.project_id = task.project_id
+			JOIN authorizations authorization
+			  ON authorization.id = engagement.authorization_id
+			 AND authorization.project_id = engagement.project_id
+			JOIN projects project
+			  ON project.id = task.project_id
+			WHERE tool_run.id = $1
+			  AND tool_run.policy_decision_id = $2
+			  AND tool_run.project_id = $3
+			  AND tool_run.engagement_id = $4
+			  AND tool_run.task_id = $5
+			  AND tool_run.agent_run_id = $6
+			  AND tool_run.capability_key = 'web.tcp_service_fingerprint'
+			  AND tool_run.status = 'RUNNING'
+			  AND tool_run.target_refs = jsonb_build_array($7::text)
+			  AND decision.target_refs = tool_run.target_refs
+			  AND decision.capability_key = tool_run.capability_key
+			  AND decision.decision = 'AUTO_ALLOWED'
+			  AND decision.effect_class = 'CONTROLLED_ACTIVE'
+			  AND decision.risk_class = 'R1'
+			  AND task.status = 'RUNNING'
+			  AND task.target_refs @> tool_run.target_refs
+			  AND task.required_capabilities @> '["web.tcp_service_fingerprint"]'::jsonb
+			  AND agent_run.capability_snapshot @> '["web.tcp_service_fingerprint"]'::jsonb
+			  AND agent_run.status IN ('INITIALIZING', 'RUNNING', 'WAITING_TOOL')
+			  AND runtime_run.status = 'RUNNING'
+			  AND engagement.status IN ('READY', 'RUNNING')
+			  AND project.status = 'ACTIVE'
+			  AND authorization.status = 'ACTIVE'
+			  AND authorization.confirmed_at IS NOT NULL
+			  AND authorization.confirmed_by_user_id IS NOT NULL
+			  AND authorization.valid_from <= NOW()
+			  AND (authorization.valid_until IS NULL OR authorization.valid_until > NOW())
+			  AND EXISTS (
+				  SELECT 1
+				  FROM authorization_scopes included
+				  WHERE included.project_id = task.project_id
+				    AND included.authorization_id = authorization.id
+				    AND included.scope_action = 'INCLUDE'
+				    AND UPPER(included.target_type) = $8
+				    AND LOWER(RTRIM(included.normalized_value, '.')) = $9
+			  )
+			  AND NOT EXISTS (
+				  SELECT 1
+				  FROM authorization_scopes excluded
+				  WHERE excluded.project_id = task.project_id
+				    AND excluded.authorization_id = authorization.id
+				    AND excluded.scope_action = 'EXCLUDE'
+				    AND (
+						(
+							$8 = 'IP'
+							AND UPPER(excluded.target_type) = 'IP'
+							AND LOWER(RTRIM(excluded.normalized_value, '.')) = $9
+						)
+						OR
+						(
+							$8 IN ('DOMAIN', 'SUBDOMAIN')
+							AND UPPER(excluded.target_type) IN ('DOMAIN', 'SUBDOMAIN')
+							AND (
+								$9 = LOWER(RTRIM(excluded.normalized_value, '.'))
+								OR $9 LIKE '%.' || LOWER(RTRIM(excluded.normalized_value, '.'))
+							)
+						)
+				    )
+			  )
+		)
+	`, input.ToolRunID, input.PolicyDecisionID, input.ProjectID,
+		input.EngagementID, input.TaskID, input.AgentRunID, input.TargetRef,
+		targetType, normalizedTarget).Scan(&allowed)
+	if err != nil {
+		return fmt.Errorf("revalidate Kali Tool Run authorization: %w", err)
+	}
+	if !allowed {
+		return ErrExecutionNotAuthorized
+	}
+	return nil
+}
+
+func parseAuthorizedTargetRef(targetRef, target string) (string, string, error) {
+	parts := strings.SplitN(strings.TrimSpace(targetRef), ":", 2)
+	if len(parts) != 2 {
+		return "", "", ErrInvalidExecution
+	}
+	targetType := strings.ToUpper(strings.TrimSpace(parts[0]))
+	refValue := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(parts[1]), "."))
+	normalizedTarget := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(target), "."))
+	switch targetType {
+	case "IP":
+		ip := net.ParseIP(target)
+		if ip == nil || ip.To4() == nil {
+			return "", "", ErrInvalidExecution
+		}
+		normalizedTarget = ip.To4().String()
+		refIP := net.ParseIP(refValue)
+		if refIP == nil || refIP.To4() == nil || refIP.To4().String() != normalizedTarget {
+			return "", "", ErrInvalidExecution
+		}
+		refValue = refIP.To4().String()
+	case "DOMAIN", "SUBDOMAIN":
+		if refValue == "" || refValue != normalizedTarget {
+			return "", "", ErrInvalidExecution
+		}
+	default:
+		return "", "", ErrInvalidExecution
+	}
+	return targetType, normalizedTarget, nil
+}
