@@ -14,8 +14,10 @@ import (
 	"github.com/shihao101/guiche/internal/database/migrate"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
+	"github.com/shihao101/guiche/internal/knowledge"
 	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/internal/platform/config"
+	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/toolgateway"
@@ -116,12 +118,33 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	projectStorage, err := project.NewStorageManager(cfg.ProjectStorageRoots)
+	if err != nil {
+		return fmt.Errorf("initialize Project storage for Agent context: %w", err)
+	}
+	projectRepository, err := project.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	projectService, err := project.NewService(projectRepository, projectStorage)
+	if err != nil {
+		return err
+	}
+	knowledgeRepository, err := knowledge.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	knowledgeService, err := knowledge.NewService(knowledgeRepository, projectService)
+	if err != nil {
+		return err
+	}
 	agentWorker, err := runtime.NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, runtime.AgentTaskWorkerConfig{
 		WorkerID: workerID + "-agents", LeaseSeconds: 45, PollInterval: time.Second, Logger: logger,
 	})
 	if err != nil {
 		return err
 	}
+	agentWorker.SetKnowledgeService(knowledgeService)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
