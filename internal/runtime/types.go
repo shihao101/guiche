@@ -66,7 +66,7 @@ type PlanningContext struct {
 	IncludedScopes        []AuthorizationTarget
 	ExcludedScopes        []AuthorizationTarget
 	AvailableAgentProfiles []AgentProfileDefinition
-	AvailableCapabilities []CapabilityDefinition
+	AvailableCapabilities []PlanningCapabilityDefinition
 }
 
 type AgentProfileDefinition struct {
@@ -78,7 +78,7 @@ type AgentProfileDefinition struct {
 	BudgetDefaults map[string]int64 `json:"budget_defaults"`
 }
 
-type CapabilityDefinition struct {
+type PlanningCapabilityDefinition struct {
 	Key string `json:"key"`
 	Name string `json:"name"`
 	Description string `json:"description"`
