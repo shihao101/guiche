@@ -113,8 +113,8 @@ func TestKaliFingerprintRejectsExcludedAndUnsupportedScope(t *testing.T) {
 		TargetType: "IP_RANGE", TargetValue: "192.0.2.0/24", NormalizedValue: "192.0.2.0/24",
 	}}
 	request.TargetRefs = []string{"IP_RANGE:192.0.2.0/24"}
-	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("IP range is not a supported single host target, got %v", err)
+	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrTargetNotAuthorized) {
+		t.Fatalf("IP range is not an authorized single-host scope, got %v", err)
 	}
 	if executor.calls != 0 {
 		t.Fatalf("executor must not be called for rejected scope, calls=%d", executor.calls)
