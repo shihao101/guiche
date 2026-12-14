@@ -105,6 +105,9 @@ ALTER TABLE tasks
     ADD CONSTRAINT fk_tasks_plan_revision
         FOREIGN KEY (plan_revision_id, runtime_run_id, project_id)
         REFERENCES plan_revisions(id, runtime_run_id, project_id);
+ALTER TABLE tasks
+    ADD CONSTRAINT chk_task_plan_revision_requires_runtime_run
+        CHECK (plan_revision_id IS NULL OR runtime_run_id IS NOT NULL);
 
 CREATE INDEX idx_tasks_runtime_run
     ON tasks(runtime_run_id, status, created_at)
