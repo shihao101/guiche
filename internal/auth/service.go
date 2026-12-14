@@ -131,11 +131,15 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 }
 
 // GetCaptchaImage returns an image only while its challenge is pending and unexpired.
-func (s *Service) GetCaptchaImage(ctx context.Context, challengeID string) ([]byte, error) {
-	if strings.TrimSpace(challengeID) == "" {
-		return nil, errors.New("CAPTCHA challenge ID is required")
+func (s *Service) GetCaptchaImage(ctx context.Context, challengeID string, clientBinding string) ([]byte, error) {
+	if strings.TrimSpace(challengeID) == "" || strings.TrimSpace(clientBinding) == "" {
+		return nil, errors.New("CAPTCHA challenge ID and client binding are required")
 	}
-	return s.repository.GetCaptchaImage(ctx, challengeID)
+	bindingHash, err := ClientBindingFingerprint(s.config.HMACKey, clientBinding)
+	if err != nil {
+		return nil, err
+	}
+	return s.repository.GetCaptchaImage(ctx, challengeID, bindingHash)
 }
 
 func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, error) {
