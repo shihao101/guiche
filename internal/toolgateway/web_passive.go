@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -108,11 +109,24 @@ func webTargetURL(reference string) (string, error) {
 		return "", errors.New("authorized target reference must be typed")
 	}
 	switch strings.ToUpper(kind) {
-	case "DOMAIN", "SUBDOMAIN", "IP":
+	case "IP":
+		ip := net.ParseIP(value)
+		if ip == nil {
+			return "", errors.New("IP target reference must contain a valid IPv4 or IPv6 address")
+		}
+		if ip.To4() == nil {
+			return "https://[" + ip.String() + "]/", nil
+		}
+		return "https://" + ip.String() + "/", nil
+	case "DOMAIN", "SUBDOMAIN":
 		if value == "" || strings.ContainsAny(value, "/?#@") {
 			return "", errors.New("domain target reference is not an exact host")
 		}
-		return "https://" + value + "/", nil
+		parsed, err := url.Parse("https://" + value)
+		if err != nil || parsed.Hostname() == "" || parsed.Port() != "" || parsed.User != nil || parsed.Path != "" {
+			return "", errors.New("domain target reference must be a hostname without port or URL components")
+		}
+		return parsed.String() + "/", nil
 	case "URL", "API_ENDPOINT":
 		parsed, err := url.Parse(value)
 		if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" ||
