@@ -57,8 +57,11 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 	// Target, executable, flags, port range and timeout are all source-controlled.
 	// Model-supplied Parameters are intentionally not forwarded to the executor.
 	result, err := h.executor.Execute(ctx, dockerexec.ExecutionInput{
-		RequestID:    request.RequestID,
-		ProjectID:    request.ProjectID,
+		RequestID:        request.RequestID,
+		ToolRunID:        request.ToolRunID,
+		PolicyDecisionID: request.PolicyDecisionID,
+		TargetRef:        request.TargetRefs[0],
+		ProjectID:        request.ProjectID,
 		EngagementID: request.EngagementID,
 		TaskID:       request.TaskID,
 		AgentRunID:   request.AgentRunID,
