@@ -1,51 +1,53 @@
 # 鬼車 V1.0 实施状态
 
-当前阶段：P0 / P1 工程基线、P2 PostgreSQL 和 P3 认证基础实现并行推进
-研发分支：work/v1.0-foundation
+当前研发分支：`work/v1.0-dynamic-agent-profile`
+当前交付载体：Draft PR [#7](https://github.com/shihao101/guiche/pull/7)
 最后更新：2026-12-14
 
 ## 总体状态
 
-| 阶段 | 内容 | 状态 |
-|---|---|---|
-| P0 | 项目工程基线 | IN_PROGRESS |
-| P1 | 基础设施和服务启动 | IN_PROGRESS |
-| P2 | 领域模型与 PostgreSQL 18 持久化 | IN_PROGRESS |
-| P3 | 身份认证与访问控制 | IN_PROGRESS |
-| P4 | Workspace、Project、Engagement | NOT_STARTED |
-| P5 | 授权与资产基础 | NOT_STARTED |
-| P6 | Model Gateway | NOT_STARTED |
-| P7 | AI Orchestrator | NOT_STARTED |
-| P8 | Agent Runtime | NOT_STARTED |
-| P9 | Skill 与 Knowledge | NOT_STARTED |
-| P10 | Policy Engine | IN_PROGRESS |
-| P11 | Scheduler 与 Tool Gateway | NOT_STARTED |
-| P12 | Docker、Kali 与 Executor | NOT_STARTED |
-| P13 | 六大领域能力 | NOT_STARTED |
-| P14 | Evidence、Finding、Coverage、Report | IN_PROGRESS |
-| P15 | Web UI 联调与发布验收 | NOT_STARTED |
+**当前结论：IN_PROGRESS / NOT READY。** 本分支不是从零空仓库重建，而是在已有 Go / React / Python 代码与 23 份规范之上补齐真实执行和运行时缺口。任何实现代码、Mock 结果或单次 CI 成功都不等于 V1.0 发布完成。
 
-## 已写入研发分支的实现
+| 阶段 | 内容 | 当前状态 | 说明 |
+|---|---|---|---|
+| P0 | 工程基线与 CI | IN_PROGRESS | Go、Python、Web、PG18 在提交 `9de4376` 的完整流水线通过；当前 HEAD 的新一轮流水线仍在验证 |
+| P1 | 配置、服务生命周期、基础设施 | IN_PROGRESS | 配置和健康检查已存在；Docker/Kali 需要安装部署与运行 E2E |
+| P2 | PostgreSQL 18 数据模型 | IN_PROGRESS | 27 组 Up Migration；PG18 完整迁移/完整性测试在 `9de4376` 通过，当前 HEAD 重跑中 |
+| P3 | 认证与访问控制 | IN_PROGRESS | Argon2id、图形 CAPTCHA、Session/CSRF API 已实现；浏览器认证 E2E 未验收 |
+| P4 | Workspace / Project / Engagement | IN_PROGRESS | 领域模型和部分 API 已有，完整用户操作链仍需验收 |
+| P5 | 授权 / 资产 / Scope | IN_PROGRESS | 授权模型与资产 API/UI 已有；授权生命周期、解析边界和跨层一致性仍需 E2E |
+| P6 | Model Gateway | IN_PROGRESS | 模型供应商/模型路由基础已实现；需验证真实供应商兼容和失败回退 |
+| P7 | AI Orchestrator | IN_PROGRESS | LLM 计划生成、计划校验、计划保存和运行调度基础已实现；持续自主重规划需更多 E2E |
+| P8 | Agent Runtime | IN_PROGRESS | 固定 Agent + Run 作用域动态专业化 Profile、租约、快照和预算开始接通；递归子 Agent 委派尚未实现 |
+| P9 | Skill / Capability / Knowledge / Memory | IN_PROGRESS | 注册、检索和部分调用链已实现；动态选择、版本、作用域与生命周期需整体验收 |
+| P10 | Policy Engine | IN_PROGRESS | 拒绝优先的 R0/R1/R2/R3 策略评估已实现；所有工具入口仍需绕过和集成测试 |
+| P11 | Scheduler / Tool Gateway | IN_PROGRESS | Tool Gateway 是内置工具执行入口；任务调度、回收、预算和真实工具闭环需压力测试 |
+| P12 | Docker / Kali / Executor | IN_PROGRESS | 已加入 digest-pinned 隔离 Kali 容器和固定 TCP Top-100 Nmap 能力；不是通用 Shell，也不是完整工具目录 |
+| P13 | 六大领域能力 | IN_PROGRESS | 六领域当前以基础只读/静态能力为主；只有 Web 增加一个受限 R1 TCP 服务指纹能力，不能宣称六领域实战能力均已完成 |
+| P14 | Evidence / Finding / Coverage / Report | IN_PROGRESS | Evidence、LLM Finding Judge、Coverage 和报告上下文存在；全链路业务 E2E 与格式验收未完成 |
+| P15 | 中文 Web 工作台与发布验收 | IN_PROGRESS | 资产 UI 等已接入；三栏指挥中心、SSE 事件流和全业务操作仍需完整验收 |
 
-- [x] 核实 23 份规范文档编号连续。
-- [x] 创建隔离开发分支并保持 main 规范基线不变。
-- [x] 建立 Go Module、服务入口、配置校验、HTTP 生命周期和健康端点代码。
-- [x] 建立 React + TypeScript 纵向优先中文工作台骨架。
-- [x] 建立 Python 严格请求信封协议；未知操作默认拒绝。
-- [x] 建立 Go Policy Engine 第一版确定性评估器与单元测试。
-- [x] 建立 000001～000013 共 13 组 PostgreSQL Migration 文件。
-- [x] 建立嵌入式 Migration Runner、advisory lock、事务与 SHA-256 校验。
-- [x] 建立人工对话控制台 Human Message 来源门禁数据库触发器。
-- [x] 建立 PostgreSQL 18 CI integration job 和关键约束集成测试。
-- [ ] CI 绿色运行结果和 go.sum / package-lock 仍待确认。
-- [ ] Migration 尚未在真实 PostgreSQL 18 环境执行确认。
-- [x] 建立 Argon2id 密码哈希、8 位最小密码策略、图形验证码生成与一次性校验、服务端 Session Repository。
-- [x] 建立首次管理员交互式 CLI 初始化入口；无默认账号密码，明文密码不作为命令行参数。
-- [x] 认证 HTTP 路由已接入 API 服务：CAPTCHA/PNG、登录、Session 查询、CSRF 退出；API 启动连接 PostgreSQL 并检查 Schema 版本。
-- [x] CAPTCHA PNG 只允许相同客户端绑定读取，并在一次性消费或到期后禁止读取。
-- [x] CAPTCHA 创建按 IP + 10 分钟窗口限速，使用 PostgreSQL advisory lock 防止并发绕过。
-- [ ] 认证 HTTP 全链路尚待 PostgreSQL 18 集成与浏览器 E2E 验收；Workspace/Project API、Model Gateway、Agent Runtime、Tool Gateway 尚未接通。
+## 本分支已落地的关键增量
 
-## 验收状态
+- [x] 项目资产 Repository、Service、HTTP API 与前端资产列表/编辑入口。
+- [x] Docker Engine 执行管理器和受限 Kali 容器生命周期。
+- [x] Kali 镜像摘要固定、容器资源限制、只读根文件系统、能力丢弃和任务后清理。
+- [x] 一个固定工具能力：单个明确授权主机的 TCP Top-100 服务指纹；不允许模型传入命令、可执行文件、Nmap flags 或任意参数。
+- [x] PostgreSQL 000026 注册 R1 Kali 能力；Planner 计划目录只允许 R0 或成对的 CONTROLLED_ACTIVE/R1，Tool Gateway 执行前仍重新运行 Policy、授权与预算检查。
+- [x] 项目/Run 作用域动态 Agent Profile：从全局静态基础 Definition 继承 Schema、Skill、Capability 与预算；能力/预算只可收窄。
+- [x] 动态 Profile 与任务在同一事务保存；相同 Run/Task/Proposal 幂等；不能被其他项目或 Run 发现。
+- [x] Agent Run 持久化 Profile / Capability / Budget 快照，执行阶段优先使用不可变快照。
+- [x] Task 工具调用预算、模型调用预算、执行时长和输出大小开始按 Profile 限制；当前 HEAD 的实现待本轮 CI 最终确认。
+- [x] 新增动态 Profile 校验、身份幂等、预算映射和 R0/R1 计划边界单元测试。
 
-当前没有宣称任何完整业务模块达到 VERIFIED。代码已写入不等于真实测试通过；CI pending、缺少运行环境和真实依赖的任务继续保持待验证状态。
+## 尚未达到 V1.0 的关键点
+
+- 动态 Agent 目前是“每 Task 专业化 Profile + 独立 Agent Run”，不是任意递归子 Agent 委派；创建深度、Agent 数量、跨 Agent 消息和生命周期回收仍待完成。
+- Kali 目前只有一个固定 Nmap TCP Top-100 Profile；Web/API/云/APP/小程序/LLM 的完整主动测试能力、工具自动安装/版本依赖和真实覆盖矩阵未完成。
+- Kali 直连/代理的产品级配置、全链路执行审计、部署安全与真实目标验证仍需独立验收。
+- 项目、授权、模型、Orchestrator、Agent、Evidence、Finding Judge、Coverage、Report、SSE UI 尚无一次完整真实环境 E2E 证据。
+- PR #7 仍为 Draft，尚未合并到 `main`，不能发布 V1.0。
+
+## 验收原则
+
+未执行的测试保持 NOT_RUN / PENDING；失败的测试必须保留日志和修复提交；只有当前 HEAD 对应的 Go、Python、Web、PostgreSQL 18、真实 Docker/Kali 和完整业务 E2E 全部通过后，才允许讨论 V1.0 VERIFIED。
