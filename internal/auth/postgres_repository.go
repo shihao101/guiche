@@ -209,7 +209,7 @@ func (r *PostgresRepository) IsLoginRateLimited(
 		FROM auth_login_attempts
 		WHERE ip_address = $1
 		  AND outcome <> 'SUCCESS'
-		  AND attempted_at >= NOW() - $2::interval
+		  AND attempted_at >= NOW() - ($2 * INTERVAL '1 second')
 	`, ipAddress, int64(rateLimitWindow.Seconds())).Scan(&ipFailures)
 	if err != nil {
 		return false, fmt.Errorf("count IP login failures: %w", err)
