@@ -32,8 +32,8 @@ func NewStaticArtifactReviewHandler(store EvidenceReader) (*StaticArtifactReview
 func (h *StaticArtifactReviewHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
 	if h == nil || h.evidence == nil || len(request.Evidence) == 0 {
 		return json.Marshal(map[string]any{
-			"status": "BLOCKED_NO_EVIDENCE",
-			"summary": "No user-supplied evidence was attached to this task.",
+			"status":      "BLOCKED_NO_EVIDENCE",
+			"summary":     "No user-supplied evidence was attached to this task.",
 			"limitations": []string{"This capability does not download packages, enumerate cloud APIs, or access unauthorised systems."},
 		})
 	}
@@ -63,9 +63,9 @@ func (h *StaticArtifactReviewHandler) Execute(ctx context.Context, request Reque
 		results = append(results, review)
 	}
 	return json.Marshal(map[string]any{
-		"status": "ANALYZED",
-		"capability": request.CapabilityKey,
-		"evidence_count": len(results),
+		"status":           "ANALYZED",
+		"capability":       request.CapabilityKey,
+		"evidence_count":   len(results),
 		"evidence_reviews": results,
 		"limitations": []string{
 			"Results are static observations about user-provided files.",
@@ -132,14 +132,14 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 		}
 	}
 	return map[string]any{
-		"status": "SCHEMA_PARSED",
-		"api_title": nestedString(document, "info", "title"),
-		"api_version": nestedString(document, "info", "version"),
-		"path_count": len(paths),
-		"operation_count": len(operations),
-		"operations": operations[:min(len(operations), 120)],
+		"status":                               "SCHEMA_PARSED",
+		"api_title":                            nestedString(document, "info", "title"),
+		"api_version":                          nestedString(document, "info", "version"),
+		"path_count":                           len(paths),
+		"operation_count":                      len(operations),
+		"operations":                           operations[:min(len(operations), 120)],
 		"operations_without_declared_security": withoutSecurity[:min(len(withoutSecurity), 120)],
-		"security_scheme_count": nestedMapLength(document, "components", "securitySchemes"),
+		"security_scheme_count":                nestedMapLength(document, "components", "securitySchemes"),
 	}, nil
 }
 
@@ -174,10 +174,10 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 		}
 	})
 	return map[string]any{
-		"status": "CONFIGURATION_PARSED",
+		"status":            "CONFIGURATION_PARSED",
 		"observation_count": len(warnings),
-		"observations": warnings[:min(len(warnings), 200)],
-		"note": "These are static configuration observations, not confirmed exploitable vulnerabilities.",
+		"observations":      warnings[:min(len(warnings), 200)],
+		"note":              "These are static configuration observations, not confirmed exploitable vulnerabilities.",
 	}, nil
 }
 
@@ -241,13 +241,13 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	subPackages := config["subPackages"]
 	requestDomains := config["requestDomains"]
 	return map[string]any{
-		"status": "MINI_PROGRAM_CONFIG_PARSED",
+		"status":     "MINI_PROGRAM_CONFIG_PARSED",
 		"page_count": len(pages), "pages": pages[:min(len(pages), 100)],
-		"subpackages_present": subPackages != nil,
+		"subpackages_present":         subPackages != nil,
 		"request_domain_declarations": requestDomains,
-		"url_check_disabled": config["urlCheck"] == false,
-		"debug_enabled": config["debug"] == true,
-		"source_evidence": record.ID,
+		"url_check_disabled":          config["urlCheck"] == false,
+		"debug_enabled":               config["debug"] == true,
+		"source_evidence":             record.ID,
 	}, nil
 }
 
@@ -270,18 +270,17 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 		observations = append(observations, "No explicit guardrail or moderation configuration was found.")
 	}
 	return map[string]any{
-		"status": "LLM_CONFIG_PARSED",
-		"provider_declared": findStringValue(config, "provider", "model_provider") != "",
-		"model_declared": findStringValue(config, "model", "model_name") != "",
-		"system_prompt_bytes": len(prompt),
-		"tool_configuration_present": tools != nil,
+		"status":                          "LLM_CONFIG_PARSED",
+		"provider_declared":               findStringValue(config, "provider", "model_provider") != "",
+		"model_declared":                  findStringValue(config, "model", "model_name") != "",
+		"system_prompt_bytes":             len(prompt),
+		"tool_configuration_present":      tools != nil,
 		"guardrail_configuration_present": guardrails != nil,
-		"observations": observations,
-		"prompt_excerpt": safeExcerpt(prompt, 1200),
-		"note": "Configuration observations do not prove a model is exploitable; runtime testing requires separately authorized test cases.",
+		"observations":                    observations,
+		"prompt_excerpt":                  safeExcerpt(prompt, 1200),
+		"note":                            "Configuration observations do not prove a model is exploitable; runtime testing requires separately authorized test cases.",
 	}, nil
 }
-
 
 func nestedString(root map[string]any, keys ...string) string {
 	var current any = root

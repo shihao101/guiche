@@ -46,8 +46,8 @@ func (h *CoverageReviewHandler) Execute(ctx context.Context, request Request) ([
 	}
 	return json.Marshal(map[string]any{
 		"status": "COVERAGE_READ",
-		"items": items,
-		"note": "Coverage state is read from PostgreSQL; the model cannot rewrite statuses through this capability.",
+		"items":  items,
+		"note":   "Coverage state is read from PostgreSQL; the model cannot rewrite statuses through this capability.",
 	})
 }
 
@@ -55,13 +55,13 @@ type ReportDraftHandler struct{}
 
 func (ReportDraftHandler) Execute(_ context.Context, request Request) ([]byte, error) {
 	return json.Marshal(map[string]any{
-		"status": "REPORT_DRAFT_CONTEXT_READY",
-		"project_id": request.ProjectID,
-		"engagement_id": request.EngagementID,
-		"task_id": request.TaskID,
-		"task_title": request.TaskTitle,
+		"status":             "REPORT_DRAFT_CONTEXT_READY",
+		"project_id":         request.ProjectID,
+		"engagement_id":      request.EngagementID,
+		"task_id":            request.TaskID,
+		"task_title":         request.TaskTitle,
 		"authorized_targets": request.TargetRefs,
-		"message": "The report generator may only summarize existing evidence and candidate findings; it must not upgrade finding status.",
+		"message":            "The report generator may only summarize existing evidence and candidate findings; it must not upgrade finding status.",
 	})
 }
 

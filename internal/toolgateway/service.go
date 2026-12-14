@@ -20,10 +20,10 @@ import (
 var (
 	ErrInvalidRequest       = errors.New("tool execution request is invalid")
 	ErrCapabilityNotAllowed = errors.New("capability is not allowed by this task")
-	ErrTargetNotAuthorized = errors.New("tool target is outside the active authorization scope")
-	ErrBudgetExhausted     = errors.New("tool execution budget exhausted")
-	ErrPolicyDenied        = errors.New("tool execution was denied by Policy Engine")
-	ErrToolUnavailable     = errors.New("registered tool handler is unavailable")
+	ErrTargetNotAuthorized  = errors.New("tool target is outside the active authorization scope")
+	ErrBudgetExhausted      = errors.New("tool execution budget exhausted")
+	ErrPolicyDenied         = errors.New("tool execution was denied by Policy Engine")
+	ErrToolUnavailable      = errors.New("registered tool handler is unavailable")
 )
 
 type Service struct {
@@ -76,9 +76,9 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 	}
 	handler, handlerAvailable := s.registry.Get(definition.ToolKey)
 	inputSummary, _ := json.Marshal(map[string]any{
-		"target_refs": request.TargetRefs,
+		"target_refs":    request.TargetRefs,
 		"parameter_keys": sortedKeys(request.Parameters),
-		"evidence_ids": evidenceIDs(request.Evidence),
+		"evidence_ids":   evidenceIDs(request.Evidence),
 	})
 
 	runID, err := identity.NewUUID()
@@ -102,23 +102,23 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 	risk := riskFromValue(definition.RiskClass)
 	policyInput := policy.EvaluationInput{
 		PrincipalAuthenticated: principalActive,
-		ProjectActive: projectActive,
-		AuthorizationActive: authActive,
-		CapabilityRegistered: definition.CapabilityID != "",
-		ToolRegistered: definition.ToolID != "" && handlerAvailable,
-		BudgetAvailable: budgetAvailable,
-		ProjectID: request.ProjectID,
-		AuthorizationID: request.AuthorizationID,
-		EngagementID: request.EngagementID,
-		TaskID: request.TaskID,
-		AgentRunID: request.AgentRunID,
-		CapabilityKey: request.CapabilityKey,
-		OperationClass: operation,
-		RiskClass: risk,
-		TargetRefs: request.TargetRefs,
-		AuthorizedRefs: authorizedRefs,
-		ParametersHash: hex.EncodeToString(parametersHash[:]),
-		EvaluatedAt: time.Now().UTC(),
+		ProjectActive:          projectActive,
+		AuthorizationActive:    authActive,
+		CapabilityRegistered:   definition.CapabilityID != "",
+		ToolRegistered:         definition.ToolID != "" && handlerAvailable,
+		BudgetAvailable:        budgetAvailable,
+		ProjectID:              request.ProjectID,
+		AuthorizationID:        request.AuthorizationID,
+		EngagementID:           request.EngagementID,
+		TaskID:                 request.TaskID,
+		AgentRunID:             request.AgentRunID,
+		CapabilityKey:          request.CapabilityKey,
+		OperationClass:         operation,
+		RiskClass:              risk,
+		TargetRefs:             request.TargetRefs,
+		AuthorizedRefs:         authorizedRefs,
+		ParametersHash:         hex.EncodeToString(parametersHash[:]),
+		EvaluatedAt:            time.Now().UTC(),
 	}
 	decision := s.policy.Evaluate(policyInput)
 	if err := s.persistPolicyDecision(ctx, decisionID, request, definition, decision); err != nil {
@@ -182,7 +182,7 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 	evidenceRecord, err := s.evidence.Save(ctx, evidence.SaveInput{
 		ProjectID: request.ProjectID, EngagementID: request.EngagementID, TaskID: request.TaskID,
 		SourceType: "TOOL_OUTPUT", SourceRef: runID, Title: title,
-		Summary: "Structured output from a registered read-only Tool Gateway handler.",
+		Summary:     "Structured output from a registered read-only Tool Gateway handler.",
 		ContentType: "application/json", Content: output,
 	})
 	if err != nil {

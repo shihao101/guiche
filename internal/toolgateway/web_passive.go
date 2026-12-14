@@ -81,17 +81,17 @@ func (WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) (
 	}
 	result := map[string]any{
 		"target_ref": request.TargetRefs[0],
-		"request": map[string]string{"method": "GET", "path": "/", "redirects_followed": "0"},
+		"request":    map[string]string{"method": "GET", "path": "/", "redirects_followed": "0"},
 		"response": map[string]any{
-			"status_code": response.StatusCode,
-			"final_url": response.Request.URL.String(),
-			"headers": headers,
-			"body_sha256": hex.EncodeToString(hash[:]),
-			"body_bytes": len(body),
-			"body_truncated": truncated,
-			"html_title": title,
+			"status_code":      response.StatusCode,
+			"final_url":        response.Request.URL.String(),
+			"headers":          headers,
+			"body_sha256":      hex.EncodeToString(hash[:]),
+			"body_bytes":       len(body),
+			"body_truncated":   truncated,
+			"html_title":       title,
 			"meta_description": description,
-			"body_excerpt": safeExcerpt(content, 2500),
+			"body_excerpt":     safeExcerpt(content, 2500),
 		},
 		"limitations": []string{
 			"Only one HTTPS GET request to the exact authorized origin was sent.",

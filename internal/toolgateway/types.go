@@ -9,39 +9,39 @@ import (
 )
 
 type TargetScope struct {
-	TargetType string
-	TargetValue string
+	TargetType      string
+	TargetValue     string
 	NormalizedValue string
 }
 
 type Request struct {
-	RequestID          string
-	RuntimeRunID       string
-	ProjectID          string
-	EngagementID       string
-	TaskID             string
-	AgentRunID         string
-	OwnerUserID        string
-	AuthorizationID    string
-	TaskTitle          string
-	TaskDescription    string
-	Domain             string
-	CapabilityKey      string
+	RequestID            string
+	RuntimeRunID         string
+	ProjectID            string
+	EngagementID         string
+	TaskID               string
+	AgentRunID           string
+	OwnerUserID          string
+	AuthorizationID      string
+	TaskTitle            string
+	TaskDescription      string
+	Domain               string
+	CapabilityKey        string
 	RequiredCapabilities []string
-	TargetRefs         []string
-	TaskTargetRefs     []string
-	IncludedScopes     []TargetScope
-	ExcludedScopes    []TargetScope
-	Evidence           []evidence.Record
-	Parameters         map[string]any
+	TargetRefs           []string
+	TaskTargetRefs       []string
+	IncludedScopes       []TargetScope
+	ExcludedScopes       []TargetScope
+	Evidence             []evidence.Record
+	Parameters           map[string]any
 }
 
 type Result struct {
-	ToolRunID   string          `json:"tool_run_id"`
-	CapabilityKey string        `json:"capability_key"`
-	EvidenceID  string          `json:"evidence_id"`
-	Output      json.RawMessage `json:"output"`
-	Duration    time.Duration   `json:"duration"`
+	ToolRunID     string          `json:"tool_run_id"`
+	CapabilityKey string          `json:"capability_key"`
+	EvidenceID    string          `json:"evidence_id"`
+	Output        json.RawMessage `json:"output"`
+	Duration      time.Duration   `json:"duration"`
 }
 
 type Handler interface {
