@@ -58,6 +58,7 @@ type RunLease struct {
 
 type PlanningContext struct {
 	Run             RuntimeRun
+	TurnID          string
 	EngagementName  string
 	EngagementDescription string
 	Domains         []string
