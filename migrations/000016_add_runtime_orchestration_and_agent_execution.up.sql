@@ -114,22 +114,9 @@ CREATE INDEX idx_tasks_runtime_run
     ON tasks(runtime_run_id, status, created_at)
     WHERE runtime_run_id IS NOT NULL;
 
-CREATE TABLE task_leases (
-    task_id UUID PRIMARY KEY,
-    project_id UUID NOT NULL,
-    worker_id TEXT NOT NULL,
-    lease_token_hash BYTEA NOT NULL,
-    lease_generation BIGINT NOT NULL DEFAULT 1 CHECK (lease_generation > 0),
-    leased_until TIMESTAMPTZ NOT NULL,
-    heartbeat_at TIMESTAMPTZ NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    FOREIGN KEY (task_id, project_id)
-        REFERENCES tasks(id, project_id) ON DELETE CASCADE,
-    CHECK (octet_length(lease_token_hash) = 32)
-);
+ALTER TABLE task_leases
+    ADD COLUMN lease_generation BIGINT NOT NULL DEFAULT 1 CHECK (lease_generation > 0);
 
-CREATE INDEX idx_task_leases_expiry
-    ON task_leases(leased_until);
 
 ALTER TABLE agent_runs
     DROP CONSTRAINT IF EXISTS agent_runs_status_check;
