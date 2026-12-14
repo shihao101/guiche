@@ -87,8 +87,9 @@ func TestAgentDecisionRoundLimitUsesPersistedTaskBudgetAndHardCeiling(t *testing
 	}{
 		{name: "missing limit is one", limits: map[string]int64{}, want: 1},
 		{name: "zero cannot disable safety default", limits: map[string]int64{"max_iterations": 0}, want: 1},
-		{name: "configured task budget", limits: map[string]int64{"max_iterations": 3}, want: 3},
-		{name: "hard ceiling", limits: map[string]int64{"max_iterations": 50}, want: 4},
+		{name: "configured task budget", limits: map[string]int64{"max_iterations": 3, "max_model_calls": 8}, want: 3},
+		{name: "model-call budget preserves analysis pass", limits: map[string]int64{"max_iterations": 4, "max_model_calls": 3}, want: 2},
+		{name: "hard ceiling", limits: map[string]int64{"max_iterations": 50, "max_model_calls": 10}, want: 4},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
