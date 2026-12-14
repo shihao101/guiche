@@ -547,6 +547,26 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err != nil {
 		return fmt.Errorf("persist completed Agent Run: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE control_agent_dispatches
+		SET status = 'COMPLETED', completed_at = NOW()
+		WHERE agent_execution_id = $1 AND project_id = $2
+		  AND status IN ('CREATED', 'QUEUED', 'RUNNING')
+	`, lease.AgentRunID, lease.ProjectID); err != nil {
+		return fmt.Errorf("complete Control Agent Dispatch: %w", err)
+	}
+	if lease.ControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_RUN_COMPLETED", map[string]any{
+				"runtime_run_id": lease.RuntimeRunID,
+				"task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID,
+				"candidate_finding_count": findingCount,
+				"coverage_update_count": coverageCount,
+			}); err != nil {
+			return err
+		}
+	}
 	if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.AgentRunID); err != nil {
 		return err
 	}
@@ -591,8 +611,12 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 			return fmt.Errorf("count failed Runtime tasks: %w", err)
 		}
 		runStatus := "SUCCEEDED"
+		controlStatus := "COMPLETED"
+		controlSummary := fmt.Sprintf("人工指令执行完成。已完成 %d 个 Task，产生 %d 个候选漏洞记录，更新 %d 项测试覆盖。漏洞候选仍需独立判断，未自动确认为漏洞。", 1, findingCount, coverageCount)
 		if failedCount > 0 {
 			runStatus = "FAILED"
+			controlStatus = "FAILED"
+			controlSummary = "人工指令执行失败：至少一个 Agent Task 未能完成。请检查执行事件和错误详情后重试。"
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE runtime_runs
@@ -601,6 +625,10 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		`, lease.RuntimeRunID, lease.ProjectID, runStatus)
 		if err != nil {
 			return fmt.Errorf("complete Runtime Run after all Tasks: %w", err)
+		}
+		if err := completeManualConsoleTurnInTx(ctx, tx, lease.RuntimeRunID,
+			lease.ProjectID, controlStatus, controlSummary); err != nil {
+			return fmt.Errorf("finalize Manual Console Control Turn: %w", err)
 		}
 	}
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
@@ -643,6 +671,14 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err != nil {
 		return fmt.Errorf("persist failed Agent Run: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE control_agent_dispatches
+		SET status = 'FAILED', completed_at = NOW()
+		WHERE agent_execution_id = $1 AND project_id = $2
+		  AND status IN ('CREATED', 'QUEUED', 'RUNNING')
+	`, lease.AgentRunID, lease.ProjectID); err != nil {
+		return fmt.Errorf("fail Control Agent Dispatch: %w", err)
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE runtime_runs
 		SET status = 'FAILED', last_error_code = $2,
@@ -654,6 +690,10 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	}
 	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID); err != nil {
 		return err
+	}
+	if err := completeManualConsoleTurnInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID,
+		"FAILED", "人工指令执行失败："+safeControlInstruction(errorSummary)); err != nil {
+		return fmt.Errorf("finalize failed Manual Console Control Turn: %w", err)
 	}
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_FAILED", "Agent Task 执行失败，Runtime 已停止继续派发。",
