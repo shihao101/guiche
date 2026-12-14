@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { ProjectWorkspace } from "./projects/ProjectWorkspace";
+import { ModelProviderSettings } from "./models/ModelProviderSettings";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
@@ -47,6 +48,7 @@ function Dashboard() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [activePage, setActivePage] = useState("工作台");
 
   return (
     <div className={`app-shell theme-${theme}`}>
@@ -74,11 +76,11 @@ function Dashboard() {
             <div className="nav-group" key={group.section}>
               <div className="nav-heading">{group.section}</div>
               {group.items.map((item) => (
-                <div className={`nav-item ${item === "工作台" ? "nav-item-active" : ""}`} key={item}>
+                <button type="button" className={`nav-item nav-item-button ${item === activePage ? "nav-item-active" : ""}`} key={item} onClick={() => setActivePage(item)}>
                   <Icon name={iconFor(item)} />
                   <span>{item}</span>
                   {item === "AI 对话控制台" && <span className="nav-tag">NEW</span>}
-                </div>
+                </button>
               ))}
             </div>
           ))}
@@ -100,7 +102,7 @@ function Dashboard() {
               <Icon name="menu" />
             </button>
             <div className="breadcrumbs">
-              <span>工作空间</span><Icon name="chevron" /><strong>工作台</strong>
+              <span>平台</span><Icon name="chevron" /><strong>{activePage}</strong>
             </div>
           </div>
           <div className="topbar-actions">
@@ -118,6 +120,10 @@ function Dashboard() {
         </header>
 
         <div className="page-scroll">
+          {activePage === "模型配置" ? (
+            <ModelProviderSettings />
+          ) : (
+            <>
           <section className="welcome-block">
             <div className="eyebrow"><span className="eyebrow-line" /> AI AUTONOMOUS SECURITY OPERATIONS</div>
             <div className="welcome-heading-row">
@@ -181,6 +187,8 @@ function Dashboard() {
             <ProjectWorkspace />
           </section>
 
+            </>
+          )}
           <footer className="page-footer">
             <span>鬼車 V1.0 · AI 主导决策 · Go 强制执行边界</span>
             <span>开发初始化界面，不代表业务能力已验收</span>
