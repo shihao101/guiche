@@ -18,6 +18,10 @@ import (
 	"github.com/shihao101/guiche/internal/toolgateway"
 )
 
+type taskModelBudgetReserver interface {
+	ReserveTaskModelBudget(context.Context, TaskLease, int64, string) (BudgetReservation, error)
+}
+
 type AgentTaskWorker struct {
 	repository    Repository
 	models        ModelClient
@@ -491,8 +495,14 @@ type modelBudgetReservation struct {
 }
 
 func (w *AgentTaskWorker) reserveModelBudget(ctx context.Context, lease TaskLease, phase string, calls, tokens int64) (modelBudgetReservation, error) {
-	call, err := w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_CALLS", calls,
-		"agent:"+lease.AgentRunID+":"+phase+":calls")
+	var call BudgetReservation
+	var err error
+	if budgeter, ok := w.repository.(taskModelBudgetReserver); ok {
+		call, err = budgeter.ReserveTaskModelBudget(ctx, lease, calls, phase)
+	} else {
+		call, err = w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_CALLS", calls,
+			"agent:"+lease.AgentRunID+":"+phase+":calls")
+	}
 	if err != nil {
 		return modelBudgetReservation{}, err
 	}
