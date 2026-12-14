@@ -3,6 +3,9 @@ package agentconsole
 import (
 	"context"
 	"time"
+
+	"github.com/shihao101/guiche/internal/project"
+	"github.com/shihao101/guiche/internal/runtime"
 )
 
 type Conversation struct {
@@ -105,30 +108,12 @@ type Repository interface {
 
 type ProjectAuthorizer interface {
 	CheckProjectPermission(ctx context.Context, userID, projectID string, permissionKeys ...string) error
-	GetProject(ctx context.Context, userID, projectID string) (ProjectInfo, error)
-	ListEngagements(ctx context.Context, userID, projectID string) ([]EngagementInfo, error)
-}
-
-type ProjectInfo struct {
-	ID string
-	WorkspaceID string
-	Status string
-}
-
-type EngagementInfo struct {
-	ID string
-	ProjectID string
-	Status string
+	GetProject(ctx context.Context, userID, projectID string) (project.Project, error)
+	ListEngagements(ctx context.Context, userID, projectID string) ([]project.Engagement, error)
 }
 
 type ManualRunStarter interface {
-	StartManualConsoleRun(ctx context.Context, userID string, input ManualRunInput) (ManualRun, error)
-}
-
-type ManualRunInput struct {
-	ControlTurnID string
-	Objective string
-	IdempotencyKey string
+	StartManualConsoleRun(ctx context.Context, userID string, input runtime.StartManualConsoleRunInput) (runtime.RuntimeRun, error)
 }
 
 type ManualRun struct {
