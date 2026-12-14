@@ -224,7 +224,7 @@ func (c *UnixExecutor) Execute(ctx context.Context, input ExecutionInput) (Execu
 		return ExecutionResult{}, fmt.Errorf("isolated Kali executor returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
 	}
 	var result ExecutionResult
-	if err := json.NewDecoder(io.LimitReader(response.Body, 300*1024)).Decode(&result); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1024*1024)).Decode(&result); err != nil {
 		return ExecutionResult{}, fmt.Errorf("decode isolated Kali executor response: %w", err)
 	}
 	if result.ToolKey != input.ToolKey || result.Target == "" {
