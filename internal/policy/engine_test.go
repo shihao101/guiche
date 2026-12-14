@@ -97,7 +97,8 @@ func TestR2RequiresExplicitAllowlistAndApproval(t *testing.T) {
 	input := baseInput()
 	input.OperationClass = OperationStateChanging
 	input.RiskClass = RiskR2
-	engine := NewEngine("policy-v1", []string{"approved.test.marker"})
+	input.CapabilityKey = "test.state.change"
+	engine := NewEngine("policy-v1", []string{"test.state.change"})
 
 	pending := engine.Evaluate(input)
 	if pending.Type != DecisionApprovalRequired {
@@ -129,7 +130,8 @@ func TestR2ApprovalCannotBeReusedForDifferentParameters(t *testing.T) {
 	input := baseInput()
 	input.OperationClass = OperationStateChanging
 	input.RiskClass = RiskR2
-	engine := NewEngine("policy-v1", []string{"approved.test.marker"})
+	input.CapabilityKey = "test.state.change"
+	engine := NewEngine("policy-v1", []string{"test.state.change"})
 
 	first := engine.Evaluate(input)
 	input.Approval = &ApprovalSnapshot{
