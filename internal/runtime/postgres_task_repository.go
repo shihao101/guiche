@@ -33,7 +33,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	var targetsJSON, capabilitiesJSON []byte
 	err = tx.QueryRow(ctx, `
 		SELECT task.id::text, task.project_id::text, task.runtime_run_id::text,
-		       task.engagement_id::text, run.owner_user_id::text,
+		       task.engagement_id::text, COALESCE(run.source_control_turn_id::text, ''), run.owner_user_id::text,
 		       task.title, COALESCE(task.domain, ''), COALESCE(task.suggested_agent_role, ''),
 		       task.target_refs, task.required_capabilities,
 		       profile.id::text, profile.version
@@ -87,7 +87,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		FOR UPDATE OF task SKIP LOCKED
 	`).Scan(
 		&lease.TaskID, &lease.ProjectID, &lease.RuntimeRunID, &lease.EngagementID,
-		&lease.OwnerUserID, &lease.TaskTitle, &lease.TaskDomain, &lease.TaskRole,
+		&lease.ControlTurnID, &lease.OwnerUserID, &lease.TaskTitle, &lease.TaskDomain, &lease.TaskRole,
 		&targetsJSON, &capabilitiesJSON, &lease.AgentProfileID, &profileVersion,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -174,6 +174,40 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	}
 	if err := reserveAgentBudgetsInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID, agentRunID); err != nil {
 		return nil, err
+	}
+	if lease.ControlTurnID != "" {
+		dispatchID, err := identity.NewUUID()
+		if err != nil {
+			return nil, err
+		}
+		command, err := tx.Exec(ctx, `
+			INSERT INTO control_agent_dispatches (
+				id, conversation_id, command_turn_id, project_id,
+				agent_execution_id, agent_type, agent_name,
+				assigned_objective, status
+			)
+			SELECT $1, turn.conversation_id, turn.id, $2,
+			       $3, $4, $5, $6, 'QUEUED'
+			FROM control_turns turn
+			WHERE turn.id = $7
+			  AND turn.project_id = $2
+			  AND turn.status IN ('PLANNING', 'DISPATCHING', 'RUNNING')
+		`, dispatchID, lease.ProjectID, agentRunID, lease.TaskDomain,
+			lease.TaskRole, lease.TaskTitle, lease.ControlTurnID)
+		if err != nil {
+			return nil, fmt.Errorf("persist human-console Agent Dispatch: %w", err)
+		}
+		if command.RowsAffected() != 1 {
+			return nil, ErrAuthorizationLost
+		}
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_DISPATCH_QUEUED", map[string]any{
+				"dispatch_id": dispatchID, "agent_run_id": agentRunID,
+				"task_id": lease.TaskID, "agent_name": lease.TaskRole,
+				"domain": lease.TaskDomain,
+			}); err != nil {
+			return nil, err
+		}
 	}
 
 	var expiresAt time.Time
