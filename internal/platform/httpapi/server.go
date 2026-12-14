@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime/debug"
 	"time"
@@ -59,6 +60,15 @@ func New(cfg config.Config, build BuildInfo, logger *slog.Logger, checks ...Read
 
 func (s *Server) ListenAndServe() error {
 	err := s.httpServer.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// Serve starts the HTTP server on an already-bound listener.
+func (s *Server) Serve(listener net.Listener) error {
+	err := s.httpServer.Serve(listener)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
