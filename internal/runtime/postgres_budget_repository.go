@@ -41,7 +41,8 @@ func (r *PostgresRepository) ReserveBudget(
 		&existing.ResourceType, &existing.Amount, &existing.Status, &existing.IdempotencyKey,
 	)
 	if err == nil {
-		if existing.ResourceType != resourceType || existing.Amount != amount {
+		if existing.ResourceType != resourceType || existing.Amount != amount ||
+			(existing.Status != "RESERVED" && existing.Status != "COMMITTED") {
 			return BudgetReservation{}, ErrDuplicateRequest
 		}
 		if err := tx.Commit(ctx); err != nil {
@@ -130,7 +131,7 @@ func (r *PostgresRepository) CommitBudget(ctx context.Context, reservationID str
 	if status != "RESERVED" || actualAmount > reservedAmount {
 		return ErrBudgetSettlementInvalid
 	}
-	_, err = tx.Exec(ctx, `
+	counter, err := tx.Exec(ctx, `
 		UPDATE runtime_budget_counters
 		SET reserved_amount = reserved_amount - $3,
 		    used_amount = used_amount + $4,
@@ -142,6 +143,9 @@ func (r *PostgresRepository) CommitBudget(ctx context.Context, reservationID str
 	`, runID, resourceType, reservedAmount, actualAmount)
 	if err != nil {
 		return fmt.Errorf("settle runtime budget counter: %w", err)
+	}
+	if counter.RowsAffected() != 1 {
+		return ErrBudgetSettlementInvalid
 	}
 	command, err := tx.Exec(ctx, `
 		UPDATE runtime_budget_reservations
@@ -186,13 +190,16 @@ func (r *PostgresRepository) ReleaseBudget(ctx context.Context, reservationID st
 	if status != "RESERVED" {
 		return ErrBudgetSettlementInvalid
 	}
-	_, err = tx.Exec(ctx, `
+	counter, err := tx.Exec(ctx, `
 		UPDATE runtime_budget_counters
 		SET reserved_amount = reserved_amount - $3, updated_at = NOW()
 		WHERE runtime_run_id = $1 AND resource_type = $2 AND reserved_amount >= $3
 	`, runID, resourceType, amount)
 	if err != nil {
 		return fmt.Errorf("release runtime budget counter: %w", err)
+	}
+	if counter.RowsAffected() != 1 {
+		return ErrBudgetSettlementInvalid
 	}
 	command, err := tx.Exec(ctx, `
 		UPDATE runtime_budget_reservations
