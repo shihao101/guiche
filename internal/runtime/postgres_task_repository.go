@@ -200,6 +200,12 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		if command.RowsAffected() != 1 {
 			return nil, ErrAuthorizationLost
 		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE control_turns SET status = 'DISPATCHING'
+			WHERE id = $1 AND status IN ('PLANNING', 'DISPATCHING')
+		`, lease.ControlTurnID); err != nil {
+			return nil, fmt.Errorf("advance Control Turn to DISPATCHING: %w", err)
+		}
 		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
 			"AGENT_DISPATCH_QUEUED", map[string]any{
 				"dispatch_id": dispatchID, "agent_run_id": agentRunID,
