@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import * as api from "./project-api";
-import type { Engagement, EvidenceRecord, Project, Workspace } from "./project-api";
+import type { AssessmentFinding, CoverageResult, Engagement, EvidenceRecord, Project, Workspace } from "./project-api";
 import "./project-workspace.css";
 import { AuthorizationPanel } from "./AuthorizationPanel";
 import { ProjectActivityTimeline } from "./ProjectActivityTimeline";
@@ -10,6 +10,43 @@ const domains = [
   ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
   ["MOBILE_APP", "移动 APP"], ["MINI_PROGRAM", "小程序"], ["LLM", "LLM 应用"],
 ] as const;
+
+function findingStatusLabel(status: string): string {
+  switch (status) {
+    case "CANDIDATE": return "待独立裁决";
+    case "UNDER_REVIEW": return "待人工/运行时复核";
+    case "CONFIRMED": return "已确认";
+    case "REJECTED": return "已驳回";
+    case "DUPLICATE": return "重复项";
+    case "ACCEPTED_RISK": return "已接受风险";
+    default: return status;
+  }
+}
+
+function coverageStatusLabel(status: string): string {
+  switch (status) {
+    case "NOT_ASSESSED": return "未评估";
+    case "PLANNED": return "已计划";
+    case "IN_PROGRESS": return "进行中";
+    case "TESTED_NO_ISSUE": return "已测试 · 未发现问题";
+    case "CANDIDATE_FOUND": return "发现候选项";
+    case "CONFIRMED": return "已确认";
+    case "NOT_APPLICABLE": return "不适用";
+    case "BLOCKED": return "受阻";
+    case "NOT_TESTED": return "未测试";
+    case "EXCLUDED": return "已排除";
+    default: return status;
+  }
+}
+
+function findingJudgeReasoning(value: string): string {
+  try {
+    const parsed = JSON.parse(value) as { judge?: { reasoning?: unknown } };
+    return typeof parsed.judge?.reasoning === "string" ? parsed.judge.reasoning : "";
+  } catch {
+    return "";
+  }
+}
 
 export function ProjectWorkspace() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -20,6 +57,9 @@ export function ProjectWorkspace() {
   const [selectedEngagementID, setSelectedEngagementID] = useState("");
   const [evidenceItems, setEvidenceItems] = useState<EvidenceRecord[]>([]);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [findings, setFindings] = useState<AssessmentFinding[]>([]);
+  const [coverage, setCoverage] = useState<CoverageResult | null>(null);
+  const [resultsLoading, setResultsLoading] = useState(false);
   const [evidenceUploading, setEvidenceUploading] = useState(false);
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [evidenceSummary, setEvidenceSummary] = useState("");
@@ -106,6 +146,29 @@ export function ProjectWorkspace() {
       if (active) setError(reason instanceof Error ? reason.message : "加载证据列表失败。");
     }).finally(() => {
       if (active) setEvidenceLoading(false);
+    });
+    return () => { active = false; };
+  }, [selectedProjectID, selectedEngagementID]);
+
+  useEffect(() => {
+    if (!selectedProjectID || !selectedEngagementID) {
+      setFindings([]);
+      setCoverage(null);
+      return;
+    }
+    let active = true;
+    setResultsLoading(true);
+    Promise.all([
+      api.listFindings(selectedProjectID, selectedEngagementID),
+      api.listCoverage(selectedProjectID, selectedEngagementID),
+    ]).then(([findingItems, coverageResult]) => {
+      if (!active) return;
+      setFindings(findingItems);
+      setCoverage(coverageResult);
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "加载漏洞与覆盖结果失败。");
+    }).finally(() => {
+      if (active) setResultsLoading(false);
     });
     return () => { active = false; };
   }, [selectedProjectID, selectedEngagementID]);
@@ -317,6 +380,85 @@ export function ProjectWorkspace() {
                         <span className={item.integrity_state === "VALID" ? "evidence-valid" : "evidence-invalid"}>{item.integrity_state}</span>
                         <a href={api.evidenceContentURL(selectedProjectID, item.id)}>下载</a>
                       </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+          {selectedEngagementID && (
+            <section className="assessment-results-panel" aria-label="漏洞判断与测试覆盖">
+              <div className="assessment-results-heading">
+                <div><strong>AI 评估结果</strong><span>Finding Judge · Evidence · Coverage Matrix</span></div>
+                <span>{resultsLoading ? "正在同步…" : "已同步"}</span>
+              </div>
+              {coverage && (
+                <div className="coverage-summary-grid">
+                  <div><strong>{coverage.summary.total}</strong><span>覆盖项</span></div>
+                  <div><strong>{coverage.summary.assessed}</strong><span>已评估</span></div>
+                  <div><strong>{coverage.summary.candidates}</strong><span>候选漏洞</span></div>
+                  <div><strong>{coverage.summary.confirmed}</strong><span>已确认</span></div>
+                  <div><strong>{coverage.summary.blocked}</strong><span>受阻</span></div>
+                  <div><strong>{coverage.summary.completion_rate.toFixed(1)}%</strong><span>覆盖完成率</span></div>
+                </div>
+              )}
+              <div className="assessment-results-subhead">
+                <strong>漏洞判断（{findings.length}）</strong>
+                <span>仅独立 Judge 的有效结果可进入已确认状态</span>
+              </div>
+              {findings.length === 0 ? (
+                <div className="assessment-results-empty">当前测试活动尚无候选或已确认 Finding。Agent 完成证据分析后，结果会显示在这里。</div>
+              ) : (
+                <div className="finding-list">
+                  {findings.map((item) => (
+                    <article className="finding-card" key={item.id}>
+                      <div className="finding-card-top">
+                        <div className="finding-card-title"><strong>{item.title}</strong><span>{item.domain} · {item.category}</span></div>
+                        <div className="finding-card-badges">
+                          <span className={"finding-severity severity-" + item.severity.toLowerCase()}>{item.severity}</span>
+                          <span className={"finding-status status-" + item.status.toLowerCase()}>{findingStatusLabel(item.status)}</span>
+                        </div>
+                      </div>
+                      <p>{item.description}</p>
+                      {findingJudgeReasoning(item.reasoning) && (
+                        <div className="finding-judge-note"><strong>独立裁决理由</strong><span>{findingJudgeReasoning(item.reasoning)}</span></div>
+                      )}
+                      <div className="finding-card-meta">
+                        <span>置信度：{item.confidence}</span>
+                        <span>Evidence：{item.evidence.length} 份</span>
+                        {item.judge_prompt_version && <span>Judge：{item.judge_prompt_version}</span>}
+                        {item.reviewed_at && <span>裁决时间：{new Date(item.reviewed_at).toLocaleString()}</span>}
+                      </div>
+                      {item.impact && <div className="finding-impact"><strong>影响</strong><span>{item.impact}</span></div>}
+                      {item.remediation && <div className="finding-impact"><strong>建议</strong><span>{item.remediation}</span></div>}
+                      {item.evidence.length > 0 && (
+                        <div className="finding-evidence-links">
+                          {item.evidence.map((evidence) => (
+                            <span key={evidence.id}>{evidence.title} · {evidence.integrity_state}</span>
+                          ))}
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+              <div className="assessment-results-subhead">
+                <strong>测试覆盖矩阵（{coverage?.items.length ?? 0}）</strong>
+                <span>按领域、测试维度和状态追踪</span>
+              </div>
+              {!coverage || coverage.items.length === 0 ? (
+                <div className="assessment-results-empty">尚未生成覆盖矩阵。完成授权并启动人工指令后，AI 将按任务范围更新覆盖状态。</div>
+              ) : (
+                <div className="coverage-list">
+                  {coverage.items.map((item) => (
+                    <div className="coverage-row" key={item.id}>
+                      <div className="coverage-row-main">
+                        <strong>{item.test_case_key}</strong>
+                        <span>{item.domain} · {item.category} · {item.test_dimension}</span>
+                        <small>{item.description}</small>
+                        {item.blocker_reason && <small className="coverage-blocker">阻断原因：{item.blocker_reason}</small>}
+                      </div>
+                      <span className={"coverage-status coverage-" + item.status.toLowerCase()}>{coverageStatusLabel(item.status)}</span>
                     </div>
                   ))}
                 </div>
