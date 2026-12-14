@@ -79,7 +79,7 @@ func TestPostgres18AuthenticationBootstrapAndIPRateLimit(t *testing.T) {
 	); err != nil {
 		t.Fatalf("persist CAPTCHA challenge: %v", err)
 	}
-	storedImage, err := repository.GetCaptchaImage(ctx, captchaID)
+	storedImage, err := repository.GetCaptchaImage(ctx, captchaID, captchaBindingHash)
 	if err != nil || !bytes.Equal(storedImage, captchaImage) {
 		t.Fatalf("load pending CAPTCHA image: equal=%v error=%v", bytes.Equal(storedImage, captchaImage), err)
 	}
@@ -87,7 +87,7 @@ func TestPostgres18AuthenticationBootstrapAndIPRateLimit(t *testing.T) {
 	if err != nil || !validCaptcha {
 		t.Fatalf("consume valid CAPTCHA challenge: valid=%v error=%v", validCaptcha, err)
 	}
-	expiredImage, err := repository.GetCaptchaImage(ctx, captchaID)
+	expiredImage, err := repository.GetCaptchaImage(ctx, captchaID, captchaBindingHash)
 	if err != nil || expiredImage != nil {
 		t.Fatalf("consumed CAPTCHA image must not be retrievable: image_bytes=%d error=%v", len(expiredImage), err)
 	}
