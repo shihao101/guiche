@@ -1,0 +1,166 @@
+//go:build integration
+
+package migrate
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shihao101/guiche/migrations"
+)
+
+func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
+	databaseURL := os.Getenv("GQ_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("GQ_TEST_DATABASE_URL is not configured")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	adminPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect to PostgreSQL test service: %v", err)
+	}
+	defer adminPool.Close()
+
+	schema := fmt.Sprintf("gq_test_%d", time.Now().UnixNano())
+	quotedSchema := pgx.Identifier{schema}.Sanitize()
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+quotedSchema); err != nil {
+		t.Fatalf("create isolated test schema: %v", err)
+	}
+	defer func() {
+		_, _ = adminPool.Exec(context.Background(), "DROP SCHEMA "+quotedSchema+" CASCADE")
+	}()
+
+	cfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatalf("parse PostgreSQL test URL: %v", err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	cfg.MaxConns = 2
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("create isolated PostgreSQL pool: %v", err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		t.Fatalf("ping isolated PostgreSQL pool: %v", err)
+	}
+	if err := Run(ctx, pool, migrations.Files); err != nil {
+		t.Fatalf("run PostgreSQL migrations: %v", err)
+	}
+	if err := Run(ctx, pool, migrations.Files); err != nil {
+		t.Fatalf("second migration run must be idempotent: %v", err)
+	}
+	current, err := IsCurrent(ctx, pool, migrations.Files)
+	if err != nil || !current {
+		t.Fatalf("schema should be current, current=%v error=%v", current, err)
+	}
+
+	var count int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
+		t.Fatalf("read migration count: %v", err)
+	}
+	if count != 10 {
+		t.Fatalf("applied migrations = %d, want 10", count)
+	}
+
+	insertFixtureRows(t, ctx, pool)
+	assertStorageKeyIsImmutable(t, ctx, pool)
+	assertCrossProjectAuthorizationScopeIsBlocked(t, ctx, pool)
+	assertTurnMustHaveHumanMessageSource(t, ctx, pool)
+}
+
+func insertFixtureRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	ids := map[string]string{
+		"user":         "10000000-0000-4000-8000-000000000001",
+		"workspace":    "20000000-0000-4000-8000-000000000001",
+		"projectA":     "30000000-0000-4000-8000-000000000001",
+		"projectB":     "30000000-0000-4000-8000-000000000002",
+		"authA":        "40000000-0000-4000-8000-000000000001",
+		"conversation": "50000000-0000-4000-8000-000000000001",
+		"message":      "60000000-0000-4000-8000-000000000001",
+		"turn":         "70000000-0000-4000-8000-000000000001",
+	}
+
+	_, err := pool.Exec(ctx,
+		"INSERT INTO user_accounts(id, username, password_hash) VALUES ($1, 'integration-user', 'test-hash')",
+		ids["user"])
+	if err != nil {
+		t.Fatalf("insert user fixture: %v", err)
+	}
+	_, err = pool.Exec(ctx, "INSERT INTO workspaces(id, name) VALUES ($1, 'integration-workspace')", ids["workspace"])
+	if err != nil {
+		t.Fatalf("insert workspace fixture: %v", err)
+	}
+	_, err = pool.Exec(ctx,
+		"INSERT INTO projects(id, workspace_id, name, storage_key) VALUES ($1, $2, 'project-a', 'projects/a'), ($3, $2, 'project-b', 'projects/b')",
+		ids["projectA"], ids["workspace"], ids["projectB"])
+	if err != nil {
+		t.Fatalf("insert project fixtures: %v", err)
+	}
+	_, err = pool.Exec(ctx,
+		"INSERT INTO authorizations(id, project_id, name, authority_name, valid_from, status) VALUES ($1, $2, 'auth-a', 'test-owner', NOW(), 'ACTIVE')",
+		ids["authA"], ids["projectA"])
+	if err != nil {
+		t.Fatalf("insert authorization fixture: %v", err)
+	}
+	_, err = pool.Exec(ctx,
+		"INSERT INTO control_conversations(id, owner_user_id, title) VALUES ($1, $2, 'integration conversation')",
+		ids["conversation"], ids["user"])
+	if err != nil {
+		t.Fatalf("insert conversation fixture: %v", err)
+	}
+}
+
+func assertStorageKeyIsImmutable(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	_, err := pool.Exec(ctx, "UPDATE projects SET storage_key = 'projects/changed' WHERE name = 'project-a'")
+	if err == nil {
+		t.Fatal("database accepted a project storage_key change")
+	}
+}
+
+func assertCrossProjectAuthorizationScopeIsBlocked(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	query := "INSERT INTO authorization_scopes(" +
+		"id, project_id, authorization_id, target_type, target_value, normalized_value, scope_action" +
+		") VALUES (" +
+		"'80000000-0000-4000-8000-000000000001', " +
+		"'30000000-0000-4000-8000-000000000002', " +
+		"'40000000-0000-4000-8000-000000000001', " +
+		"'DOMAIN', 'example.test', 'example.test', 'INCLUDE')"
+	if _, err := pool.Exec(ctx, query); err == nil {
+		t.Fatal("database accepted an authorization scope referencing another project")
+	}
+}
+
+func assertTurnMustHaveHumanMessageSource(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	_, err := pool.Exec(ctx,
+		"INSERT INTO control_messages(id, conversation_id, role, content) VALUES ($1, $2, 'ASSISTANT_MESSAGE', 'not a human command')",
+		"60000000-0000-4000-8000-000000000001",
+		"50000000-0000-4000-8000-000000000001")
+	if err != nil {
+		t.Fatalf("insert assistant message fixture: %v", err)
+	}
+
+	_, err = pool.Exec(ctx,
+		"INSERT INTO control_turns(id, conversation_id, source_message_id, initiating_user_id, source_type, status) "+
+			"VALUES ($1, $2, $3, $4, 'HUMAN_MESSAGE', 'RECEIVED')",
+		"70000000-0000-4000-8000-000000000001",
+		"50000000-0000-4000-8000-000000000001",
+		"60000000-0000-4000-8000-000000000001",
+		"10000000-0000-4000-8000-000000000001")
+	if err == nil {
+		t.Fatal("database accepted a command turn created from an assistant message")
+	}
+}
