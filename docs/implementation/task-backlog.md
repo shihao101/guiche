@@ -51,3 +51,34 @@
 
 ## 后续阶段
 其余 P2～P15 子任务将在阶段开始前，从 05 号研发任务清单和对应详细规范继续拆分。任何未执行测试不计入 VERIFIED。
+
+
+## 2026-12-14 追加研发记录：Skill Runtime 与 Agent 集成
+
+### 本轮已提交（等待 CI #652+ 验证）
+
+- [x] 新增 `internal/skillruntime` 内置 Skill Registry，使用 Go embed 加载仓库内 Skill 文档。
+- [x] 为 7 份内置 Skill 增加严格 Front Matter：name、description、domain、capability、version。
+- [x] Skill Front Matter 限定字段、名称、领域、Capability 和文档长度；拒绝未知字段、重复字段、无效 UTF-8 和缺失内容。
+- [x] Skill 只能按 Agent Profile `allowed_skills` 白名单加载；跨领域 Skill、未知 Skill、重复 Skill 和超长上下文拒绝。
+- [x] Task 未声明某 Skill 对应 Capability 时，不向模型注入该 Skill；不会因此扩大 Task Capability。
+- [x] AgentTaskContext 读取 Profile 的 `allowed_skills`；Worker 仅向规划/分析模型请求注入白名单且匹配当前 Task Capability 的 Skill 文本。
+- [x] 明确将 Skill 文本放在模型的任务上下文数据中；System Prompt 约束其不是授权、Evidence、可执行代码或 Policy 决策。
+- [x] 生产 Worker 启动时校验并加载内置 Skill Registry；若 Profile 声明 Skill 但 Runtime 不可用则任务失败关闭。
+- [x] Migration 000027 为七个 Agent Profile 配置领域 Skill 与 Evidence Analysis Skill allowlist。
+- [x] 单元测试覆盖 Front Matter 校验、白名单、领域匹配、Capability 匹配、Prompt 注入边界；PG18 集成测试断言七个 Profile 均配置 Evidence Analysis Skill。
+
+### 后续 P0/P1 优先任务
+
+1. 通过 CI 验证 Skill Registry、Migration 000027、Worker 注入和 PG18 Agent Profile allowlist 测试；修复所有失败。
+2. 增加运行时多轮计划：读取每轮新 Evidence 与 Tool 结果，模型基于未覆盖项提出下一轮计划；按 Profile 的 max_iterations、max_tool_calls、max_model_calls、时间/Token 预算硬限制；去重工具调用并验证 Stop Condition。
+3. 补齐 Skill 动态导入/审核/版本/启停、Manifest 与 Schema 验证、项目级隔离和安全执行策略。当前实现仅覆盖仓库内置 Skill。
+4. 补齐 Coverage 驱动的跨 Task 重新规划、Agent 生命周期、并发调度和租约恢复的 PostgreSQL 18 端到端测试。
+5. 报告生成从上下文 Stub 改为实际 Artifact Renderer，并完成 Snapshot、HTML/PDF/DOCX 和下载鉴权。
+6. 按六大领域逐项扩展能力，不得把静态文件解析标记成动态渗透测试通过。
+
+### 仍需真实环境验证
+
+- 构建正式 Kali 镜像、记录真实镜像 Digest 并在用户本地 Docker Daemon 启动专用 Executor。
+- 真实 Provider 配置、模型请求、规划/分析/Judge 的端到端测试。
+- 用户本地授权资产的真实网络验证由用户执行并保存证据。
