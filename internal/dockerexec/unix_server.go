@@ -16,7 +16,7 @@ import (
 const (
 	executeEndpoint = "/v1/execute"
 	maxRequestBytes = 16 << 10
-	maxResponseBytes = 1 << 20
+	maxResponseBytes = 5 << 20
 )
 
 type executeRequest struct {
