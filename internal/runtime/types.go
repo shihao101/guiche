@@ -169,6 +169,8 @@ type TaskExecutionOutput struct {
 	Hypotheses      []AgentFact        `json:"hypotheses"`
 	Candidates      []FindingCandidate `json:"candidate_findings"`
 	EvidenceIDs     []string           `json:"evidence_ids"`
+	ModelInvocationIDs []string       `json:"model_invocation_ids"`
+	ToolRunIDs      []string           `json:"tool_run_ids"`
 	Coverage        []CoverageUpdate   `json:"coverage_updates"`
 	Limitations     []string           `json:"limitations"`
 	Recommendations []string           `json:"recommendations"`
