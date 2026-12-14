@@ -257,6 +257,11 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 		if task.SuggestedAgentRole == "" {
 			return fmt.Errorf("%w: task must reference a registered base Agent role", ErrPlanInvalid)
 		}
+		if task.DynamicAgent != nil {
+			if err := validateAgentCreationProposal(planning, task); err != nil {
+				return fmt.Errorf("%w: dynamic Agent proposal for task %s: %v", ErrPlanInvalid, task.TemporaryID, err)
+			}
+		}
 		requiredCapabilitiesJSON, err := json.Marshal(task.RequiredCapabilities)
 		if err != nil {
 			return fmt.Errorf("%w: cannot encode required Agent capabilities", ErrPlanInvalid)
@@ -267,8 +272,9 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 				SELECT 1 FROM agent_profiles
 				WHERE name = $1 AND enabled = TRUE AND domain IN ($2, 'GENERAL')
 				  AND requested_capabilities @> $3::jsonb
+				  AND (project_id IS NULL OR (project_id = $4 AND created_by_run_id = $5))
 			)
-		`, task.SuggestedAgentRole, domain, requiredCapabilitiesJSON).Scan(&profileEnabled)
+		`, task.SuggestedAgentRole, domain, requiredCapabilitiesJSON, planning.Run.ProjectID, planning.Run.ID).Scan(&profileEnabled)
 		if err != nil {
 			return fmt.Errorf("validate base Agent profile: %w", err)
 		}
