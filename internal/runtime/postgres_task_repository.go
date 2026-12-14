@@ -462,6 +462,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	result.AgentProfileID = lease.AgentProfileID
 
 	var targetRefs, requiredCapabilities, criteria, profileBudget, profileSnapshotJSON, capabilitySnapshotJSON []byte
+	var maxIterations, maxToolCalls, maxModelCalls int64
 	err = r.pool.QueryRow(ctx, `
 		SELECT task.id::text, task.runtime_run_id::text, task.plan_revision_id::text,
 		       task.project_id::text, task.engagement_id::text, task.title, task.description,
@@ -469,6 +470,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		       task.target_refs, task.required_capabilities, task.completion_criteria,
 		       profile.name, agent_run.definition_version, profile.input_schema, profile.output_schema,
 		       profile.budget_defaults, agent_run.profile_snapshot, agent_run.capability_snapshot,
+		       task_budget.max_iterations, task_budget.max_tool_calls, task_budget.max_model_calls,
 		       engagement.authorization_id::text
 		FROM tasks task
 		JOIN agent_runs agent_run ON agent_run.id = $3
@@ -476,6 +478,8 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		JOIN agent_profiles profile ON profile.id = agent_run.agent_profile_id
 		JOIN engagements engagement ON engagement.id = task.engagement_id
 			AND engagement.project_id = task.project_id
+		JOIN task_budgets task_budget ON task_budget.task_id = task.id
+			AND task_budget.project_id = task.project_id
 		WHERE task.id = $1 AND task.project_id = $2 AND task.status = 'RUNNING'
 	`, lease.TaskID, lease.ProjectID, lease.AgentRunID).Scan(
 		&result.Task.ID, &result.Task.RuntimeRunID, &result.Task.PlanRevisionID,
@@ -484,7 +488,8 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		&result.Task.Priority, &result.Task.AgentRole, &targetRefs,
 		&requiredCapabilities, &criteria, &result.AgentProfileName,
 		&result.AgentProfileVersion, &result.AgentInputSchema, &result.AgentOutputSchema,
-		&profileBudget, &profileSnapshotJSON, &capabilitySnapshotJSON, &result.AuthorizationID,
+		&profileBudget, &profileSnapshotJSON, &capabilitySnapshotJSON,
+		&maxIterations, &maxToolCalls, &maxModelCalls, &result.AuthorizationID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskContext{}, ErrTaskNotFound
@@ -516,6 +521,11 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		result.Task.RequiredCapabilities, result.AgentAllowedCapabilities,
 	); err != nil {
 		return AgentTaskContext{}, fmt.Errorf("validate immutable Agent execution profile: %w", err)
+	}
+	result.ExecutionLimits = map[string]int64{
+		"max_iterations": maxIterations,
+		"max_tool_calls": maxToolCalls,
+		"max_model_calls": maxModelCalls,
 	}
 
 	rows, err := r.pool.Query(ctx, `
