@@ -89,6 +89,7 @@ type TaskProposal struct {
 	Title                string   `json:"title"`
 	Description          string   `json:"description"`
 	Domain               string   `json:"domain"`
+	TargetRefs           []string `json:"target_refs"`
 	Priority             string   `json:"priority"`
 	SuggestedAgentRole   string   `json:"suggested_agent_role"`
 	RequiredCapabilities []string `json:"required_capabilities"`
@@ -122,6 +123,7 @@ type PlannedTask struct {
 	RequiredCapabilities []string
 	CompletionCriteria []string
 	Dependencies   []string
+	TargetRefs     []string
 }
 
 type BudgetReservation struct {
