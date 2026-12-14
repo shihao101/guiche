@@ -1,0 +1,37 @@
+[Unit]
+Description=Guiche isolated Kali execution service
+After=network-online.target docker.service
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=guiche-executor
+Group=guiche-executor-clients
+SupplementaryGroups=docker
+EnvironmentFile=/etc/guiche/executor.env
+RuntimeDirectory=guiche-executor
+RuntimeDirectoryMode=0710
+StateDirectory=guiche-executor
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/guiche-executor
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+UMask=0007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/guiche-executor /run/guiche-executor
+
+[Install]
+WantedBy=multi-user.target
