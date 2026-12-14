@@ -137,7 +137,6 @@ jobs:
         run: npm run build
       - name: Persist npm lockfile on foundation branch
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/work/v1.0-foundation'
-        working-directory: ..
         run: |
           git add web/package-lock.json
           if git diff --cached --quiet; then exit 0; fi
