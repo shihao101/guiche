@@ -1,3 +1,12 @@
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM agent_profiles WHERE is_dynamic = TRUE) THEN
+        RAISE EXCEPTION
+            'cannot roll back dynamic Agent Profile migration while project-scoped dynamic profiles exist';
+    END IF;
+END;
+$$;
+
 DROP INDEX IF EXISTS idx_agent_profiles_run_scope;
 DROP INDEX IF EXISTS idx_agent_profiles_creation_key;
 DROP INDEX IF EXISTS idx_agent_profiles_project_name;
