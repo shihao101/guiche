@@ -200,3 +200,35 @@ export function setEngagementReady(projectID: string, engagementID: string, auth
     { method: "POST", body: JSON.stringify({ authorization_id: authorizationID }) },
   );
 }
+
+export interface RuntimeRun {
+  id: string;
+  project_id: string;
+  engagement_id: string;
+  owner_user_id: string;
+  source_type: "USER_COMMAND" | "MANUAL_CONSOLE";
+  status: "QUEUED" | "INITIALIZING" | "PLANNING" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_USER" | "PAUSED" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "BUDGET_EXHAUSTED";
+  objective: string;
+  current_plan_revision_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function startRuntimeRun(projectID: string, engagementID: string, objective: string): Promise<RuntimeRun> {
+  const idempotencyKey = globalThis.crypto.randomUUID();
+  return request<RuntimeRun>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/engagements/" +
+      encodeURIComponent(engagementID) + "/runs",
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ objective }),
+    },
+  );
+}
+
+export function getRuntimeRun(projectID: string, runID: string): Promise<RuntimeRun> {
+  return request<RuntimeRun>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" + encodeURIComponent(runID),
+  );
+}
