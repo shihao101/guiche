@@ -152,7 +152,10 @@ func validateExecution(input ExecutionInput) error {
 func buildCommand(toolKey, target string) ([]string, string, error) {
 	if toolKey != "builtin.kali.nmap_tcp_fingerprint" { return nil, "", ErrInvalidExecution }
 	normalized := strings.TrimSuffix(strings.ToLower(target), ".")
-	if ip := net.ParseIP(target); ip != nil { normalized = ip.String() } else {
+	if ip := net.ParseIP(target); ip != nil {
+		if ip.To4() == nil { return nil, "", ErrInvalidExecution }
+		normalized = ip.To4().String()
+	} else {
 		if normalized == "" || len(normalized) > 253 || strings.ContainsAny(normalized, "/?#@:*") { return nil, "", ErrInvalidExecution }
 		for _, label := range strings.Split(normalized, ".") {
 			if label == "" || len(label) > 63 || !hostLabelPattern.MatchString(label) { return nil, "", ErrInvalidExecution }
