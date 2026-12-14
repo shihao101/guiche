@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/shihao101/guiche/internal/identity"
 )
@@ -169,8 +168,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 		"Every task MUST include the domain's required passive review capability.",
 		"Each task must have completion_criteria and may reference only listed base Agent roles.",
 		"Keep reasoning_summary brief and provide a concise planning rationale, not private chain-of-thought.",
-	}, "
-")
+	}, "\n")
 	return ModelRequest{
 		RequestID: requestID, ProjectID: planning.Run.ProjectID,
 		RunID: planning.Run.ID, TurnID: planning.TurnID,
@@ -200,4 +198,3 @@ func decodePlanProposal(raw string) (PlanProposal, error) {
 	return proposal, nil
 }
 
-var _ = time.Second
