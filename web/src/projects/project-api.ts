@@ -1,5 +1,3 @@
-import type { AuthApiError } from "../auth/auth-api";
-
 export interface Workspace {
   id: string;
   name: string;
