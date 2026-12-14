@@ -41,7 +41,10 @@
 - [ ] Migration 尚未在真实 PostgreSQL 18 环境执行确认。
 - [x] 建立 Argon2id 密码哈希、8 位最小密码策略、图形验证码生成与一次性校验、服务端 Session Repository。
 - [x] 建立首次管理员交互式 CLI 初始化入口；无默认账号密码，明文密码不作为命令行参数。
-- [ ] 认证服务尚未接入 HTTP API；通用 Repository、Workspace/Project API、Model Gateway、Agent Runtime、Tool Gateway 尚未接通。
+- [x] 认证 HTTP 路由已接入 API 服务：CAPTCHA/PNG、登录、Session 查询、CSRF 退出；API 启动连接 PostgreSQL 并检查 Schema 版本。
+- [x] CAPTCHA PNG 只允许相同客户端绑定读取，并在一次性消费或到期后禁止读取。
+- [x] CAPTCHA 创建按 IP + 10 分钟窗口限速，使用 PostgreSQL advisory lock 防止并发绕过。
+- [ ] 认证 HTTP 全链路尚待 PostgreSQL 18 集成与浏览器 E2E 验收；Workspace/Project API、Model Gateway、Agent Runtime、Tool Gateway 尚未接通。
 
 ## 验收状态
 
