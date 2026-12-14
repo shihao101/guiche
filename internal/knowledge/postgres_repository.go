@@ -34,7 +34,7 @@ func (r *PostgresRepository) Search(ctx context.Context, input SearchInput) ([]S
 		SELECT chunk.id::text, document.id::text, source.id::text,
 		       source.name, source.scope_type, document.domain, document.category,
 		       document.title, chunk.content, chunk.content_hash,
-		       COALESCE(source.version, document.document_version),
+		       COALESCE(source.source_version, document.document_version),
 		       source.trust_level,
 		       GREATEST(
 		         ts_rank(chunk.search_vector, plainto_tsquery('simple', $4)),
@@ -52,7 +52,7 @@ func (r *PostgresRepository) Search(ctx context.Context, input SearchInput) ([]S
 			OR (source.scope_type = 'USER' AND source.owner_user_id = $1
 			    AND source.project_id IS NULL AND document.project_id IS NULL)
 			OR (source.scope_type = 'PROJECT' AND source.project_id = $2
-			    AND source.owner_user_id = $1 AND document.project_id = $2
+			    AND document.project_id = $2
 			    AND chunk.project_id = $2)
 		  )
 		  AND (document.domain = $3 OR document.domain = 'GENERAL' OR $3 = '')
