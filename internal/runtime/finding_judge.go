@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
 )
 
@@ -280,6 +279,3 @@ func validFindingConfidence(value string) bool {
 	return value == "HIGH" || value == "MEDIUM" || value == "LOW"
 }
 
-// Keep the Evidence interface referenced here so future Judge adapters can share
-// the exact persistence contract without weakening Evidence integrity checks.
-var _ evidence.Record
