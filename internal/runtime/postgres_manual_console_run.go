@@ -225,6 +225,14 @@ func (r *PostgresRepository) StartManualConsoleRun(
 		}); err != nil {
 		return RuntimeRun{}, err
 	}
+	if err := appendControlTurnEventInTx(ctx, tx, input.ControlTurnID,
+		"RUNTIME_RUN_CREATED", map[string]any{
+			"runtime_run_id": runID,
+			"engagement_id": engagementID,
+			"status": "QUEUED",
+		}); err != nil {
+		return RuntimeRun{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return RuntimeRun{}, fmt.Errorf("commit Manual Console Runtime Run: %w", err)
 	}
