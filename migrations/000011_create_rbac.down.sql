@@ -1,4 +1,6 @@
 -- Development and isolated test databases only.
+DROP TRIGGER IF EXISTS trg_builtin_role_delete ON roles;
+DROP FUNCTION IF EXISTS prevent_builtin_role_delete();
 DROP TRIGGER IF EXISTS trg_builtin_role_identity ON roles;
 DROP FUNCTION IF EXISTS protect_builtin_role_identity();
 DROP TRIGGER IF EXISTS trg_project_members_scope ON project_members;
