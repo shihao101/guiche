@@ -5,6 +5,8 @@ import (
 	"strings"
 )
 
+const agentTaskExecutionOutputSchema = "agent_task_execution.v1"
+
 var agentProfileInputRequirements = map[string]struct{}{
 	"task": {}, "authorization_scopes": {}, "existing_evidence": {},
 	"knowledge_references": {}, "memory_context": {}, "coverage_test_cases": {},
@@ -22,6 +24,9 @@ func validateAgentProfileProposal(task TaskProposal) error {
 	objective := strings.TrimSpace(profile.Objective)
 	if objective != profile.Objective || objective == "" || len(objective) > 2000 {
 		return invalid("objective is empty, untrimmed or too long")
+	}
+	if profile.OutputSchema != agentTaskExecutionOutputSchema {
+		return invalid("must use the registered agent_task_execution.v1 output schema")
 	}
 	if len(profile.InputRequirements) < 3 || len(profile.InputRequirements) > 6 {
 		return invalid("must declare between three and six approved input requirements")
@@ -58,6 +63,7 @@ func validateAgentProfileSnapshot(snapshot AgentProfileSnapshot, baseDefinition,
 	proposal := AgentProfileProposal{
 		ProposedRole: snapshot.ProposedRole, Objective: snapshot.Objective,
 		InputRequirements: snapshot.InputRequirements, RequiredCapabilities: snapshot.RequiredCapabilities,
+		OutputSchema: snapshot.OutputSchema,
 	}
 	if err := validateAgentProfileProposal(TaskProposal{
 		SuggestedAgentRole: baseDefinition, RequiredCapabilities: taskCapabilities, AgentProfile: &proposal,
