@@ -44,6 +44,13 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 	var result PlanningContext
 	result.Run = item
+	if err := r.pool.QueryRow(ctx, `
+		SELECT id::text FROM runtime_turns
+		WHERE runtime_run_id = $1 AND turn_type = 'USER_INSTRUCTION' AND status = 'RECEIVED'
+		ORDER BY turn_number DESC LIMIT 1
+	`, item.ID).Scan(&result.TurnID); err != nil {
+		return PlanningContext{}, fmt.Errorf("load initiating human turn for planner: %w", err)
+	}
 	var domains []byte
 	err = r.pool.QueryRow(ctx, `
 		SELECT e.name, e.description, e.domains, e.authorization_id::text
@@ -273,7 +280,6 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 	if currentStatus != string(RunPlanning) {
 		return PlanRevision{}, nil, fmt.Errorf("%w: plans can only be saved while PLANNING", ErrInvalidTransition)
 	}
-	var nextRevision int
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(revision_number), 0) + 1
 		FROM plan_revisions WHERE runtime_run_id = $1
