@@ -42,13 +42,13 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 			AND run.project_id = task.project_id AND run.status = 'RUNNING'
 		JOIN engagements engagement ON engagement.id = task.engagement_id
 			AND engagement.project_id = task.project_id AND engagement.status IN ('READY', 'RUNNING')
-		JOIN authorizations authorization ON authorization.id = engagement.authorization_id
-			AND authorization.project_id = engagement.project_id
-			AND authorization.status = 'ACTIVE'
-			AND authorization.confirmed_at IS NOT NULL
-			AND authorization.confirmed_by_user_id IS NOT NULL
-			AND authorization.valid_from <= NOW()
-			AND (authorization.valid_until IS NULL OR authorization.valid_until > NOW())
+		JOIN authorizations authz ON authz.id = engagement.authorization_id
+			AND authz.project_id = engagement.project_id
+			AND authz.status = 'ACTIVE'
+			AND authz.confirmed_at IS NOT NULL
+			AND authz.confirmed_by_user_id IS NOT NULL
+			AND authz.valid_from <= NOW()
+			AND (authz.valid_until IS NULL OR authz.valid_until > NOW())
 		JOIN agent_profiles profile ON profile.name = task.suggested_agent_role
 			AND profile.enabled = TRUE
 			AND profile.domain IN (task.domain, 'GENERAL')
