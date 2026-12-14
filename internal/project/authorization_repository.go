@@ -156,16 +156,20 @@ func (r *PostgresRepository) ActivateAuthorization(ctx context.Context, userID, 
 	var validUntil *time.Time
 	var scopeCount, includeCount int
 	err = tx.QueryRow(ctx, `
-		SELECT authorization.status, authorization.valid_from, authorization.valid_until,
-		       COUNT(scope.id), COUNT(scope.id) FILTER (WHERE scope.scope_action = 'INCLUDE')
-		FROM authorizations authorization
-		LEFT JOIN authorization_scopes scope
-		  ON scope.authorization_id = authorization.id
-		 AND scope.project_id = authorization.project_id
-		WHERE authorization.id = $1 AND authorization.project_id = $2
-		GROUP BY authorization.id
-		FOR UPDATE OF authorization
-	`, authorizationID, projectID).Scan(&status, &validFrom, &validUntil, &scopeCount, &includeCount)
+		SELECT status, valid_from, valid_until
+		FROM authorizations
+		WHERE id = $1 AND project_id = $2
+		FOR UPDATE
+	`, authorizationID, projectID).Scan(&status, &validFrom, &validUntil)
+	if err == nil {
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*), COUNT(*) FILTER (WHERE scope_action = 'INCLUDE')
+			FROM authorization_scopes
+			WHERE authorization_id = $1 AND project_id = $2
+		`, authorizationID, projectID).Scan(&scopeCount, &includeCount); err != nil {
+			return Authorization{}, fmt.Errorf("count authorization scopes: %w", err)
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Authorization{}, ErrAuthorizationNotFound
 	}
