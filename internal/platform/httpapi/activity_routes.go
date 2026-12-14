@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -26,6 +27,9 @@ func registerActivityRoutes(
 	service *activity.Service,
 	logger *slog.Logger,
 ) {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	common := &projectRoutes{
 		authentication: authentication,
 		projects: projects,
