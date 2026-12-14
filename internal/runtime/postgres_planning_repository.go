@@ -67,7 +67,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT target_type, target_value, normalized_value, constraints
+		SELECT target_type, target_value, normalized_value, constraints, scope_action
 		FROM authorization_scopes
 		WHERE project_id = $1 AND authorization_id = $2
 		ORDER BY target_type, normalized_value, scope_action
@@ -81,16 +81,12 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 		var target AuthorizationTarget
 		var constraints []byte
 		var action string
-		if err := rows.Scan(&target.TargetType, &target.TargetValue, &target.NormalizedValue, &constraints); err != nil {
+		if err := rows.Scan(&target.TargetType, &target.TargetValue, &target.NormalizedValue, &constraints, &action); err != nil {
 			return PlanningContext{}, fmt.Errorf("scan authorization scope: %w", err)
 		}
 		if err := json.Unmarshal(constraints, &target.Constraints); err != nil {
 			return PlanningContext{}, fmt.Errorf("decode authorization scope constraints: %w", err)
 		}
-		if action == "" {
-			action = "INCLUDE"
-		}
-		// The action is selected separately below to keep the DTO free of policy internals.
 		if action == "INCLUDE" {
 			result.IncludedScopes = append(result.IncludedScopes, target)
 			included++
@@ -123,7 +119,7 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 	dependencies := make(map[string][]string, len(proposal.Tasks))
 	for _, task := range proposal.Tasks {
 		tempID := strings.TrimSpace(task.TemporaryID)
-		if !planTempIDPattern.MatchString(tempID) {
+		if tempID != task.TemporaryID || !planTempIDPattern.MatchString(tempID) {
 			return fmt.Errorf("%w: invalid temporary task ID", ErrPlanInvalid)
 		}
 		if _, exists := taskIDs[tempID]; exists {
@@ -266,21 +262,24 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 	var nextRevision int
 	var sourceCommandID string
 	err = tx.QueryRow(ctx, `
-		SELECT rr.status, COALESCE(MAX(revision.revision_number), 0) + 1,
-		       COALESCE(rr.source_command_id::text, '')
+		SELECT rr.status, COALESCE(rr.source_command_id::text, '')
 		FROM runtime_runs rr
-		LEFT JOIN plan_revisions revision ON revision.runtime_run_id = rr.id
 		WHERE rr.id = $1 AND rr.project_id = $2
-		GROUP BY rr.id
 		FOR UPDATE OF rr
-	`, lease.Run.ID, lease.Run.ProjectID).Scan(&currentStatus, &nextRevision, &sourceCommandID)
+	`, lease.Run.ID, lease.Run.ProjectID).Scan(&currentStatus, &sourceCommandID)
 	if err != nil {
 		return PlanRevision{}, nil, fmt.Errorf("lock runtime run before saving plan: %w", err)
 	}
 	if currentStatus != string(RunPlanning) {
 		return PlanRevision{}, nil, fmt.Errorf("%w: plans can only be saved while PLANNING", ErrInvalidTransition)
 	}
-
+	var nextRevision int
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(revision_number), 0) + 1
+		FROM plan_revisions WHERE runtime_run_id = $1
+	`, lease.Run.ID).Scan(&nextRevision); err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("allocate plan revision number: %w", err)
+	}
 	var turnNumber int
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(turn_number), 0) + 1
