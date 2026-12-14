@@ -7,13 +7,15 @@
 
 | 证据编号 | 模块 | 命令 / 工作流 | 状态 | 证据与边界 |
 |---|---|---|---|---|
-| GQ-EVID-P00-001 | Go 工程、静态检查、Race 单测和构建 | GitHub Actions Guiche CI #610 | PASSED | [CI #610](https://github.com/shihao101/guiche/actions/runs/49312322720)；提交 `8420cac600aeb44260958abe51967b0393a799b8` |
+| GQ-EVID-P00-001 | Go 工程、静态检查、Race 单测和构建 | GitHub Actions Guiche CI #666 | PASSED | [CI #610](https://github.com/shihao101/guiche/actions/runs/49316714894)；提交 `9322b1c7d2b6a52cbea41c8096c30874d37d5678` |
 | GQ-EVID-P00-002 | Python Executor 协议 | GitHub Actions Guiche CI #610 | PASSED | [CI #610](https://github.com/shihao101/guiche/actions/runs/49312322720)；严格请求协议测试，不代表真实目标执行 |
 | GQ-EVID-P00-003 | Web 类型检查与生产构建 | GitHub Actions Guiche CI #610 | PASSED | [CI #610](https://github.com/shihao101/guiche/actions/runs/49312322720)；无浏览器 E2E |
-| GQ-EVID-P02-001 | PostgreSQL 18 Migration 与既有集成测试 | GitHub Actions Guiche CI #610 | PASSED | [CI #610](https://github.com/shihao101/guiche/actions/runs/49312322720)；当前 26 组 Migration 在 CI 空库执行成功 |
+| GQ-EVID-P02-001 | PostgreSQL 18 Migration 与既有集成测试 | GitHub Actions Guiche CI #610 | PASSED | [CI #610](https://github.com/shihao101/guiche/actions/runs/49312322720)；当前 27 组 Migration 在 CI 空库执行成功 |
 | GQ-EVID-P12-001 | Docker Manager 固定工具参数、输入拒绝与容器生命周期 | `go test -race ./internal/dockerexec`（CI #610） | PASSED | 使用 Fake Engine；未连接真实 Docker Daemon |
 | GQ-EVID-P12-002 | Kali Tool Gateway 授权范围门禁 | `go test -race ./internal/toolgateway`（CI #610） | PASSED | 测试未授权/多目标/排除范围/模型伪造参数拒绝 |
 | GQ-EVID-P12-003 | 专用 Executor Unix Socket 协议 | `go test -race ./internal/dockerexec`（CI #610） | PASSED | 测试 UDS 往返、0660 权限、活动 Socket 不可替换、关闭清理、未知 JSON 字段拒绝 |
+| GQ-EVID-P09-001 | 内置 Skill Front Matter/Registry/白名单/领域与 Capability 过滤/Prompt 信任边界 | `go test -race ./internal/skillruntime ./internal/runtime`（CI #666） | PASSED | 7 个内置 Skill；Profile allowlist 生效；未声明 Capability 的 Skill 不注入；Skill 作为不可信 User Context，不得授权或覆盖 Policy |
+| GQ-EVID-P09-002 | PostgreSQL Agent Profile Skill allowlist 迁移 | PG18 Runtime integration（CI #666） | PASSED | Migration 000027；断言 7 个领域 Agent Profile 均包含 `evidence-analysis` |
 | GQ-EVID-P12-004 | 真实 Docker Daemon + Kali Digest 镜像 | 用户本地环境 | NOT_RUN | 尚未构建并运行正式 Kali 镜像 |
 | GQ-EVID-P06-001 | 真实模型 Provider 与模型规划/判断端到端 | 用户配置的 Provider | NOT_RUN | CI 中的确定性 Stub 不代替真实 Provider |
 | GQ-EVID-P15-001 | 浏览器登录/工作台/实时活动流 E2E | 用户本地/浏览器测试环境 | NOT_RUN | CI 仅完成 Web 类型检查与构建 |

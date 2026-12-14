@@ -2,14 +2,14 @@
 
 **当前结论：NOT READY**
 
-当前研发分支的自动化工程基线已通过 CI #610，但六大领域实战能力、真实 Docker/Kali、真实模型、完整 Agent 多轮自主闭环、实时事件、报告交付、浏览器 E2E 和最终系统安全加固仍未全部通过。因此不能发布为完整 V1.0。
+当前研发分支的自动化工程与内置 Skill Runtime 基线已通过 CI #666，但六大领域实战能力、真实 Docker/Kali、真实模型、完整 Agent 多轮自主闭环、实时事件、报告交付、浏览器 E2E 和最终系统安全加固仍未全部通过。因此不能发布为完整 V1.0。
 
 ## 核心运行与工程
 
-- [x] Go checks：格式化、Vet、Race 单测与构建通过 GitHub Actions CI #610。
+- [x] Go checks：格式化、Vet、Race 单测与构建通过 GitHub Actions CI #666。
 - [x] React + TypeScript：类型检查和生产构建通过 CI #610。
 - [x] Python Executor 请求协议测试通过 CI #610。
-- [x] PostgreSQL 18：当前 26 组 Migration 在 CI 空库执行成功；现有认证、项目、模型和 Runtime 集成测试通过 CI #610。
+- [x] PostgreSQL 18：当前 27 组 Migration 在 CI 空库执行成功；现有认证、项目、模型和 Runtime 集成测试通过 CI #610。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
@@ -20,7 +20,8 @@
 - [ ] 六大领域（Web、API、Cloud、APP、小程序、LLM）分别具备实测能力、覆盖矩阵、证据和报告验收；当前仅有局部能力，不能打勾。
 - [ ] Orchestrator 使用真实模型完成动态计划、任务依赖、执行反馈、多轮重规划和停止条件。
 - [ ] 固定基础 Agent 与动态专业 Agent 能根据任务创建/调度/终止，状态持久化并可恢复。
-- [ ] Skill 导入、审核、版本、激活、输入输出 Schema 和执行隔离通过测试。
+- [x] 内置 Skill Registry 的 Front Matter、Profile allowlist、Domain/Capability 过滤与 Prompt 不可信上下文测试通过 CI #666。
+- [ ] 用户 Skill 的 ZIP 导入、审核、版本、激活/停用、Manifest/输入输出 Schema 和隔离执行通过测试。
 - [ ] Knowledge 信任等级、检索来源审计和 Memory 生命周期通过项目隔离测试。
 - [ ] 人工指令控制台仅允许 HUMAN_MESSAGE 创建控制轮次，并在 UI 中支持持续对话、暂停/继续/取消。
 
