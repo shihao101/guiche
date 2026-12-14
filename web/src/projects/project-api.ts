@@ -306,3 +306,135 @@ export function evidenceContentURL(projectID: string, evidenceID: string): strin
   return "/api/v1/projects/" + encodeURIComponent(projectID) +
     "/evidence/" + encodeURIComponent(evidenceID) + "/content";
 }
+
+
+export interface ConsoleConversation {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  engagement_id: string;
+  title: string;
+  status: string;
+  model_preference: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  last_message_at?: string;
+}
+
+export interface ConsoleMessage {
+  id: string;
+  conversation_id: string;
+  role: string;
+  content: string;
+  content_type: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ConsoleTurn {
+  id: string;
+  conversation_id: string;
+  project_id: string;
+  engagement_id: string;
+  status: string;
+  instruction_summary: string;
+  plan_summary: Record<string, unknown>;
+  runtime_run_id?: string;
+  runtime_status?: string;
+  created_at: string;
+  started_at?: string;
+  completed_at?: string;
+}
+
+export interface ConsoleAgentDispatch {
+  id: string;
+  command_turn_id: string;
+  agent_execution_id: string;
+  agent_type: string;
+  agent_name: string;
+  assigned_objective: string;
+  status: string;
+  started_at?: string;
+  completed_at?: string;
+}
+
+export interface ConsoleTurnEvent {
+  id: string;
+  conversation_id: string;
+  command_turn_id: string;
+  event_type: string;
+  sequence: number;
+  payload: Record<string, unknown>;
+  occurred_at: string;
+  persisted_at: string;
+}
+
+export async function listConsoleConversations(projectID: string): Promise<ConsoleConversation[]> {
+  const query = projectID ? "?project_id=" + encodeURIComponent(projectID) : "";
+  const data = await request<{ items: ConsoleConversation[] }>("/api/v1/agent-console/conversations" + query);
+  return data.items;
+}
+
+export function createConsoleConversation(input: {
+  project_id: string;
+  engagement_id: string;
+  title: string;
+}): Promise<ConsoleConversation> {
+  return request<ConsoleConversation>("/api/v1/agent-console/conversations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateConsoleConversation(conversationID: string, title: string): Promise<ConsoleConversation> {
+  return request<ConsoleConversation>("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID), {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
+  });
+}
+
+export function deleteConsoleConversation(conversationID: string): Promise<void> {
+  return request<void>("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID), {
+    method: "DELETE",
+  });
+}
+
+export async function listConsoleMessages(conversationID: string): Promise<ConsoleMessage[]> {
+  const data = await request<{ items: ConsoleMessage[] }>(
+    "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/messages",
+  );
+  return data.items;
+}
+
+export function sendConsoleMessage(conversationID: string, content: string): Promise<{
+  message: ConsoleMessage;
+  turn: ConsoleTurn;
+  runtime_run_id: string;
+  runtime_status: string;
+}> {
+  return request("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/messages", {
+    method: "POST",
+    headers: { "Idempotency-Key": globalThis.crypto.randomUUID() },
+    body: JSON.stringify({ content }),
+  });
+}
+
+export async function listConsoleTurns(conversationID: string): Promise<ConsoleTurn[]> {
+  const data = await request<{ items: ConsoleTurn[] }>(
+    "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/turns",
+  );
+  return data.items;
+}
+
+export async function listConsoleAgents(conversationID: string, turnID: string): Promise<ConsoleAgentDispatch[]> {
+  const data = await request<{ items: ConsoleAgentDispatch[] }>(
+    "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) +
+      "/turns/" + encodeURIComponent(turnID) + "/agents",
+  );
+  return data.items;
+}
+
+export function consoleEventsURL(conversationID: string, afterSequence = 0): string {
+  return "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) +
+    "/events?after=" + encodeURIComponent(String(afterSequence));
+}
