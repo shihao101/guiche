@@ -125,8 +125,8 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 		domains[domain] = struct{}{}
 	}
 	allowedTargets := make(map[string]struct{}, len(planning.IncludedScopes))
-	for _, scope := range planning.IncludedScopes {
-		allowedTargets[authorizationTargetReference(scope)] = struct{}{}
+	for _, target := range effectiveAuthorizationTargets(planning.IncludedScopes, planning.ExcludedScopes) {
+		allowedTargets[target] = struct{}{}
 	}
 	taskIDs := make(map[string]struct{}, len(proposal.Tasks))
 	dependencies := make(map[string][]string, len(proposal.Tasks))
