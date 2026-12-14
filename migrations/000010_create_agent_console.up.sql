@@ -12,8 +12,12 @@ CREATE TABLE control_conversations (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_message_at TIMESTAMPTZ,
+    FOREIGN KEY (project_id, workspace_id)
+        REFERENCES projects(id, workspace_id),
     FOREIGN KEY (engagement_id, project_id)
         REFERENCES engagements(id, project_id),
+    CHECK (project_id IS NULL OR workspace_id IS NOT NULL),
+    CHECK (engagement_id IS NULL OR project_id IS NOT NULL),
     UNIQUE (id, owner_user_id),
     UNIQUE (id, project_id)
 );
@@ -163,7 +167,8 @@ CREATE TABLE control_agent_dispatches (
     id UUID PRIMARY KEY,
     conversation_id UUID NOT NULL,
     command_turn_id UUID NOT NULL,
-    agent_execution_id UUID NOT NULL REFERENCES agent_runs(id),
+    project_id UUID NOT NULL,
+    agent_execution_id UUID NOT NULL,
     parent_dispatch_id UUID,
     agent_type TEXT NOT NULL,
     agent_name TEXT NOT NULL,
@@ -184,6 +189,10 @@ CREATE TABLE control_agent_dispatches (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     FOREIGN KEY (command_turn_id, conversation_id)
         REFERENCES control_turns(id, conversation_id) ON DELETE CASCADE,
+    FOREIGN KEY (command_turn_id, project_id)
+        REFERENCES control_turns(id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (agent_execution_id, project_id)
+        REFERENCES agent_runs(id, project_id),
     FOREIGN KEY (parent_dispatch_id, command_turn_id)
         REFERENCES control_agent_dispatches(id, command_turn_id),
     UNIQUE (id, command_turn_id)
