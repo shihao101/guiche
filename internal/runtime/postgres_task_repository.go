@@ -352,10 +352,12 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		SELECT EXISTS (
 			SELECT 1 FROM task_leases lease
 			JOIN tasks task ON task.id = lease.task_id AND task.project_id = lease.project_id
+			JOIN runtime_runs run ON run.id = task.runtime_run_id AND run.project_id = task.project_id
 			WHERE lease.task_id = $1 AND lease.project_id = $2
 			  AND lease.worker_id = $3 AND lease.lease_token_hash = $4
 			  AND lease.lease_generation = $5 AND lease.leased_until > NOW()
-			  AND task.lease_generation = lease.lease_generation AND task.status = 'RUNNING'
+			  AND task.lease_generation = lease.lease_generation
+			  AND task.status = 'RUNNING' AND run.status = 'RUNNING'
 		)
 	`, lease.TaskID, lease.ProjectID, lease.WorkerID, hash[:], lease.Generation).Scan(&valid)
 	if err != nil {
@@ -500,6 +502,9 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err != nil {
 		return fmt.Errorf("persist completed Agent Run: %w", err)
 	}
+	if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.AgentRunID); err != nil {
+		return err
+	}
 	stepID, err := identity.NewUUID()
 	if err != nil {
 		return err
@@ -533,11 +538,22 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		return fmt.Errorf("check remaining Runtime tasks: %w", err)
 	}
 	if pendingCount == 0 {
+		var failedCount int
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM tasks
+			WHERE runtime_run_id = $1 AND project_id = $2 AND status = 'FAILED'
+		`, lease.RuntimeRunID, lease.ProjectID).Scan(&failedCount); err != nil {
+			return fmt.Errorf("count failed Runtime tasks: %w", err)
+		}
+		runStatus := "SUCCEEDED"
+		if failedCount > 0 {
+			runStatus = "FAILED"
+		}
 		_, err = tx.Exec(ctx, `
 			UPDATE runtime_runs
-			SET status = 'SUCCEEDED', completed_at = NOW(), updated_at = NOW()
+			SET status = $3, completed_at = NOW(), updated_at = NOW()
 			WHERE id = $1 AND project_id = $2 AND status = 'RUNNING'
-		`, lease.RuntimeRunID, lease.ProjectID)
+		`, lease.RuntimeRunID, lease.ProjectID, runStatus)
 		if err != nil {
 			return fmt.Errorf("complete Runtime Run after all Tasks: %w", err)
 		}
@@ -582,6 +598,9 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err != nil {
 		return fmt.Errorf("persist failed Agent Run: %w", err)
 	}
+	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE runtime_runs
 		SET status = 'FAILED', last_error_code = $2,
@@ -590,13 +609,6 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	`, lease.RuntimeRunID, errorCode, errorSummary, lease.ProjectID)
 	if err != nil {
 		return fmt.Errorf("mark Runtime Run failed: %w", err)
-	}
-	_, err = tx.Exec(ctx, `
-		DELETE FROM task_leases WHERE task_id = $1 AND project_id = $2
-		  AND worker_id = $3 AND lease_token_hash = $4 AND lease_generation = $5
-	`, lease.TaskID, lease.ProjectID, lease.WorkerID, hash[:], lease.Generation)
-	if err != nil {
-		return fmt.Errorf("release failed Task lease: %w", err)
 	}
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_FAILED", "Agent Task 执行失败，Runtime 已停止继续派发。",
