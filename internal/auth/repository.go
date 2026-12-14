@@ -16,7 +16,7 @@ type Repository interface {
 		ttl time.Duration,
 		maxAttempts int,
 	) error
-	GetCaptchaImage(ctx context.Context, id string) ([]byte, error)
+	GetCaptchaImage(ctx context.Context, id string, clientBindingHash []byte) ([]byte, error)
 	ConsumeCaptchaChallenge(
 		ctx context.Context,
 		id string,
