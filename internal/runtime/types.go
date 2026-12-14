@@ -65,6 +65,26 @@ type PlanningContext struct {
 	AuthorizationID       string
 	IncludedScopes        []AuthorizationTarget
 	ExcludedScopes        []AuthorizationTarget
+	AvailableAgentProfiles []AgentProfileDefinition
+	AvailableCapabilities []CapabilityDefinition
+}
+
+type AgentProfileDefinition struct {
+	Name string `json:"name"`
+	Domain string `json:"domain"`
+	Description string `json:"description"`
+	Version string `json:"version"`
+	RequestedCapabilities []string `json:"requested_capabilities"`
+	BudgetDefaults map[string]int64 `json:"budget_defaults"`
+}
+
+type CapabilityDefinition struct {
+	Key string `json:"key"`
+	Name string `json:"name"`
+	Description string `json:"description"`
+	Version string `json:"version"`
+	EffectClass string `json:"effect_class"`
+	RiskClass string `json:"risk_class"`
 }
 
 type AuthorizationTarget struct {
