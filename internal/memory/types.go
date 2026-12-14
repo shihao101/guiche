@@ -130,7 +130,7 @@ func (s *Service) ReviewCandidate(
 	); err != nil {
 		return ErrForbidden
 	}
-	return s.repository.ReviewCandidate(ctx, reviewerUserID, candidateID, decision, normalize(reason, 2000))
+	return s.repository.ReviewCandidate(ctx, reviewerUserID, projectID, candidateID, decision, normalize(reason, 2000))
 }
 
 func validScope(input CandidateInput) bool {
