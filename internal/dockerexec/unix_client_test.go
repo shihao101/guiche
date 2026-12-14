@@ -1,0 +1,113 @@
+package dockerexec
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+type fakeExecutorService struct {
+	called bool
+	input  ExecutionInput
+	err    error
+}
+
+func (f *fakeExecutorService) Execute(_ context.Context, input ExecutionInput) (ExecutionResult, error) {
+	f.called = true
+	f.input = input
+	if f.err != nil {
+		return ExecutionResult{}, f.err
+	}
+	return ExecutionResult{
+		ToolKey: input.ToolKey,
+		Target: input.Target,
+		ExitCode: 0,
+		Stdout: "bounded-output",
+		Duration: time.Second,
+		StartedAt: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
+		CompletedAt: time.Date(2026, 12, 14, 0, 0, 1, 0, time.UTC),
+	}, nil
+}
+
+func TestUnixSocketExecutorRoundTripAndSocketPermissions(t *testing.T) {
+	t.Parallel()
+	socketPath := filepath.Join(t.TempDir(), "executor.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	executor := &fakeExecutorService{}
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- ServeUnix(ctx, socketPath, executor) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		conn, err := net.DialTimeout("unix", socketPath, 50*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("executor socket did not become ready: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	info, err := os.Stat(socketPath)
+	if err != nil {
+		t.Fatalf("stat executor socket: %v", err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("executor socket permissions = %o, want 600", info.Mode().Perm())
+	}
+	client, err := NewUnixSocketClient(socketPath)
+	if err != nil {
+		t.Fatalf("NewUnixSocketClient: %v", err)
+	}
+	input := ExecutionInput{
+		RequestID: "11111111-1111-4111-8111-111111111111",
+		ProjectID: "22222222-2222-4222-8222-222222222222",
+		EngagementID: "33333333-3333-4333-8333-333333333333",
+		TaskID: "44444444-4444-4444-8444-444444444444",
+		AgentRunID: "55555555-5555-4555-8555-555555555555",
+		ToolKey: "builtin.kali.nmap_tcp_fingerprint",
+		Target: "example.test",
+	}
+	result, err := client.Execute(context.Background(), input)
+	if err != nil {
+		t.Fatalf("Execute through Unix socket: %v", err)
+	}
+	if !executor.called || executor.input != input {
+		t.Fatalf("executor received unexpected input: called=%v input=%#v", executor.called, executor.input)
+	}
+	if result.Target != input.Target || result.Stdout != "bounded-output" {
+		t.Fatalf("unexpected executor result: %#v", result)
+	}
+
+	cancel()
+	select {
+	case err := <-serverDone:
+		if err != nil {
+			t.Fatalf("ServeUnix shutdown: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("executor server did not shut down after context cancellation")
+	}
+	if _, err := os.Stat(socketPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("executor socket should be removed on shutdown, stat error = %v", err)
+	}
+}
+
+func TestUnixSocketClientRejectsInvalidInputBeforeDial(t *testing.T) {
+	t.Parallel()
+	client, err := NewUnixSocketClient(filepath.Join(t.TempDir(), "missing.sock"))
+	if err != nil {
+		t.Fatalf("NewUnixSocketClient: %v", err)
+	}
+	input := ExecutionInput{ToolKey: "agent.supplied.shell", Target: "example.test"}
+	if _, err := client.Execute(context.Background(), input); !errors.Is(err, ErrInvalidExecution) {
+		t.Fatalf("invalid request should fail before IPC, got %v", err)
+	}
+}
