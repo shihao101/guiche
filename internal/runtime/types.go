@@ -48,6 +48,12 @@ type StartRunInput struct {
 	IdempotencyKey string
 }
 
+type StartManualConsoleRunInput struct {
+	ControlTurnID string
+	Objective string
+	IdempotencyKey string
+}
+
 type RunLease struct {
 	Run        RuntimeRun
 	WorkerID   string
