@@ -228,7 +228,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	result.AgentRunID = lease.AgentRunID
 	result.AgentProfileID = lease.AgentProfileID
 
-	var targetRefs, requiredCapabilities, criteria []byte
+	var targetRefs, requiredCapabilities, criteria, profileBudget []byte
 	err = r.pool.QueryRow(ctx, `
 		SELECT task.id::text, task.runtime_run_id::text, task.plan_revision_id::text,
 		       task.project_id::text, task.engagement_id::text, task.title, task.description,
@@ -250,7 +250,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		&result.Task.Priority, &result.Task.AgentRole, &targetRefs,
 		&requiredCapabilities, &criteria, &result.AgentProfileName,
 		&result.AgentProfileVersion, &result.AgentInputSchema, &result.AgentOutputSchema,
-		&result.BudgetDefaults, &result.AuthorizationID,
+		&profileBudget, &result.AuthorizationID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskContext{}, ErrTaskNotFound
@@ -268,8 +268,8 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		return AgentTaskContext{}, err
 	}
 	result.Task.Dependencies = []string{}
-	if err := json.Unmarshal([]byte("{}"), &result.BudgetDefaults); err != nil {
-		return AgentTaskContext{}, err
+	if err := json.Unmarshal(profileBudget, &result.BudgetDefaults); err != nil {
+		return AgentTaskContext{}, fmt.Errorf("decode Agent budget defaults: %w", err)
 	}
 
 	rows, err := r.pool.Query(ctx, `
