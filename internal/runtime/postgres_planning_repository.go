@@ -468,6 +468,91 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		return PlanRevision{}, nil, fmt.Errorf("persist plan revision: %w", err)
 	}
 
+	dynamicAgentNames := make(map[string]string)
+	for _, task := range proposal.Tasks {
+		if task.DynamicAgent == nil {
+			continue
+		}
+		profileProposal := *task.DynamicAgent
+		profileName, creationKey, err := dynamicAgentProfileIdentity(lease.Run.ID, task.TemporaryID, profileProposal)
+		if err != nil {
+			return PlanRevision{}, nil, err
+		}
+		profileID, err := identity.NewUUID()
+		if err != nil {
+			return PlanRevision{}, nil, err
+		}
+
+		var baseProfileID, baseVersion, baseDescription string
+		var inputSchema, outputSchema, allowedSkills, baseBudgetJSON []byte
+		if err := tx.QueryRow(ctx, `
+			SELECT id::text, version, description, input_schema, output_schema,
+			       allowed_skills, budget_defaults
+			FROM agent_profiles
+			WHERE name = $1 AND project_id IS NULL AND is_dynamic = FALSE AND enabled = TRUE
+			  AND domain IN ($2, 'GENERAL')
+			  AND requested_capabilities @> $3::jsonb
+			FOR SHARE
+		`, task.SuggestedAgentRole, strings.ToUpper(task.Domain), mustJSON(dynamicProfileCapabilities(profileProposal))).Scan(
+			&baseProfileID, &baseVersion, &baseDescription, &inputSchema, &outputSchema,
+			&allowedSkills, &baseBudgetJSON,
+		); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("revalidate dynamic Agent base Definition %s: %w", task.SuggestedAgentRole, err)
+		}
+		var baseBudget map[string]int64
+		if err := json.Unmarshal(baseBudgetJSON, &baseBudget); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("decode base Agent budget defaults: %w", err)
+		}
+		if baseBudget == nil {
+			baseBudget = make(map[string]int64)
+		}
+		for key, requested := range profileProposal.BudgetDefaults {
+			limit, exists := baseBudget[key]
+			if !exists || requested < 0 || requested > limit {
+				return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent budget exceeds base Definition", ErrPlanInvalid)
+			}
+			baseBudget[key] = requested
+		}
+		budgetJSON, err := json.Marshal(baseBudget)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent budget: %w", err)
+		}
+		capabilityJSON, err := json.Marshal(dynamicProfileCapabilities(profileProposal))
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent capabilities: %w", err)
+		}
+		instructionsJSON, err := json.Marshal(profileProposal.InputRequirements)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent input requirements: %w", err)
+		}
+		description := fmt.Sprintf("Dynamic specialization of %s. Role: %s. Objective: %s",
+			task.SuggestedAgentRole, profileProposal.ProposedRole, profileProposal.Objective)
+		version := baseVersion + "-dynamic-" + creationKey[:12]
+		var persistedName string
+		err = tx.QueryRow(ctx, `
+			INSERT INTO agent_profiles (
+				id, name, domain, description, version, input_schema, output_schema,
+				allowed_skills, requested_capabilities, budget_defaults, enabled,
+				project_id, created_by_run_id, base_profile_id, creation_key,
+				is_dynamic, dynamic_instructions
+			) VALUES (
+				$1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
+				$10::jsonb, TRUE, $11, $12, $13, $14, TRUE, $15::text
+			)
+			ON CONFLICT (project_id, created_by_run_id, creation_key) WHERE is_dynamic = TRUE
+			DO UPDATE SET enabled = TRUE, updated_at = NOW()
+			RETURNING name
+		`, profileID, profileName, strings.ToUpper(task.Domain), description, version,
+			inputSchema, outputSchema, allowedSkills, capabilityJSON, budgetJSON,
+			lease.Run.ProjectID, lease.Run.ID, baseProfileID, creationKey, string(instructionsJSON),
+		).Scan(&persistedName)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist dynamic Agent Profile for task %s: %w", task.TemporaryID, err)
+		}
+		dynamicAgentNames[task.TemporaryID] = persistedName
+		_ = baseDescription
+	}
+
 	taskIDs := make(map[string]string, len(proposal.Tasks))
 	planned := make([]PlannedTask, 0, len(proposal.Tasks))
 	for _, task := range proposal.Tasks {
@@ -477,6 +562,10 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		}
 		taskIDs[task.TemporaryID] = taskID
 		priority, _ := priorityValue(task.Priority)
+		agentRole := task.SuggestedAgentRole
+		if dynamicName, ok := dynamicAgentNames[task.TemporaryID]; ok {
+			agentRole = dynamicName
+		}
 		capabilitiesJSON, _ := json.Marshal(task.RequiredCapabilities)
 		criteriaJSON, _ := json.Marshal(task.CompletionCriteria)
 		targetRefsJSON, _ := json.Marshal(task.TargetRefs)
@@ -496,7 +585,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 				$10, $11, $12, $13, $14, $15, 'AI_ORCHESTRATOR'
 			)
 		`, taskID, lease.Run.ProjectID, lease.Run.EngagementID, lease.Run.ID, revisionID,
-			task.Title, task.Description, strings.ToUpper(task.Domain), task.SuggestedAgentRole,
+			task.Title, task.Description, strings.ToUpper(task.Domain), agentRole,
 			targetRefsJSON, capabilitiesJSON, criteriaJSON, status, priority, taskPlan)
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist planned task %s: %w", task.TemporaryID, err)
@@ -533,7 +622,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 			ID: taskID, RuntimeRunID: lease.Run.ID, PlanRevisionID: revisionID,
 			ProjectID: lease.Run.ProjectID, EngagementID: lease.Run.EngagementID,
 			Title: task.Title, Description: task.Description, Domain: strings.ToUpper(task.Domain),
-			TaskType: "AI_PLANNED", Priority: priority, AgentRole: task.SuggestedAgentRole,
+			TaskType: "AI_PLANNED", Priority: priority, AgentRole: agentRole,
 			RequiredCapabilities: task.RequiredCapabilities, CompletionCriteria: task.CompletionCriteria,
 			Dependencies: task.Dependencies, TargetRefs: task.TargetRefs,
 		})
