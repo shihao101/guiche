@@ -142,6 +142,11 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 			"Never add an excluded or unknown target.",
 			"Do not plan destructive, intrusive, brute-force, denial-of-service or high-volume tests.",
 			"Only use capability keys from available_capabilities, and choose a suggested_agent_role from available_agent_profiles whose requested_capabilities include every task capability.",
+			"Every task MUST include an agent_profile object with proposed_role, objective, input_requirements and required_capabilities.",
+			"agent_profile.proposed_role must be a task-specific specialist role distinct from the registered suggested_agent_role base definition.",
+			"agent_profile.required_capabilities must be a non-empty subset of that task's required_capabilities; it cannot add capabilities.",
+			"agent_profile.input_requirements must include task, authorization_scopes and existing_evidence; optional values are knowledge_references, memory_context and coverage_test_cases.",
+			"Agent profiles are declarative snapshots only; never propose executable code, new tools, privileges, policy changes, arbitrary model keys or budget limits.",
 			"Plan tasks for every included testing domain where applicable; explicitly record blocked or unsupported coverage.",
 			"Do not claim a vulnerability is confirmed; tasks collect and analyze evidence only.",
 			"Do not invent assets, credentials, authorization scopes or test results.",
@@ -160,6 +165,8 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 		"Every task MUST contain target_refs copied exactly from included_targets.target_ref.",
 		"Every task MUST include the domain's required passive review capability.",
 		"Each task must have completion_criteria and may reference only listed Agent Profiles with matching domains and declared Capability permissions.",
+		"Each task must also contain a specialized agent_profile proposal. The registered suggested_agent_role is its base Definition; proposed_role and objective specialize it for this Task.",
+		"The specialist profile may select only a subset of the Task's declared capabilities and approved input requirements; it cannot add capabilities, permissions, tools, code or budget.",
 		"Keep reasoning_summary brief and provide a concise planning rationale, not private chain-of-thought.",
 	}, "\n")
 	return ModelRequest{
