@@ -435,8 +435,9 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		       task.project_id::text, task.engagement_id::text, task.title, task.description,
 		       task.domain, task.task_type, task.priority, task.suggested_agent_role,
 		       task.target_refs, task.required_capabilities, task.completion_criteria,
-		       profile.name, profile.version, profile.input_schema, profile.output_schema,
-		       profile.budget_defaults, engagement.authorization_id::text
+		       profile.name, profile.version, profile.description, profile.dynamic_instructions,
+		       profile.input_schema, profile.output_schema, profile.budget_defaults,
+		       engagement.authorization_id::text
 		FROM tasks task
 		JOIN agent_runs agent_run ON agent_run.id = $3
 			AND agent_run.task_id = task.id AND agent_run.project_id = task.project_id
@@ -450,8 +451,8 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		&result.Task.Description, &result.Task.Domain, &result.Task.TaskType,
 		&result.Task.Priority, &result.Task.AgentRole, &targetRefs,
 		&requiredCapabilities, &criteria, &result.AgentProfileName,
-		&result.AgentProfileVersion, &result.AgentInputSchema, &result.AgentOutputSchema,
-		&profileBudget, &result.AuthorizationID,
+		&result.AgentProfileVersion, &result.AgentProfileDescription, &result.AgentProfileInstructions,
+		&result.AgentInputSchema, &result.AgentOutputSchema, &profileBudget, &result.AuthorizationID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskContext{}, ErrTaskNotFound
