@@ -110,7 +110,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		ValidFrom:           time.Now().UTC().Add(-time.Hour),
 		Confirmed:           true,
 		Scopes: []project.AuthorizationScopeInput{
-			{TargetType: "DOMAIN", TargetValue: "example.com", Action: "INCLUDE"},
+			{TargetType: "API_ENDPOINT", TargetValue: "https://api.example.com/openapi.json", Action: "INCLUDE"},
 			{TargetType: "SUBDOMAIN", TargetValue: "blocked.example.com", Action: "EXCLUDE"},
 		},
 	})
@@ -134,7 +134,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		Name:            "Authorized Web baseline",
 		Description:     "Only a planned assessment; no active tool execution is enabled in this integration fixture.",
 		AuthorizationID: activeAuthorization.ID,
-		Domains:         []string{"WEB"},
+		Domains:         []string{"API"},
 	})
 	if err != nil {
 		t.Fatalf("create DRAFT engagement: %v", err)
@@ -157,7 +157,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	run, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
 		ProjectID:      createdProject.ID,
 		EngagementID:   readyEngagement.ID,
-		Objective:      "Review the authorized example.com Web target using only passive capabilities.",
+		Objective:      "Review the authorized API schema fixture on api.example.com using only read-only capabilities.",
 		IdempotencyKey: "runtime-integration-human-start-001",
 	})
 	if err != nil {
@@ -241,19 +241,19 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 
 	proposal := PlanProposal{
-		PlanTitle:        "Authorized Web passive review",
-		Objective:        "Review exact included targets and preserve exclusions.",
-		ReasoningSummary: "The authorized target is a domain scope; the excluded subdomain is not part of this plan.",
+		PlanTitle:        "Authorized API schema review",
+		Objective:        "Review the exact authorized API schema fixture and preserve exclusions.",
+		ReasoningSummary: "The authorized API endpoint is exact; the excluded subdomain is not part of this plan.",
 		Tasks: []TaskProposal{
 			{
 				TemporaryID:          "web-passive-1",
-				Title:                "Review public Web surface metadata",
-				Description:          "Analyze only supplied or passively available Web metadata for the exact included domain.",
-				Domain:               "WEB",
-				TargetRefs:           []string{"DOMAIN:example.com"},
+				Title:                "Review the supplied OpenAPI schema",
+				Description:          "Analyze only the user-supplied OpenAPI document for the exact included API endpoint.",
+				Domain:               "API",
+				TargetRefs:           []string{"API_ENDPOINT:https://api.example.com/openapi.json"},
 				Priority:             "HIGH",
-				SuggestedAgentRole:   "WEB_SECURITY_SPECIALIST",
-				RequiredCapabilities: []string{"web.passive_surface_review"},
+				SuggestedAgentRole:   "API_SECURITY_SPECIALIST",
+				RequiredCapabilities: []string{"api.schema_review"},
 				Dependencies:         []string{},
 				CompletionCriteria:   []string{"Record analyzed assets and their source references.", "List untested areas and limitations."},
 			},
@@ -272,7 +272,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	if err := repository.ValidatePlanProposal(ctx, planning, PlanProposal{
 		PlanTitle: "Empty target plan", Objective: "invalid",
-		Tasks: []TaskProposal{{TemporaryID: "no-target", Title: "No target", Domain: "WEB", Priority: "HIGH", SuggestedAgentRole: "WEB_SECURITY_SPECIALIST", RequiredCapabilities: []string{"web.passive_surface_review"}, CompletionCriteria: []string{"done"}}},
+		Tasks: []TaskProposal{{TemporaryID: "no-target", Title: "No target", Domain: "API", Priority: "HIGH", SuggestedAgentRole: "API_SECURITY_SPECIALIST", RequiredCapabilities: []string{"api.schema_review"}, CompletionCriteria: []string{"done"}}},
 	}); !errors.Is(err, ErrPlanInvalid) {
 		t.Fatalf("target-less task plan error = %v, want ErrPlanInvalid", err)
 	}
@@ -293,7 +293,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("load persisted task targets: %v", err)
 	}
 	var targetRefs []string
-	if err := json.Unmarshal(persistedTargetRefs, &targetRefs); err != nil || len(targetRefs) != 1 || targetRefs[0] != "DOMAIN:example.com" {
+	if err := json.Unmarshal(persistedTargetRefs, &targetRefs); err != nil || len(targetRefs) != 1 || targetRefs[0] != "API_ENDPOINT:https://api.example.com/openapi.json" {
 		t.Fatalf("persisted task target refs = %v error=%v", targetRefs, err)
 	}
 	var taskBudgetCount int
@@ -372,7 +372,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load authorized Agent task context: %v", err)
 	}
-	if agentContext.TurnID == "" || agentContext.AgentProfileName != "WEB_SECURITY_SPECIALIST" ||
+	if agentContext.TurnID == "" || agentContext.AgentProfileName != "API_SECURITY_SPECIALIST" ||
 		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
 		t.Fatalf("Agent Task context lost profile, Turn or authorization scopes: %+v", agentContext)
 	}
@@ -385,7 +385,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 			Confidence: "HIGH",
 		}},
 		Candidates: []FindingCandidate{{
-			Title: "Synthetic security header candidate",
+			Title: "Synthetic API security candidate",
 			Domain: "WEB",
 			Category: "SECURITY_HEADER",
 			Severity: "LOW",
@@ -397,7 +397,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		}},
 		EvidenceIDs: []string{evidenceRecord.ID},
 		Coverage: []CoverageUpdate{
-			{Domain: "WEB", TestCaseKey: tasks[0].ID + ":1", Status: "CANDIDATE_FOUND", Reason: "The synthetic fixture produced a candidate.", EvidenceID: evidenceRecord.ID},
+			{Domain: "WEB", TestCaseKey: tasks[0].ID + ":1", Status: "CANDIDATE_FOUND", Reason: "The synthetic API schema fixture produced a candidate.", EvidenceID: evidenceRecord.ID},
 			{Domain: "WEB", TestCaseKey: tasks[0].ID + ":2", Status: "BLOCKED", Reason: "The fixture does not contain data for this criterion."},
 		},
 		Limitations: []string{"Synthetic fixture only; no external target was contacted."},
