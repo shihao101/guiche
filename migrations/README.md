@@ -28,6 +28,7 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000020 | seed_builtin_readonly_tools | 六大测试领域只读内置工具、Capability 映射和版本注册 |
 | 000021 | add_task_agent_lease_binding | Task Lease 与 Agent Run 关联，支持过期租约回收和并发预算释放 |
 | 000022 | seed_builtin_capabilities_and_agents | 注册六大领域只读 Capability、固定基础 Agent Profile 与权限能力集合 |
+| 000023 | add_conversation_event_sequence | 增加 Conversation 全局事件序号，支持 SSE 断线续传与跨 Turn 时间线排序 |
 
 ## 执行
 
@@ -47,6 +48,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 22 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 23 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
