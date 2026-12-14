@@ -31,7 +31,7 @@ func TestCaptchaAnswerHashIsChallengeSpecific(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !VerifyCaptchaAnswer(key, "challenge-one", "A1B2C") {
+	if !VerifyCaptchaAnswer(key, "challenge-one", "A1B2C", first) {
 		t.Fatal("normalized answer should verify")
 	}
 	if VerifyCaptchaAnswer(key, "challenge-two", "A1B2C", first) {
