@@ -676,7 +676,7 @@ func buildAgentPlanRequest(
 			"target_refs": task.Task.TargetRefs, "required_capabilities": task.AgentAllowedCapabilities,
 			"task_required_capabilities": task.Task.RequiredCapabilities,
 			"agent_role": task.AgentProfileSnapshot.ProposedRole,
-			"base_agent_definition": task.AgentProfileName,
+			"base_agent_definition": task.AgentProfileSnapshot.BaseDefinition,
 		},
 		"included_scopes": task.AuthorizationScopes,
 		"excluded_scopes": task.ExcludedScopes,
