@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-type OllamaAdapter struct{}
+type OllamaAdapter struct{ ClientFactory ClientFactory }
 
-func (OllamaAdapter) ListModels(ctx context.Context, provider Provider, _ string) ([]ProviderModel, error) {
-	client, base, err := providerHTTPClient(provider)
+func (a OllamaAdapter) ListModels(ctx context.Context, provider Provider, _ string) ([]ProviderModel, error) {
+	client, base, err := providerHTTPClientWith(provider, a.ClientFactory)
 	if err != nil { return nil, err }
 	var payload struct {
 		Models []struct {
@@ -32,7 +32,7 @@ func (OllamaAdapter) ListModels(ctx context.Context, provider Provider, _ string
 	return models, nil
 }
 
-func (OllamaAdapter) Generate(ctx context.Context, provider Provider, _ string, model string, request GenerateRequest) (GenerateResponse, error) {
+func (a OllamaAdapter) Generate(ctx context.Context, provider Provider, _ string, model string, request GenerateRequest) (GenerateResponse, error) {
 	if err := validateGenerateRequest(request); err != nil { return GenerateResponse{}, err }
 	client, base, err := providerHTTPClient(provider)
 	if err != nil { return GenerateResponse{}, err }
