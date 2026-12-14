@@ -1,0 +1,85 @@
+package toolgateway
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestInspectWebResponseReportsMissingHeadersAndCookieFlags(t *testing.T) {
+	headers := make(http.Header)
+	headers.Add("Set-Cookie", "session=synthetic-secret-value; Path=/; SameSite=None")
+	response := &http.Response{Header: headers}
+
+	review := inspectWebResponse(response)
+	if review["status"] != "PASSIVE_OBSERVATIONS" {
+		t.Fatalf("unexpected review status: %#v", review["status"])
+	}
+	observations, ok := review["observations"].([]map[string]string)
+	if !ok {
+		t.Fatalf("unexpected observations type: %T", review["observations"])
+	}
+	codes := make(map[string]bool)
+	for _, item := range observations {
+		codes[item["code"]] = true
+	}
+	for _, code := range []string{
+		"HSTS_HEADER_MISSING",
+		"CSP_HEADER_MISSING",
+		"NOSNIFF_HEADER_MISSING",
+		"FRAME_PROTECTION_MISSING",
+		"REFERRER_POLICY_MISSING",
+		"PERMISSIONS_POLICY_MISSING",
+		"COOKIE_SECURE_FLAG_MISSING",
+		"COOKIE_HTTPONLY_FLAG_MISSING",
+		"COOKIE_SAMESITE_NONE_WITHOUT_SECURE",
+	} {
+		if !codes[code] {
+			t.Errorf("expected observation %s, got %v", code, codes)
+		}
+	}
+	encoded, err := json.Marshal(review)
+	if err != nil {
+		t.Fatalf("marshal review: %v", err)
+	}
+	if strings.Contains(string(encoded), "synthetic-secret-value") {
+		t.Fatal("cookie value must never be included in passive review output")
+	}
+}
+
+func TestInspectWebResponseAcceptsSecureHeaderAndCookieFixture(t *testing.T) {
+	headers := make(http.Header)
+	headers.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	headers.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	headers.Set("X-Content-Type-Options", "nosniff")
+	headers.Set("X-Frame-Options", "DENY")
+	headers.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	headers.Set("Permissions-Policy", "camera=(), microphone=()")
+	headers.Add("Set-Cookie", "session=synthetic-secret-value; Path=/; Secure; HttpOnly; SameSite=Lax")
+	response := &http.Response{Header: headers}
+
+	review := inspectWebResponse(response)
+	observations, ok := review["observations"].([]map[string]string)
+	if !ok {
+		t.Fatalf("unexpected observations type: %T", review["observations"])
+	}
+	if len(observations) != 0 {
+		t.Fatalf("secure synthetic response should not trigger observations: %#v", observations)
+	}
+	cookies, ok := review["cookies"].([]map[string]any)
+	if !ok || len(cookies) != 1 {
+		t.Fatalf("unexpected cookie metadata: %#v", review["cookies"])
+	}
+	if cookies[0]["name"] != "session" || cookies[0]["secure"] != true ||
+		cookies[0]["http_only"] != true || cookies[0]["same_site"] != "LAX" {
+		t.Fatalf("unexpected cookie attributes: %#v", cookies[0])
+	}
+}
+
+func TestInspectWebResponseNilIsSafe(t *testing.T) {
+	review := inspectWebResponse(nil)
+	if review["status"] != "UNAVAILABLE" {
+		t.Fatalf("unexpected nil response status: %#v", review["status"])
+	}
+}
