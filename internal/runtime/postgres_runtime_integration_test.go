@@ -369,16 +369,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	evidenceRecord, err := evidenceService.Save(ctx, evidence.SaveInput{
 		ProjectID: createdProject.ID,
 		EngagementID: readyEngagement.ID,
-		TaskID: tasks[0].ID,
-		SourceType: "STATIC_ANALYSIS",
-		SourceRef: "integration://authorized-fixture",
-		Title: "Synthetic Web test evidence",
-		Summary: "A deterministic, user-supplied test fixture for PostgreSQL integration.",
-		ContentType: "text/plain",
-		Content: []byte("Synthetic fixture: the test page exposes a deliberately weak security header. This statement is test data only."),
+		SourceType: "USER_UPLOAD",
+		SourceRef: "integration://openapi.json",
+		Title: "synthetic-openapi.json",
+		Summary: "Deterministic OpenAPI fixture supplied by the integration test.",
+		ContentType: "application/json",
+		Content: apiSchemaFixture(),
 	})
 	if err != nil {
-		t.Fatalf("persist immutable task Evidence fixture: %v", err)
+		t.Fatalf("persist immutable user-supplied API schema Evidence: %v", err)
 	}
 
 	firstAgentLease, err := repository.ClaimNextTask(ctx, "agent-worker-a", 30)
@@ -404,9 +403,14 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if _, err := repository.HeartbeatTask(ctx, *firstAgentLease, 30); !errors.Is(err, ErrTaskLeaseLost) {
 		t.Fatalf("stale Agent Task heartbeat error = %v, want ErrTaskLeaseLost", err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status = 'TIMED_OUT' WHERE id = $1", firstAgentLease.AgentRunID); err != nil {
+	var priorAgentStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM agent_runs WHERE id = $1", firstAgentLease.AgentRunID).Scan(&priorAgentStatus); err != nil {
 		t.Fatal(err)
 	}
+	if priorAgentStatus != "TIMED_OUT" {
+		t.Fatalf("expired Agent Run status = %s, want TIMED_OUT", priorAgentStatus)
+	}
+
 	agentContext, err := repository.GetAgentTaskContext(ctx, *secondAgentLease)
 	if err != nil {
 		t.Fatalf("load authorized Agent task context: %v", err)
@@ -415,49 +419,67 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
 		t.Fatalf("Agent Task context lost profile, Turn or authorization scopes: %+v", agentContext)
 	}
-	agentOutput := TaskExecutionOutput{
-		Status: "COMPLETED",
-		Summary: "The synthetic Web evidence fixture produced one low-confidence candidate for review.",
-		Facts: []AgentFact{{
-			Statement: "The supplied fixture describes an intentionally weak security header for deterministic integration coverage.",
-			EvidenceIDs: []string{evidenceRecord.ID},
-			Confidence: "HIGH",
-		}},
-		Candidates: []FindingCandidate{{
-			Title: "Synthetic API security candidate",
-			Domain: "WEB",
-			Category: "SECURITY_HEADER",
-			Severity: "LOW",
-			Confidence: "MEDIUM",
-			Description: "Synthetic candidate generated solely to verify finding persistence.",
-			Impact: "No real target impact; this is isolated integration fixture data.",
-			Remediation: "Set the required header in the test fixture.",
-			EvidenceIDs: []string{evidenceRecord.ID},
-		}},
-		EvidenceIDs: []string{evidenceRecord.ID},
-		Coverage: []CoverageUpdate{
-			{Domain: "WEB", TestCaseKey: tasks[0].ID + ":1", Status: "CANDIDATE_FOUND", Reason: "The synthetic API schema fixture produced a candidate.", EvidenceID: evidenceRecord.ID},
-			{Domain: "WEB", TestCaseKey: tasks[0].ID + ":2", Status: "BLOCKED", Reason: "The fixture does not contain data for this criterion."},
-		},
-		Limitations: []string{"Synthetic fixture only; no external target was contacted."},
+
+	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
+	if err != nil {
+		t.Fatalf("register builtin assessment tools: %v", err)
 	}
-	if err := repository.CompleteTask(ctx, *secondAgentLease, agentOutput); err != nil {
-		t.Fatalf("persist Agent findings, coverage and completion: %v", err)
+	policyEngine := policy.NewEngine("policy-v1", nil)
+	toolService, err := toolgateway.NewService(pool, evidenceService, policyEngine, builtinTools)
+	if err != nil {
+		t.Fatalf("initialize Tool Gateway: %v", err)
+	}
+	agentWorker, err := NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, AgentTaskWorkerConfig{
+		WorkerID: "agent-worker-b", LeaseSeconds: 30, PollInterval: time.Second,
+	})
+	if err != nil {
+		t.Fatalf("initialize Agent Task Worker: %v", err)
+	}
+	if err := agentWorker.executeWithHeartbeat(ctx, *secondAgentLease); err != nil {
+		t.Fatalf("execute LLM-directed Agent, static API tool and Evidence analysis: %v", err)
 	}
 
-	var findingStatus string
-	if err := pool.QueryRow(ctx, "SELECT status FROM findings WHERE engagement_id = $1 AND title = $2", readyEngagement.ID, "Synthetic security header candidate").Scan(&findingStatus); err != nil {
+	var findingID, findingStatus string
+	if err := pool.QueryRow(ctx, `
+		SELECT id::text, status FROM findings
+		WHERE engagement_id = $1 AND title = $2
+	`, readyEngagement.ID, "API operation has no declared security requirement").Scan(&findingID, &findingStatus); err != nil {
 		t.Fatalf("load persisted candidate Finding: %v", err)
 	}
 	if findingStatus != "CANDIDATE" {
 		t.Fatalf("Agent Finding status = %s, want CANDIDATE", findingStatus)
 	}
 	var findingEvidenceCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM finding_evidence WHERE project_id = $1 AND evidence_id = $2", createdProject.ID, evidenceRecord.ID).Scan(&findingEvidenceCount); err != nil {
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM finding_evidence
+		WHERE project_id = $1 AND finding_id = $2
+	`, createdProject.ID, findingID).Scan(&findingEvidenceCount); err != nil {
 		t.Fatal(err)
 	}
 	if findingEvidenceCount != 1 {
-		t.Fatalf("finding Evidence relationships = %d, want 1", findingEvidenceCount)
+		t.Fatalf("candidate Finding Evidence relationships = %d, want 1", findingEvidenceCount)
+	}
+	var toolRunCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM tool_runs
+		WHERE project_id = $1 AND task_id = $2 AND agent_run_id = $3
+		  AND capability_key = 'api.schema_review' AND status = 'COMPLETED'
+	`, createdProject.ID, tasks[0].ID, secondAgentLease.AgentRunID).Scan(&toolRunCount); err != nil {
+		t.Fatal(err)
+	}
+	if toolRunCount != 1 {
+		t.Fatalf("completed API schema Tool Runs = %d, want 1", toolRunCount)
+	}
+	var agentInvocationCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM llm_invocations
+		WHERE project_id = $1 AND run_id = $2 AND task_id = $3
+		  AND agent_execution_id = $4 AND invocation_status = 'COMPLETED'
+	`, createdProject.ID, run.ID, tasks[0].ID, secondAgentLease.AgentRunID).Scan(&agentInvocationCount); err != nil {
+		t.Fatal(err)
+	}
+	if agentInvocationCount != 2 {
+		t.Fatalf("Agent LLM invocations = %d, want 2", agentInvocationCount)
 	}
 	var coverageEventCount int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM coverage_events WHERE project_id = $1 AND related_task_id = $2", createdProject.ID, tasks[0].ID).Scan(&coverageEventCount); err != nil {
@@ -466,12 +488,16 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if coverageEventCount != 2 {
 		t.Fatalf("Task coverage history events = %d, want 2", coverageEventCount)
 	}
-	var contextStepCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM agent_execution_steps WHERE agent_run_id = $1 AND step_type IN ('CONTEXT_BUILT', 'OUTPUT_PERSISTED')", secondAgentLease.AgentRunID).Scan(&contextStepCount); err != nil {
+	var executionStepCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM agent_execution_steps
+		WHERE agent_run_id = $1
+		  AND step_type IN ('CONTEXT_BUILT', 'MODEL_COMPLETED', 'TOOL_COMPLETED', 'OUTPUT_PERSISTED')
+	`, secondAgentLease.AgentRunID).Scan(&executionStepCount); err != nil {
 		t.Fatal(err)
 	}
-	if contextStepCount != 2 {
-		t.Fatalf("Agent context/output execution steps = %d, want 2", contextStepCount)
+	if executionStepCount != 5 {
+		t.Fatalf("Agent execution step count = %d, want 5", executionStepCount)
 	}
 	var agentCountUsed, concurrencyReserved int64
 	if err := pool.QueryRow(ctx, `
@@ -488,6 +514,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || runAfterAgents.Status != RunSucceeded {
 		t.Fatalf("Runtime Run after successful Agent Task = %+v, error=%v; want SUCCEEDED", runAfterAgents, err)
 	}
+
 }
 
 
