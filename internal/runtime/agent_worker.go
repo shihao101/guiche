@@ -438,8 +438,7 @@ func buildAgentPlanRequest(
 		"You must not invent tool results, evidence, assets or authorization.",
 		"Return JSON: {reasoning_summary:string, capability_calls:[{capability_key:string,target_refs:string[],evidence_ids:string[],parameters:object}], blocked_reasons:string[]}.",
 		"Each capability call is independently checked by the Go Policy Engine before execution.",
-	}, "
-")
+	}, "\n")
 	return ModelRequest{
 		RequestID: requestID, ProjectID: task.Run.ProjectID,
 		RunID: task.Run.ID, TurnID: task.TurnID, TaskID: task.Task.ID,
@@ -503,8 +502,7 @@ func buildAgentAnalysisRequest(
 		"Separate directly observed facts from hypotheses and candidate security issues.",
 		"Never claim confirmation; vulnerability confirmation is a separate LLM review stage.",
 		"Return a complete JSON TaskExecutionOutput. Do not output private chain-of-thought.",
-	}, "
-")
+	}, "\n")
 	return ModelRequest{
 		RequestID: requestID, ProjectID: task.Run.ProjectID,
 		RunID: task.Run.ID, TurnID: task.TurnID, TaskID: task.Task.ID,
