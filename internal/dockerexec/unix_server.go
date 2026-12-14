@@ -119,14 +119,19 @@ func ServeUnix(ctx context.Context, socketPath string, executor interface {
 		MaxHeaderBytes:    8 << 10,
 	}
 	shutdownDone := make(chan struct{})
+	stopShutdown := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdownCtx)
+		select {
+		case <-ctx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			_ = server.Shutdown(shutdownCtx)
+		case <-stopShutdown:
+		}
 	}()
 	err = server.Serve(listener)
+	close(stopShutdown)
 	<-shutdownDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
