@@ -1,0 +1,482 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
+import * as api from "../projects/project-api";
+import type {
+  ConsoleAgentDispatch,
+  ConsoleConversation,
+  ConsoleMessage,
+  ConsoleTurn,
+  ConsoleTurnEvent,
+  Engagement,
+  Project,
+  Workspace,
+} from "../projects/project-api";
+import "./agent-console.css";
+
+const activeTurnStatuses = new Set([
+  "RECEIVED", "UNDERSTANDING", "PLANNING", "WAITING_FOR_APPROVAL",
+  "DISPATCHING", "RUNNING", "PAUSED",
+]);
+
+function formatTime(value?: string): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  }).format(date);
+}
+
+function statusLabel(value: string): string {
+  const labels: Record<string, string> = {
+    ACTIVE: "进行中", ARCHIVED: "已归档", RECEIVED: "已接收",
+    UNDERSTANDING: "理解指令", PLANNING: "规划中", WAITING_FOR_APPROVAL: "等待审批",
+    DISPATCHING: "正在分派", RUNNING: "执行中", PAUSED: "已暂停",
+    WAITING_FOR_USER: "等待你补充", COMPLETED: "已完成", FAILED: "失败",
+    CANCELLED: "已取消", QUEUED: "排队中", INITIALIZING: "初始化",
+    SUCCEEDED: "成功", TIMED_OUT: "超时", CREATED: "已创建",
+  };
+  return labels[value] ?? value;
+}
+
+function eventLabel(value: string): string {
+  const labels: Record<string, string> = {
+    HUMAN_MESSAGE_RECEIVED: "收到人工指令",
+    RUNTIME_RUN_CREATED: "Runtime 已创建",
+    MANUAL_CONSOLE_RUN_CREATED: "人工指令进入规划",
+    AGENT_DISPATCH_QUEUED: "Agent 已分派",
+    AGENT_RUN_STARTED: "Agent 开始执行",
+    AGENT_RUN_COMPLETED: "Agent 执行完成",
+    AGENT_TASK_COMPLETED: "任务完成并保存证据",
+    AGENT_TASK_FAILED: "Agent 任务失败",
+    TURN_COMPLETED: "本轮指令完成",
+    TURN_FAILED: "本轮指令失败",
+    TURN_CANCELLED: "本轮指令已取消",
+  };
+  return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
+}
+
+export function AgentConsole() {
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceID, setWorkspaceID] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectID, setProjectID] = useState("");
+  const [engagements, setEngagements] = useState<Engagement[]>([]);
+  const [engagementID, setEngagementID] = useState("");
+  const [conversations, setConversations] = useState<ConsoleConversation[]>([]);
+  const [conversationID, setConversationID] = useState("");
+  const [messages, setMessages] = useState<ConsoleMessage[]>([]);
+  const [turns, setTurns] = useState<ConsoleTurn[]>([]);
+  const [agents, setAgents] = useState<ConsoleAgentDispatch[]>([]);
+  const [events, setEvents] = useState<ConsoleTurnEvent[]>([]);
+  const [draft, setDraft] = useState("");
+  const [conversationTitle, setConversationTitle] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [connectionState, setConnectionState] = useState<"connecting" | "connected" | "reconnecting">("connecting");
+  const messageEndRef = useRef<HTMLDivElement | null>(null);
+  const eventCursorRef = useRef(0);
+
+  const selectedProject = projects.find((item) => item.id === projectID) ?? null;
+  const selectedEngagement = engagements.find((item) => item.id === engagementID) ?? null;
+  const selectedConversation = conversations.find((item) => item.id === conversationID) ?? null;
+  const currentTurn = turns.find((item) => activeTurnStatuses.has(item.status)) ?? turns[turns.length - 1] ?? null;
+  const isTurnActive = Boolean(turns.some((item) => activeTurnStatuses.has(item.status)));
+
+  const loadConversationData = useCallback(async (id: string) => {
+    const [loadedMessages, loadedTurns] = await Promise.all([
+      api.listConsoleMessages(id),
+      api.listConsoleTurns(id),
+    ]);
+    setMessages(loadedMessages);
+    setTurns(loadedTurns);
+    const active = loadedTurns.find((item) => activeTurnStatuses.has(item.status));
+    const latest = active ?? loadedTurns[loadedTurns.length - 1];
+    if (latest) {
+      const dispatches = await api.listConsoleAgents(id, latest.id);
+      setAgents(dispatches);
+    } else {
+      setAgents([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    api.listWorkspaces().then((items) => {
+      if (!active) return;
+      setWorkspaces(items);
+      setWorkspaceID(items[0]?.id ?? "");
+      if (items.length === 0) setLoading(false);
+    }).catch((reason: unknown) => {
+      if (active) {
+        setError(reason instanceof Error ? reason.message : "加载工作空间失败。");
+        setLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceID) {
+      setProjects([]);
+      setProjectID("");
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    api.listProjects(workspaceID).then((items) => {
+      if (!active) return;
+      setProjects(items);
+      setProjectID((current) => items.some((item) => item.id === current) ? current : (items[0]?.id ?? ""));
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "加载项目失败。");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [workspaceID]);
+
+  useEffect(() => {
+    if (!projectID) {
+      setEngagements([]);
+      setEngagementID("");
+      setConversations([]);
+      setConversationID("");
+      return;
+    }
+    let active = true;
+    Promise.all([api.listEngagements(projectID), api.listConsoleConversations(projectID)]).then(([activities, items]) => {
+      if (!active) return;
+      setEngagements(activities);
+      setEngagementID((current) => activities.some((item) => item.id === current) ? current : (activities[0]?.id ?? ""));
+      setConversations(items);
+      setConversationID((current) => items.some((item) => item.id === current) ? current : (items[0]?.id ?? ""));
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "加载项目对话失败。");
+    });
+    return () => { active = false; };
+  }, [projectID]);
+
+  useEffect(() => {
+    if (!conversationID) {
+      setMessages([]);
+      setTurns([]);
+      setAgents([]);
+      setEvents([]);
+      eventCursorRef.current = 0;
+      return;
+    }
+    let active = true;
+    setError(null);
+    setConnectionState("connecting");
+    eventCursorRef.current = 0;
+    void loadConversationData(conversationID).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "加载会话失败。");
+    });
+    return () => { active = false; };
+  }, [conversationID, loadConversationData]);
+
+  useEffect(() => {
+    if (!conversationID) return;
+    const source = new EventSource(api.consoleEventsURL(conversationID, eventCursorRef.current));
+    setConnectionState("connecting");
+    const eventNames = [
+      "HUMAN_MESSAGE_RECEIVED", "RUNTIME_RUN_CREATED", "MANUAL_CONSOLE_RUN_CREATED",
+      "AGENT_DISPATCH_QUEUED", "AGENT_RUN_STARTED", "AGENT_RUN_COMPLETED",
+      "AGENT_TASK_COMPLETED", "AGENT_TASK_FAILED", "TURN_COMPLETED", "TURN_FAILED", "TURN_CANCELLED",
+    ];
+    const handleEvent = (event: MessageEvent<string>) => {
+      try {
+        const item = JSON.parse(event.data) as ConsoleTurnEvent;
+        if (item.sequence <= eventCursorRef.current) return;
+        eventCursorRef.current = item.sequence;
+        setEvents((current) => [...current, item].slice(-120));
+        setConnectionState("connected");
+        void loadConversationData(conversationID).catch(() => undefined);
+      } catch {
+        setError("收到无法解析的活动事件。");
+      }
+    };
+    source.onopen = () => setConnectionState("connected");
+    source.onerror = () => setConnectionState("reconnecting");
+    for (const name of eventNames) {
+      source.addEventListener(name, handleEvent as EventListener);
+    }
+    return () => {
+      source.close();
+    };
+  }, [conversationID, loadConversationData]);
+
+  useEffect(() => {
+    messageEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  const createConversation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedProject || !selectedEngagement || !conversationTitle.trim()) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const item = await api.createConsoleConversation({
+        project_id: selectedProject.id,
+        engagement_id: selectedEngagement.id,
+        title: conversationTitle.trim(),
+      });
+      setConversations((current) => [item, ...current]);
+      setConversationID(item.id);
+      setConversationTitle("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "创建对话失败。");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const sendMessage = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+    const content = draft.trim();
+    if (!conversationID || !content || sending || isTurnActive) return;
+    setSending(true);
+    setError(null);
+    try {
+      const result = await api.sendConsoleMessage(conversationID, content);
+      setMessages((current) => [...current, result.message]);
+      setTurns((current) => [...current, result.turn]);
+      setDraft("");
+      setConversations((current) => current.map((item) => item.id === conversationID
+        ? { ...item, last_message_at: new Date().toISOString() } : item));
+      const dispatches = await api.listConsoleAgents(conversationID, result.turn.id);
+      setAgents(dispatches);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "提交人工指令失败。");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void sendMessage();
+    }
+  };
+
+  const latestAgentByName = useMemo(() => {
+    const result = new Map<string, ConsoleAgentDispatch>();
+    for (const agent of agents) result.set(agent.id, agent);
+    return [...result.values()];
+  }, [agents]);
+
+  return (
+    <section className="agent-console-page" aria-label="AI 对话控制台">
+      <header className="agent-console-toolbar">
+        <div className="agent-console-title">
+          <div className="agent-console-mark">✳</div>
+          <div>
+            <div className="agent-console-eyebrow">MANUAL AGENT CONTROL</div>
+            <h2>AI 对话控制台</h2>
+            <p>由人工指令启动一轮执行；AI 自主规划和调度 Agent，完成后等待下一条指令。</p>
+          </div>
+        </div>
+        <div className="agent-console-context">
+          <label>
+            <span>项目</span>
+            <select value={workspaceID} onChange={(event) => setWorkspaceID(event.target.value)}>
+              {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Project</span>
+            <select value={projectID} onChange={(event) => setProjectID(event.target.value)}>
+              {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Engagement</span>
+            <select value={engagementID} onChange={(event) => setEngagementID(event.target.value)}>
+              {engagements.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+        </div>
+      </header>
+
+      {error && <div className="agent-console-error" role="alert">{error}</div>}
+
+      <div className="agent-console-layout">
+        <aside className="agent-console-conversations">
+          <div className="agent-console-column-heading">
+            <strong>对话历史</strong>
+            <span>{conversations.length}</span>
+          </div>
+          <form className="agent-console-new-form" onSubmit={(event) => void createConversation(event)}>
+            <input
+              value={conversationTitle}
+              onChange={(event) => setConversationTitle(event.target.value)}
+              maxLength={160}
+              placeholder="新对话名称"
+              aria-label="新对话名称"
+            />
+            <button type="submit" disabled={creating || !selectedProject || !selectedEngagement || !conversationTitle.trim()}>
+              {creating ? "创建中…" : "＋ 新建"}
+            </button>
+          </form>
+          <div className="agent-console-conversation-list">
+            {loading ? <div className="agent-console-hint">正在加载项目…</div> : null}
+            {!loading && conversations.length === 0 ? (
+              <div className="agent-console-hint">当前项目还没有对话。创建一个新对话后，输入人工指令即可启动一轮 Agent 执行。</div>
+            ) : null}
+            {conversations.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className={"agent-console-conversation-item " + (conversationID === item.id ? "selected" : "")}
+                onClick={() => setConversationID(item.id)}
+              >
+                <span className="agent-console-conversation-icon">◌</span>
+                <span className="agent-console-conversation-copy">
+                  <strong>{item.title}</strong>
+                  <small>{formatTime(item.last_message_at ?? item.updated_at)}</small>
+                </span>
+                {item.id === conversationID ? <span className="agent-console-selected-dot" /> : null}
+              </button>
+            ))}
+          </div>
+          <div className="agent-console-side-foot">
+            <span className="agent-console-connection-dot" />
+            {connectionState === "connected" ? "事件流已连接" : connectionState === "reconnecting" ? "事件流重连中" : "事件流连接中"}
+          </div>
+        </aside>
+
+        <section className="agent-console-chat">
+          <div className="agent-console-chat-header">
+            <div>
+              <div className="agent-console-eyebrow">CONVERSATION</div>
+              <strong>{selectedConversation?.title ?? "选择或新建一个对话"}</strong>
+              <span>{selectedProject?.name ?? "未选择项目"} · {selectedEngagement?.name ?? "未选择测试活动"}</span>
+            </div>
+            {currentTurn && (
+              <span className={"agent-console-turn-status " + (isTurnActive ? "active" : "terminal")}>
+                {statusLabel(currentTurn.status)}
+              </span>
+            )}
+          </div>
+
+          <div className="agent-console-messages">
+            {!conversationID ? (
+              <div className="agent-console-welcome">
+                <div className="agent-console-welcome-mark">✳</div>
+                <h3>从一条人工指令开始</h3>
+                <p>告诉鬼車你要分析什么。AI 会在这条指令的边界内制定计划、调度专业 Agent、调用已注册能力并分析证据。</p>
+                <p className="agent-console-welcome-note">不会自动扩展到指令之外的新测试目标；发现新的范围需求时，会等待你确认。</p>
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="agent-console-welcome compact">
+                <div className="agent-console-welcome-mark">◌</div>
+                <h3>对话已准备就绪</h3>
+                <p>提交第一条指令后，执行过程将在右侧展示。</p>
+              </div>
+            ) : (
+              messages.map((item) => (
+                <article className={"agent-console-message " + (item.role === "USER_MESSAGE" ? "user" : "assistant")} key={item.id}>
+                  <div className="agent-console-message-avatar">{item.role === "USER_MESSAGE" ? "你" : item.role === "SYSTEM_NOTICE" ? "!" : "鬼"}</div>
+                  <div className="agent-console-message-body">
+                    <div className="agent-console-message-meta">
+                      <strong>{item.role === "USER_MESSAGE" ? "你" : item.role === "SYSTEM_NOTICE" ? "系统通知" : "鬼車 AI"}</strong>
+                      <time>{formatTime(item.created_at)}</time>
+                    </div>
+                    <p>{item.content}</p>
+                  </div>
+                </article>
+              ))
+            )}
+            <div ref={messageEndRef} />
+          </div>
+
+          <form className="agent-console-composer" onSubmit={(event) => void sendMessage(event)}>
+            {isTurnActive && (
+              <div className="agent-console-running-notice">
+                <span className="agent-console-pulse" />
+                当前指令仍在执行中。完成后即可提交下一条人工指令。
+              </div>
+            )}
+            <textarea
+              rows={3}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={handleComposerKeyDown}
+              disabled={!conversationID || isTurnActive || sending}
+              placeholder={!conversationID ? "请先新建或选择一个对话…" : isTurnActive ? "等待当前指令完成…" : "输入指令…（Enter 发送，Shift+Enter 换行）"}
+              aria-label="人工指令输入框"
+            />
+            <div className="agent-console-composer-footer">
+              <span>仅由你的人工消息启动 Turn · 所有工具调用仍经过 Policy Engine</span>
+              <button type="submit" disabled={!conversationID || !draft.trim() || isTurnActive || sending}>
+                {sending ? "正在提交…" : "发送指令"} <span>↑</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <aside className="agent-console-execution">
+          <div className="agent-console-column-heading">
+            <strong>实时执行</strong>
+            <span>{agents.length} Agents</span>
+          </div>
+          <section className="agent-console-execution-card">
+            <div className="agent-console-card-title">当前指令</div>
+            {currentTurn ? (
+              <>
+                <div className="agent-console-execution-status">{statusLabel(currentTurn.status)}</div>
+                <p>{currentTurn.instruction_summary}</p>
+                <small>Run · {currentTurn.runtime_run_id ?? "等待 Runtime"}</small>
+              </>
+            ) : (
+              <div className="agent-console-hint">尚无活动指令。提交一条人工指令后，此处会显示 Runtime 状态。</div>
+            )}
+          </section>
+
+          <section className="agent-console-agent-section">
+            <div className="agent-console-card-title">Agent Dispatch</div>
+            {latestAgentByName.length === 0 ? (
+              <div className="agent-console-hint">Agent 尚未分派。</div>
+            ) : latestAgentByName.map((agent) => (
+              <div className="agent-console-agent-row" key={agent.id}>
+                <div className="agent-console-agent-avatar">✳</div>
+                <div className="agent-console-agent-copy">
+                  <strong>{agent.agent_name}</strong>
+                  <span>{agent.assigned_objective}</span>
+                </div>
+                <span className="agent-console-agent-state">{statusLabel(agent.status)}</span>
+              </div>
+            ))}
+          </section>
+
+          <section className="agent-console-event-section">
+            <div className="agent-console-card-title">本轮事件</div>
+            {events.length === 0 ? (
+              <div className="agent-console-hint">等待第一条执行事件…</div>
+            ) : (
+              <div className="agent-console-event-list">
+                {events.slice(-24).map((item) => (
+                  <div className="agent-console-event-row" key={item.id}>
+                    <span className="agent-console-event-dot" />
+                    <div>
+                      <strong>{eventLabel(item.event_type)}</strong>
+                      <small>{formatTime(item.occurred_at)} · #{item.sequence}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          <div className="agent-console-safety-note">
+            <strong>执行边界</strong>
+            <span>新目标需人工确认；越权、破坏性和不支持的操作由 Go Policy Engine 拒绝。</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+  );
+}
