@@ -130,3 +130,170 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 		ExpiresAt: time.Now().Add(s.config.CaptchaTTL).UTC(),
 	}, nil
 }
+
+func (s *Service) Login(ctx context.Context, input LoginInput) (LoginResult, error) {
+	username := normalizeUsername(input.Username)
+	if username == "" || input.Password == "" || input.CaptchaID == "" {
+		return LoginResult{}, ErrLoginRejected
+	}
+	if input.IPAddress != "" && net.ParseIP(input.IPAddress) == nil {
+		return LoginResult{}, ErrLoginRejected
+	}
+
+	usernameFingerprint, err := FingerprintValue(s.config.HMACKey, "username", username)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	limited, err := s.repository.IsLoginRateLimited(ctx, usernameFingerprint, input.IPAddress)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if limited {
+		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginRateLimited, input.RequestID)
+		return LoginResult{}, ErrLoginRejected
+	}
+
+	answerHash, err := HashCaptchaAnswer(s.config.HMACKey, input.CaptchaID, input.CaptchaAnswer)
+	if err != nil {
+		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginCaptchaFailure, input.RequestID)
+		return LoginResult{}, ErrLoginRejected
+	}
+	bindingHash, err := ClientBindingFingerprint(s.config.HMACKey, input.ClientBinding)
+	if err != nil {
+		return LoginResult{}, ErrLoginRejected
+	}
+	captchaValid, err := s.repository.ConsumeCaptchaChallenge(
+		ctx, input.CaptchaID, answerHash, bindingHash,
+	)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if !captchaValid {
+		if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginCaptchaFailure, input.RequestID); err != nil {
+			return LoginResult{}, err
+		}
+		return LoginResult{}, ErrLoginRejected
+	}
+
+	user, findErr := s.repository.FindUserByUsername(ctx, username)
+	if findErr != nil && !errors.Is(findErr, ErrUserNotFound) {
+		return LoginResult{}, findErr
+	}
+	if errors.Is(findErr, ErrUserNotFound) {
+		_ = VerifyPassword(s.dummyHash, input.Password)
+		_ = s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginPasswordFailure, input.RequestID)
+		return LoginResult{}, ErrLoginRejected
+	}
+
+	passwordValid := VerifyPassword(user.PasswordHash, input.Password)
+	if !passwordValid {
+		if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginPasswordFailure, input.RequestID); err != nil {
+			return LoginResult{}, err
+		}
+		return LoginResult{}, ErrLoginRejected
+	}
+	if user.Status != "ACTIVE" {
+		if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginAccountDisabled, input.RequestID); err != nil {
+			return LoginResult{}, err
+		}
+		return LoginResult{}, ErrLoginRejected
+	}
+
+	sessionID, err := identity.NewUUID()
+	if err != nil {
+		return LoginResult{}, err
+	}
+	sessionToken, err := identity.NewOpaqueToken(32)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	csrfToken, err := identity.NewOpaqueToken(32)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	expiresAt := time.Now().Add(s.config.SessionTTL).UTC()
+	if err := s.repository.CreateSession(
+		ctx, sessionID, user.ID,
+		identity.HashOpaqueToken(sessionToken),
+		hashCSRFToken(csrfToken),
+		input.IPAddress, input.UserAgent, expiresAt,
+	); err != nil {
+		return LoginResult{}, err
+	}
+
+	if err := s.repository.UpdateLastLogin(ctx, user.ID); err != nil {
+		_ = s.repository.RevokeSession(ctx, sessionID)
+		return LoginResult{}, err
+	}
+	if err := s.recordAttempt(ctx, usernameFingerprint, input.IPAddress, LoginSuccess, input.RequestID); err != nil {
+		_ = s.repository.RevokeSession(ctx, sessionID)
+		return LoginResult{}, err
+	}
+
+	user.PasswordHash = ""
+	return LoginResult{
+		User:         user,
+		SessionID:    sessionID,
+		SessionToken: sessionToken,
+		CSRFToken:    csrfToken,
+		ExpiresAt:    expiresAt,
+	}, nil
+}
+
+func (s *Service) AuthenticateSession(ctx context.Context, sessionToken string) (*SessionRecord, error) {
+	if sessionToken == "" {
+		return nil, nil
+	}
+	return s.repository.FindSessionByTokenHash(
+		ctx,
+		identity.HashOpaqueToken(sessionToken),
+		s.config.SessionIdleTimeout,
+	)
+}
+
+func (s *Service) VerifyCSRF(record *SessionRecord, csrfCookie, csrfHeader string) bool {
+	if record == nil || len(record.CSRFTokenHash) != sha256.Size ||
+		csrfCookie == "" || csrfHeader == "" || csrfCookie != csrfHeader {
+		return false
+	}
+	return constantTimeCSRFMatch(record.CSRFTokenHash, csrfHeader)
+}
+
+func (s *Service) Logout(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return nil
+	}
+	return s.repository.RevokeSession(ctx, sessionID)
+}
+
+func (s *Service) recordAttempt(
+	ctx context.Context,
+	usernameFingerprint []byte,
+	ipAddress string,
+	outcome LoginOutcome,
+	requestID string,
+) error {
+	id, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	return s.repository.RecordLoginAttempt(ctx, id, usernameFingerprint, ipAddress, outcome, requestID)
+}
+
+func normalizeUsername(username string) string {
+	value := strings.ToLower(strings.TrimSpace(username))
+	if value == "" || len(value) > 128 {
+		return ""
+	}
+	for _, character := range value {
+		if character < 0x21 || character == 0x7f {
+			return ""
+		}
+	}
+	return value
+}
+
+func hashCSRFToken(token string) []byte {
+	hash := sha256.Sum256([]byte(token))
+	return hash[:]
+}
