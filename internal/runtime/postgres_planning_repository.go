@@ -352,6 +352,16 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist planned task %s: %w", task.TemporaryID, err)
 		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO task_budgets (
+				task_id, project_id, max_duration_seconds, max_iterations,
+				max_tool_calls, max_model_calls, max_retries, max_concurrency,
+				max_output_bytes, max_cpu_millis, max_memory_bytes, max_disk_bytes
+			) VALUES ($1, $2, 900, 4, 12, 8, 2, 1, 8388608, 120000, 536870912, 104857600)
+		`, taskID, lease.Run.ProjectID)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
+		}
 		planned = append(planned, PlannedTask{
 			ID: taskID, RuntimeRunID: lease.Run.ID, PlanRevisionID: revisionID,
 			ProjectID: lease.Run.ProjectID, EngagementID: lease.Run.EngagementID,
