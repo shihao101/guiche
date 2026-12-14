@@ -68,7 +68,11 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	expectedMigrationCount := len(migrations.Files)
+	loadedMigrations, err := Load(migrations.Files)
+	if err != nil {
+		t.Fatalf("load embedded migrations: %v", err)
+	}
+	expectedMigrationCount := len(loadedMigrations)
 	if count != expectedMigrationCount {
 		t.Fatalf("applied migrations = %d, want %d", count, expectedMigrationCount)
 	}
