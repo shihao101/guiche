@@ -1045,9 +1045,9 @@ func evidenceMetadata(items []evidence.Record) []map[string]any {
 
 func coverageTestCases(task AgentTaskContext) []map[string]string {
 	result := make([]map[string]string, 0, len(task.Task.CompletionCriteria))
-	for index, criterion := range task.Task.CompletionCriteria {
+	for _, criterion := range task.Task.CompletionCriteria {
 		result = append(result, map[string]string{
-			"test_case_key": fmt.Sprintf("%s:%d", task.Task.ID, index+1),
+			"test_case_key": coverageTestCaseKey(task.Task.Domain, task.Task.TargetRefs, criterion),
 			"description": criterion,
 		})
 	}
