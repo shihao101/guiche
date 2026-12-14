@@ -1,0 +1,42 @@
+# PostgreSQL 18 Migration 维护规则
+
+V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式执行，不随 API 启动自动执行。
+
+## 当前顺序
+
+| 版本 | 文件前缀 | 内容 |
+|---|---|---|
+| 000001 | create_system_and_auth | Workspace、用户、Session、一次性 CAPTCHA |
+| 000002 | create_projects_and_authorizations | Project、授权、Scope、Engagement、测试身份 |
+| 000003 | create_assets_and_tasks | Asset、Task、Dependencies、Budget、Lease |
+| 000004 | create_models_and_agents | Model Provider、Model Config、Agent Profile / Run、Usage |
+| 000005 | create_skills_and_capabilities | Skill、Skill Version、Capability、Tool Registry |
+| 000006 | create_policy_and_execution | Policy Rule / Decision、Approval、Tool Run |
+| 000007 | create_coverage_evidence_findings | Coverage、Evidence、Finding、关联和历史 |
+| 000008 | create_knowledge_artifacts_events | Knowledge、Artifact、Activity Event、Outbox |
+| 000009 | create_operational_records | System Settings / Audit、Project Deletion Job |
+| 000010 | create_agent_console | 人工指令对话、Command Turn、Agent Dispatch、附件和事件 |
+| 000011 | create_rbac | 平台、Workspace、Project 三层角色与权限 |
+| 000012 | create_auth_rate_limits | 登录失败与速率限制审计数据 |
+
+## 执行
+
+    GQ_DATABASE_URL='postgres://USER:PASSWORD@HOST:5432/guiche?sslmode=verify-full' make migrate
+
+生产环境应使用受保护的服务环境变量或 Secret 管理器注入数据库连接串；不得提交到 Git、README、日志或错误响应。
+
+## 不可变规则
+
+- 已应用的 *.up.sql 永远不可修改。
+- 修改已发布结构必须新增更高版本 Migration。
+- Migration 在事务中执行，业务 DDL 和历史记录原子提交。
+- Migration Runner 采用 PostgreSQL advisory lock，防止多进程同时升级。
+- Runner 保存文件名和 SHA-256；若已应用版本的内容或文件名变化，升级直接失败。
+- Down Migration 仅用于隔离开发/测试环境和经批准的回退，不得在生产环境自动运行。
+- 生产回退不能替代用户决定的备份策略；项目数据不自动备份。
+
+## 验证
+
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+
+未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
