@@ -485,6 +485,10 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 
 		var baseProfileID, baseVersion, baseDescription string
 		var inputSchema, outputSchema, allowedSkills, baseBudgetJSON []byte
+		baseCapabilitiesJSON, err := json.Marshal(dynamicProfileCapabilities(profileProposal))
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent base Capability set: %w", err)
+		}
 		if err := tx.QueryRow(ctx, `
 			SELECT id::text, version, description, input_schema, output_schema,
 			       allowed_skills, budget_defaults
@@ -493,7 +497,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 			  AND domain IN ($2, 'GENERAL')
 			  AND requested_capabilities @> $3::jsonb
 			FOR SHARE
-		`, task.SuggestedAgentRole, strings.ToUpper(task.Domain), mustJSON(dynamicProfileCapabilities(profileProposal))).Scan(
+		`, task.SuggestedAgentRole, strings.ToUpper(task.Domain), baseCapabilitiesJSON).Scan(
 			&baseProfileID, &baseVersion, &baseDescription, &inputSchema, &outputSchema,
 			&allowedSkills, &baseBudgetJSON,
 		); err != nil {
@@ -525,8 +529,8 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent input requirements: %w", err)
 		}
-		description := fmt.Sprintf("Dynamic specialization of %s. Role: %s. Objective: %s",
-			task.SuggestedAgentRole, profileProposal.ProposedRole, profileProposal.Objective)
+		description := fmt.Sprintf("%s Dynamic specialization of %s. Role: %s. Objective: %s",
+			baseDescription, task.SuggestedAgentRole, profileProposal.ProposedRole, profileProposal.Objective)
 		version := baseVersion + "-dynamic-" + creationKey[:12]
 		var persistedName string
 		err = tx.QueryRow(ctx, `
@@ -550,7 +554,6 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 			return PlanRevision{}, nil, fmt.Errorf("persist dynamic Agent Profile for task %s: %w", task.TemporaryID, err)
 		}
 		dynamicAgentNames[task.TemporaryID] = persistedName
-		_ = baseDescription
 	}
 
 	taskIDs := make(map[string]string, len(proposal.Tasks))
