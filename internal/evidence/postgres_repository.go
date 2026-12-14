@@ -182,6 +182,40 @@ func (r *PostgresRepository) ListForTask(ctx context.Context, projectID, taskID 
 	return items, nil
 }
 
+
+func (r *PostgresRepository) ListForEngagement(ctx context.Context, projectID, engagementID string, limit int) ([]Record, error) {
+	if projectID == "" || engagementID == "" {
+		return nil, ErrInvalidEvidence
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 60
+	}
+	rows, err := r.pool.Query(ctx, evidenceSelect+`
+		WHERE evidence.project_id = $1
+		  AND evidence.engagement_id = $2
+		  AND evidence.integrity_state = 'VALID'
+		  AND evidence.redaction_state IN ('NOT_REQUIRED', 'REDACTED')
+		ORDER BY evidence.created_at DESC, evidence.id
+		LIMIT $3
+	`, projectID, engagementID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list Engagement evidence: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Record, 0)
+	for rows.Next() {
+		item, err := scanRecord(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate Engagement evidence: %w", err)
+	}
+	return items, nil
+}
+
 func (r *PostgresRepository) Read(ctx context.Context, projectID, evidenceID string) (Record, []byte, error) {
 	item, err := scanRecord(r.pool.QueryRow(ctx, evidenceSelect+`
 		WHERE evidence.project_id = $1 AND evidence.id = $2
