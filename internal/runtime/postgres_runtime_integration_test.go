@@ -584,8 +584,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, secondAgentLease.AgentRunID).Scan(&executionStepCount); err != nil {
 		t.Fatal(err)
 	}
-	if executionStepCount != 6 {
-		t.Fatalf("Agent execution step count = %d, want 6 including independent Finding Judge", executionStepCount)
+	if executionStepCount != 7 {
+		t.Fatalf("Agent execution step count = %d, want 7 (context build, two decision rounds, Evidence analysis, independent Finding Judge, one tool completion and persisted output)", executionStepCount)
 	}
 	var agentCountUsed, concurrencyReserved int64
 	if err := pool.QueryRow(ctx, `
