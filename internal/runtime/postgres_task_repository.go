@@ -231,7 +231,7 @@ func reserveAgentBudgetsInTx(
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `
+		command, err := tx.Exec(ctx, `
 			UPDATE runtime_budget_counters
 			SET used_amount = CASE WHEN $3 = 'AGENT_COUNT' THEN used_amount + 1 ELSE used_amount END,
 			    reserved_amount = CASE WHEN $3 = 'CONCURRENCY' THEN reserved_amount + 1 ELSE reserved_amount END,
@@ -242,16 +242,8 @@ func reserveAgentBudgetsInTx(
 		if err != nil {
 			return fmt.Errorf("reserve Agent %s budget: %w", item.resource, err)
 		}
-		var changed int
-		if err := tx.QueryRow(ctx, `
-			SELECT COUNT(*) FROM runtime_budget_counters
-			WHERE runtime_run_id = $1 AND project_id = $2 AND resource_type = $3
-			  AND (CASE WHEN $3 = 'AGENT_COUNT' THEN used_amount >= 1 ELSE reserved_amount >= 1 END)
-		`, runID, projectID, item.resource).Scan(&changed); err != nil {
-			return err
-		}
-		if changed == 0 {
-			return ErrBudgetExhausted
+		if command.RowsAffected() != 1 {
+			return fmt.Errorf("%w: %s", ErrBudgetExhausted, item.resource)
 		}
 		status := "COMMITTED"
 		var actual any = 1
