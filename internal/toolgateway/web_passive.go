@@ -122,7 +122,7 @@ func inspectWebResponse(response *http.Response) map[string]any {
 	if hsts == "" {
 		add("HSTS_HEADER_MISSING", "Strict-Transport-Security", "The sampled HTTPS response did not include an HSTS header.")
 	} else {
-		maxAgeMatch := regexp.MustCompile(`(?i)(?:^|;)\\s*max-age\\s*=\\s*(\\d+)`).FindStringSubmatch(hsts)
+		maxAgeMatch := regexp.MustCompile(`(?i)(?:^|;)\s*max-age\s*=\s*(\d+)`).FindStringSubmatch(hsts)
 		maxAge := int64(0)
 		if len(maxAgeMatch) == 2 {
 			maxAge, _ = strconv.ParseInt(maxAgeMatch[1], 10, 64)
@@ -140,7 +140,7 @@ func inspectWebResponse(response *http.Response) map[string]any {
 	} else if !strings.EqualFold(strings.TrimSpace(h.Get("X-Content-Type-Options")), "nosniff") {
 		add("NOSNIFF_HEADER_WEAK", "X-Content-Type-Options", "The sampled X-Content-Type-Options value is not nosniff.")
 	}
-	frameAncestors := regexp.MustCompile(`(?i)(?:^|;)\\s*frame-ancestors\\s+`).MatchString(csp)
+	frameAncestors := regexp.MustCompile(`(?i)(?:^|;)\s*frame-ancestors\s+`).MatchString(csp)
 	if strings.TrimSpace(h.Get("X-Frame-Options")) == "" && !frameAncestors {
 		add("FRAME_PROTECTION_MISSING", "X-Frame-Options/Content-Security-Policy", "The sampled response did not declare X-Frame-Options or CSP frame-ancestors.")
 	}
