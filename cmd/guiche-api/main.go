@@ -7,6 +7,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/migrations"
 	"os/signal"
 	"syscall"
 
@@ -42,10 +48,71 @@ func run(logger *slog.Logger) error {
 		buildIdentifier = cfg.BuildID
 	}
 
-	api := httpapi.New(cfg, httpapi.BuildInfo{
+	if cfg.DatabaseURL == "" {
+		return errors.New("GQ_DATABASE_URL is required")
+	}
+	if len(cfg.AuthHMACKey) < 32 {
+		return errors.New("GQ_AUTH_HMAC_KEY must contain at least 32 bytes")
+	}
+
+	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		return errors.New("GQ_DATABASE_URL is invalid")
+	}
+	poolConfig.MaxConns = 24
+	poolConfig.MinConns = 2
+	poolConfig.MaxConnLifetime = 30 * time.Minute
+	poolConfig.MaxConnIdleTime = 5 * time.Minute
+	startupCtx, startupCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer startupCancel()
+	pool, err := pgxpool.NewWithConfig(startupCtx, poolConfig)
+	if err != nil {
+		return errors.New("could not initialize PostgreSQL connection pool")
+	}
+	defer pool.Close()
+	if err := pool.Ping(startupCtx); err != nil {
+		return errors.New("could not connect to PostgreSQL")
+	}
+
+	authRepository, err := auth.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	authService, err := auth.NewService(authRepository, auth.ServiceConfig{
+		HMACKey:            cfg.AuthHMACKey,
+		CaptchaTTL:         2 * time.Minute,
+		CaptchaMaxAttempts: 5,
+		SessionTTL:         12 * time.Hour,
+		SessionIdleTimeout: 30 * time.Minute,
+	})
+	if err != nil {
+		return err
+	}
+
+	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger)
+	}, logger, httpapi.Dependencies{Authentication: authService},
+		httpapi.ReadinessCheck{
+			Name: "postgres",
+			Check: func(ctx context.Context) error {
+				return pool.Ping(ctx)
+			},
+		},
+		httpapi.ReadinessCheck{
+			Name: "database_schema",
+			Check: func(ctx context.Context) error {
+				current, err := migrate.IsCurrent(ctx, pool, migrations.Files)
+				if err != nil {
+					return err
+				}
+				if !current {
+					return errors.New("database schema does not match this build")
+				}
+				return nil
+			},
+		},
+	)
 
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
