@@ -39,6 +39,20 @@ jobs:
         run: go test -race ./...
       - name: Build
         run: go build -trimpath ./...
+      - name: Upload Go checksum and formatted sources
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guiche-go-generated
+          path: |
+            go.sum
+            internal/auth/password.go
+            internal/auth/password_test.go
+            internal/auth/postgres_repository.go
+            internal/auth/types.go
+            internal/policy/engine.go
+            internal/policy/engine_test.go
+          if-no-files-found: warn
 
   database-integration:
     name: PostgreSQL 18 migration and integrity tests
@@ -65,8 +79,8 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: true
-      - name: Download Go dependencies
-        run: go mod download
+      - name: Resolve Go modules
+        run: go mod tidy
       - name: Apply all migrations and verify database constraints
         run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth
 
@@ -101,3 +115,10 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+      - name: Upload npm dependency lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guiche-npm-lock
+          path: web/package-lock.json
+          if-no-files-found: warn
