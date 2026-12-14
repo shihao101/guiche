@@ -1,31 +1,20 @@
-# Guiche deployment security baseline
+# Deployment files and compatibility notes
 
-## Process separation
+## Canonical mainline deployment
 
-Run the binaries as different operating-system identities:
+Use **`deploy/README.md` and `deploy/systemd/`** for the mainline deployment. That layout runs the API, Worker and isolated Executor as separate systemd services. The Worker and Executor use the dedicated `guiche` service UID; only the Executor systemd unit receives `SupplementaryGroups=docker`. Do not add the account persistently to the host Docker group. The Executor UDS defaults to owner-only mode `0600`; the Worker can connect as the same UID.
 
-- `guiche-api`: no Docker group membership and no Docker socket mount.
-- `guiche-worker`: no Docker group membership; only membership in `guiche-executor-clients`.
-- `guiche-executor`: the only Guiche process in the Docker group. It owns the Docker Engine connection and the digest-pinned Kali container lifecycle.
+The canonical environment examples are:
 
-Create the service users and groups through the host configuration-management system. The Executor's primary group should be `guiche-executor-clients`; add `guiche-executor` to the Docker group as a supplementary group. Add `guiche-worker` to `guiche-executor-clients`, but never to the Docker group.
+- `deploy/systemd/executor.env.example`
+- `deploy/systemd/worker.env.example`
 
-The Executor creates `/run/guiche-executor/execute.sock` with mode `0660` and its dedicated client group when `GQ_EXECUTOR_SOCKET_GID` is configured. The parent directory is mode `0710`; clients can traverse to the known socket path but cannot list the directory. Without a configured GID, the socket is private to the Executor UID (mode `0600`).
+## PostgreSQL Executor reader
 
-The local protocol is deliberately narrow. It accepts only the fixed `builtin.kali.nmap_tcp_fingerprint` profile. It rejects arbitrary executable names, shell fragments and caller-supplied flags. Before Docker is called, the Executor performs a database-side recheck of the persisted Tool Run, the matching AUTO_ALLOWED R1 Policy Decision, Task/Agent Run binding, live lease, active authorization, exact INCLUDE target and EXCLUDE precedence. Configure `GQ_EXECUTOR_DATABASE_URL` with the SELECT-only role in `postgres/guiche-executor-reader.sql`; do not reuse the migration or application-write credential.
+The SQL grant script at `deployments/postgres/guiche-executor-reader.sql` is used by the canonical deployment. It creates the SELECT-only database role required for the Executor's final Tool Run / Policy / authorization recheck. Review the table/column grants whenever `internal/dockerexec/authorization.go` or `internal/database/migrate` changes.
 
-## Install
+## Legacy alternative environment samples
 
-1. Create the system users/groups and storage paths using host configuration management.
-2. Create a least-privilege PostgreSQL read-only login for the Executor; set its password outside source control.
-3. Copy `systemd/executor.env.example` to `/etc/guiche/executor.env` and replace all placeholders using a secret manager. The Kali image must use an immutable digest.
-4. Copy `systemd/worker.env.example` to `/etc/guiche/worker.env`; provide the model encryption key from a secret manager.
-5. Install the binaries as `/usr/local/bin/guiche-executor` and `/usr/local/bin/guiche-worker`.
-6. Install the service units from `systemd/`, run `systemctl daemon-reload`, enable the Executor, then start the Worker.
-7. Verify `/run/guiche-executor/execute.sock` ownership/mode, and confirm with `id guiche-worker` that the Worker is not in the Docker group.
+The files under `deployments/systemd/` are retained as legacy examples for an earlier deployment model using separate OS users and a dedicated client group with a `0660` socket. **Do not combine that model with the canonical `deploy/systemd/` units.** For new installations, use the canonical `deploy/` files and the `0600` same-UID socket design.
 
-## Important
-
-- The example Kali registry and digest are placeholders and must be replaced; no image is pulled by mutable tag.
-- This baseline does not claim a successful production deployment. Run the controlled self-owned lab E2E and record image digest, Docker daemon version, authorization fixture, Tool Run, Policy Decision, Evidence hash and container cleanup result.
-- Container network access is not authorization. The Executor's last-boundary database check is mandatory, and no tool profile may expand target scope.
+No deployment example means a production environment has been installed or security-tested. Replace all image/database placeholders, protect secrets out of Git, and complete the controlled self-owned Docker/Kali E2E before enabling active testing.
