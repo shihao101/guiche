@@ -1,13 +1,16 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/evidence"
@@ -39,13 +42,16 @@ func registerEvidenceRoutes(
 	authentication *auth.Service,
 	projects *project.Service,
 	store *evidence.Service,
-	logger interface{ },
+	logger *slog.Logger,
 ) {
-	_ = logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	routes := &evidenceRoutes{
 		projectRoutes: projectRoutes{
 			authentication: authentication,
 			projects: projects,
+			logger: logger,
 		},
 		store: store,
 	}
