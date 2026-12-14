@@ -943,15 +943,27 @@ func validateAgentOutput(task AgentTaskContext, evidenceIDs map[string]struct{},
 			return err
 		}
 	}
+	expectedCoverageKeys := make(map[string]struct{}, len(task.Task.CompletionCriteria))
+	for _, criterion := range task.Task.CompletionCriteria {
+		expectedCoverageKeys[coverageTestCaseKey(task.Task.Domain, task.Task.TargetRefs, criterion)] = struct{}{}
+	}
+	seenCoverageKeys := make(map[string]struct{}, len(output.Coverage))
 	for _, update := range output.Coverage {
 		switch update.Status {
 		case "TESTED_NO_ISSUE", "CANDIDATE_FOUND", "BLOCKED", "NOT_TESTED", "NOT_APPLICABLE":
 		default:
 			return errors.New("Agent requested an unsupported coverage state")
 		}
-		if !strings.HasPrefix(update.TestCaseKey, task.Task.ID+":") {
-			return errors.New("Agent coverage update references a different Task")
+		if strings.ToUpper(strings.TrimSpace(update.Domain)) != strings.ToUpper(strings.TrimSpace(task.Task.Domain)) {
+			return errors.New("Agent coverage update domain does not match its Task")
 		}
+		if _, ok := expectedCoverageKeys[update.TestCaseKey]; !ok {
+			return errors.New("Agent coverage update does not match a declared completion criterion for this Task")
+		}
+		if _, duplicate := seenCoverageKeys[update.TestCaseKey]; duplicate {
+			return errors.New("Agent returned a duplicate Coverage update for one test case")
+		}
+		seenCoverageKeys[update.TestCaseKey] = struct{}{}
 		if update.Status == "TESTED_NO_ISSUE" || update.Status == "CANDIDATE_FOUND" {
 			if _, ok := evidenceIDs[update.EvidenceID]; !ok || update.EvidenceID == "" {
 				return errors.New("tested coverage requires a valid Evidence ID")
