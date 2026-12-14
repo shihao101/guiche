@@ -12,17 +12,8 @@ var (
 
 func (w *AgentTaskWorker) targetsStillAuthorized(task AgentTaskContext) bool {
 	allowed := make(map[string]struct{}, len(task.AuthorizationScopes))
-	for _, included := range task.AuthorizationScopes {
-		blocked := false
-		for _, excluded := range task.ExcludedScopes {
-			if authorizationScopesOverlap(included, excluded) {
-				blocked = true
-				break
-			}
-		}
-		if !blocked {
-			allowed[authorizationTargetReference(included)] = struct{}{}
-		}
+	for _, target := range effectiveAuthorizationTargets(task.AuthorizationScopes, task.ExcludedScopes) {
+		allowed[target] = struct{}{}
 	}
 	if len(allowed) == 0 || len(task.Task.TargetRefs) == 0 {
 		return false
