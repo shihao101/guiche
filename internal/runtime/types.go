@@ -181,6 +181,7 @@ type TaskLease struct {
 	RequiredCapabilities []string
 	AgentRunID           string
 	AgentProfileID       string
+	AgentBudget          AgentExecutionBudget
 	WorkerID             string
 	Token                string
 	Generation           int64
