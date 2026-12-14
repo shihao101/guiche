@@ -1,13 +1,30 @@
 # 鬼車 V1.0 已知问题与阻塞
 
-| 编号 | 问题 | 影响 | 状态 | 处理计划 |
+最后更新：2026-12-14
+研发分支：`work/v1.0-foundation`
+
+| 编号 | 问题 | 影响 | 状态 | 下一步 |
 |---|---|---|---|---|
-| GQ-KNOWN-001 | Workspace / Project 等业务 Repository 和 API 尚未实现 | 业务工作台无法创建和管理项目 | OPEN | 先完成用户与 Workspace/Project 关系查询，再实现项目 API 与资源归属隔离 |
-| GQ-KNOWN-002 | 认证 HTTP 路由已写入，完整闭环尚待实测 | 尚不能宣称浏览器登录已验收 | OPEN | 通过 PostgreSQL 18 集成测试、登录成功/失败、Session 恢复、CSRF 和浏览器 E2E |
-| GQ-KNOWN-003 | Web UI 仅为纵向布局骨架 | 不能执行真实项目和 Agent 操作 | OPEN | 真实 API / SSE 联调 |
-| GQ-KNOWN-004 | npm package-lock.json 尚未提交 | 前端依赖可复现安装仍未完成 | OPEN | Node 26 工作流通过后提交 lockfile |
-| GQ-KNOWN-005 | 当前研发分支尚无绿色 CI 验收结论 | Go / Web / Python / PG18 尚未确认 | OPEN | 已将 work/v1.0-foundation 加入 push CI；读取 Actions jobs/logs 并修复 |
-| GQ-KNOWN-006 | Docker Manager 与 Tool Gateway 尚未实现 | 不开放真实工具执行 | OPEN | P10-P12 安全门禁完整验收 |
-| GQ-KNOWN-007 | go.sum 尚未提交 | Go 依赖校验文件缺失 | OPEN | Go 1.27.5 工作流通过后提交 go.sum |
-| GQ-KNOWN-008 | Migration 尚未在 PostgreSQL 18 真实执行 | DDL 当前只完成静态编写 | OPEN | PostgreSQL 18 integration workflow 通过后再标记 VERIFIED |
-| GQ-KNOWN-009 | 当前容器只有 Go 1.23 / Node 22，无 Docker / psql | 无法在该容器本地完成目标版本全栈构建与数据库验证 | BLOCKED | 使用已配置的 Actions Go 1.27.5 / Node 26 / PostgreSQL 18 环境 |
+| GQ-KNOWN-001 | 认证流程尚缺真实浏览器 E2E | 无法宣称登录、Session 恢复、CSRF 登出在完整浏览器路径已验收 | OPEN | 对 CAPTCHA、登录成功/失败、限速、Session 续期/失效、CSRF 和退出执行浏览器 E2E |
+| GQ-KNOWN-002 | Model Gateway 尚未用用户配置的真实 Provider 完成端到端联调 | 不能验证真实模型路由、响应格式差异、超时/重试和成本/预算 | OPEN | 在用户环境配置 Provider 后执行连通性、模型发现、规划、分析和 Finding Judge 流程 |
+| GQ-KNOWN-003 | 六大领域能力尚未达到完整实战覆盖 | 当前 Web 有被动元数据与单主机 TCP 指纹；API/Cloud/APP/小程序/LLM 主要是静态制品审查 | OPEN | 按领域建立能力包、目标适配器、只读/受控主动测试矩阵、Evidence 和边界用例 |
+| GQ-KNOWN-004 | 尚未构建和验证正式 Kali Executor 镜像 | 未验证真实 Docker Daemon、Kali 工具版本、Digest、代理、网络与资源限制 | OPEN | 构建固定 Digest 镜像，在隔离自建环境测试启动、执行、超时、停止和清理 |
+| GQ-KNOWN-005 | Agent Runtime 当前核心路径以单次任务计划/执行/分析/判断为主 | 覆盖缺口驱动多轮重规划、动态 Agent 生命周期、长时任务恢复和智能并发仍需补齐 | OPEN | 按第 10/11/22 份方案实现并验收多轮 Run 状态机与动态调度 |
+| GQ-KNOWN-006 | Skill 完整生命周期尚未验收 | Knowledge/Memory 已接入不代表 Skill 导入、审核、版本、激活和执行闭环完成 | OPEN | 补齐第 17 份方案的 ZIP 安全校验、Manifest、输入输出 Schema、隔离与生命周期测试 |
+| GQ-KNOWN-007 | 统一活动时间线实时闭环尚未验收 | Outbox 发布、SSE 断线恢复、游标续传、顺序和浏览器实时更新尚未形成完整证据 | OPEN | 补齐 Publisher/SSE 集成、断线重连和 UI E2E |
+| GQ-KNOWN-008 | 报告交付仍未达到实际文件生成验收 | 当前报告工具主要提供报告上下文；PDF/DOCX/HTML 文件、快照和下载闭环未完成 | OPEN | 实现快照、模板、实际渲染、格式一致性、文件哈希与下载权限 |
+| GQ-KNOWN-009 | Web UI 尚未通过完整浏览器 E2E | CI 类型检查/生产构建通过，不等于工作台真实 API、活动流、操作和窄屏流程全部可用 | OPEN | 使用 PostgreSQL 18、真实模型配置和测试项目执行浏览器端到端验收 |
+| GQ-KNOWN-010 | 最终系统安全加固与生产运维验收尚未完成 | 暂不能将当前研发分支视为可直接部署的安全生产版本 | OPEN | 完成威胁建模、安全配置、权限隔离、凭据处理、审计、升级/故障恢复和回归测试 |
+| GQ-KNOWN-011 | 用户本地真实 Docker/Kali 和真实目标测试尚未执行 | 当前 CI 只证明 Fake Engine/自建数据及 PG18 工作流通过 | USER_LOCAL_REQUIRED | 由用户在本地准备固定 Digest Kali 镜像和授权测试资产后执行，保存环境和执行证据 |
+
+## 已解决的旧阻塞
+
+- Go 源码格式、静态检查、Race 单测与构建：CI #610 通过。
+- Python 协议测试：CI #610 通过。
+- Web TypeScript 类型检查与生产构建：CI #610 通过。
+- PostgreSQL 18 当前 26 组 Migration 与已有完整性/集成测试：CI #610 通过。
+- Go 依赖校验文件和 Web 锁文件已纳入仓库工作流；本轮不再将其记录为当前阻塞。
+
+## 证据边界
+
+CI #610 使用 GitHub Actions 环境。Docker Manager 测试使用 Fake Engine，验证固定命令、容器调用约束和 Unix Socket IPC；这不等价于真实 Docker/Kali 执行。PG18 测试是 CI 创建的独立 PostgreSQL 18 服务，不代表用户本地数据库状态。
