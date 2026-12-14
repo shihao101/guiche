@@ -415,9 +415,16 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load authorized Agent task context: %v", err)
 	}
-	if agentContext.TurnID == "" || agentContext.AgentProfileName != "API_SECURITY_SPECIALIST" ||
+	if agentContext.TurnID == "" ||
+		agentContext.AgentProfileSnapshot.BaseDefinition != "API_SECURITY_SPECIALIST" ||
+		agentContext.AgentProfileSnapshot.ProposedRole != "API Schema Assurance Specialist" ||
+		agentContext.AgentProfileSnapshot.DefinitionVersion == "" ||
+		!containsString(agentContext.AgentAllowedCapabilities, "api.schema_review") ||
+		len(agentContext.AllowedSkills) == 0 ||
+		agentContext.AgentBudget.MaxModelCalls < 6 ||
+		agentContext.AgentBudget.MaxIterations < 4 ||
 		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
-		t.Fatalf("Agent Task context lost profile, Turn or authorization scopes: %+v", agentContext)
+		t.Fatalf("Agent Task context lost dynamic Profile snapshot, decision budget, Skills, Turn or authorization scopes: %+v", agentContext)
 	}
 
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
