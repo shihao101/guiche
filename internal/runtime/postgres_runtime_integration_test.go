@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/assessment"
 	"github.com/shihao101/guiche/internal/database/migrate"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
@@ -452,6 +453,30 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	if judgeModelID == "" || judgePromptVersion != findingJudgePromptVersion || reviewedAt.IsZero() {
 		t.Fatalf("Finding Judge provenance is incomplete: model=%q prompt=%q reviewed_at=%v", judgeModelID, judgePromptVersion, reviewedAt)
+	}
+	assessmentRepository, err := assessment.NewPostgresRepository(pool)
+	if err != nil {
+		t.Fatalf("initialize assessment result repository: %v", err)
+	}
+	assessmentService, err := assessment.NewService(assessmentRepository)
+	if err != nil {
+		t.Fatalf("initialize assessment result service: %v", err)
+	}
+	listedFindings, err := assessmentService.ListFindings(ctx, createdProject.ID, readyEngagement.ID, assessment.Filter{Limit: 20})
+	if err != nil {
+		t.Fatalf("list independently judged Findings: %v", err)
+	}
+	if len(listedFindings) != 1 || listedFindings[0].Status != "UNDER_REVIEW" ||
+		listedFindings[0].JudgeModelID == nil || *listedFindings[0].JudgeModelID != judgeModelID ||
+		listedFindings[0].JudgePromptVersion != findingJudgePromptVersion || len(listedFindings[0].Evidence) != 1 {
+		t.Fatalf("assessment service did not expose complete Finding provenance and Evidence: %+v", listedFindings)
+	}
+	coverageResult, err := assessmentService.ListCoverage(ctx, createdProject.ID, readyEngagement.ID, assessment.Filter{Limit: 500})
+	if err != nil {
+		t.Fatalf("list project Coverage matrix: %v", err)
+	}
+	if coverageResult.Summary.Total == 0 || coverageResult.Summary.ByStatus["CANDIDATE_FOUND"] == 0 {
+		t.Fatalf("assessment service did not expose Task Coverage updates: %+v", coverageResult.Summary)
 	}
 	var findingEvidenceCount int
 	if err := pool.QueryRow(ctx, `
