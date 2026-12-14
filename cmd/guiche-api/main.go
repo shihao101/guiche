@@ -18,6 +18,7 @@ import (
 
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/platform/httpapi"
+	"github.com/shihao101/guiche/internal/project"
 )
 
 var (
@@ -89,10 +90,23 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	storageManager, err := project.NewStorageManager(cfg.ProjectStorageRoots)
+	if err != nil {
+		return fmt.Errorf("initialize project storage roots: %w", err)
+	}
+	projectRepository, err := project.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	projectService, err := project.NewService(projectRepository, storageManager)
+	if err != nil {
+		return err
+	}
+
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {
