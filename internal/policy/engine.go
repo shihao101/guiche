@@ -74,6 +74,7 @@ type EvaluationInput struct {
 	BudgetAvailable         bool
 
 	ProjectID       string
+	AuthorizationID string
 	EngagementID    string
 	TaskID          string
 	AgentRunID      string
@@ -130,6 +131,7 @@ func (e *Engine) Evaluate(input EvaluationInput) Decision {
 		version = e.policyVersion
 	}
 
+	input.PolicyVersion = version
 	requestFingerprint := RequestFingerprint(input)
 	targetFingerprint := TargetFingerprint(input.TargetRefs)
 	decision := func(kind DecisionType, code, reason string, approvalRequired bool) Decision {
@@ -327,6 +329,8 @@ func TargetFingerprint(targetRefs []string) string {
 func RequestFingerprint(input EvaluationInput) string {
 	parts := []string{
 		strings.TrimSpace(input.ProjectID),
+		strings.TrimSpace(input.AuthorizationID),
+		strings.TrimSpace(input.PolicyVersion),
 		strings.TrimSpace(input.EngagementID),
 		strings.TrimSpace(input.TaskID),
 		strings.TrimSpace(input.AgentRunID),
