@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"path/filepath"
 	"testing"
 	"time"
@@ -19,6 +22,9 @@ import (
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/project"
+	"github.com/shihao101/guiche/internal/modelgateway"
+	"github.com/shihao101/guiche/internal/policy"
+	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/migrations"
 )
 
