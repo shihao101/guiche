@@ -63,25 +63,83 @@ type RunLease struct {
 }
 
 type PlanningContext struct {
-	Run                   RuntimeRun
-	TurnID                string
-	EngagementName        string
-	EngagementDescription string
-	Domains               []string
-	AuthorizationID       string
-	IncludedScopes        []AuthorizationTarget
-	ExcludedScopes        []AuthorizationTarget
+	Run                    RuntimeRun
+	TurnID                 string
+	IsReplan               bool
+	ReplanCount            int64
+	EngagementName         string
+	EngagementDescription  string
+	Domains                []string
+	AuthorizationID        string
+	IncludedScopes         []AuthorizationTarget
+	ExcludedScopes         []AuthorizationTarget
+	PreviousPlans          []PlanHistorySummary
+	PreviousTasks          []TaskPlanningSummary
+	CoverageItems          []CoveragePlanningItem
+	EvidenceSummaries      []EvidencePlanningSummary
+	FindingSummaries       []FindingPlanningSummary
 	AvailableAgentProfiles []AgentProfileDefinition
-	AvailableCapabilities []PlanningCapabilityDefinition
+	AvailableCapabilities  []PlanningCapabilityDefinition
+}
+
+type PlanHistorySummary struct {
+	RevisionNumber  int       `json:"revision_number"`
+	PlanTitle       string    `json:"plan_title"`
+	Objective       string    `json:"objective"`
+	ReasoningSummary string   `json:"reasoning_summary"`
+	ChangeReason    string    `json:"change_reason"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+type TaskPlanningSummary struct {
+	ID            string         `json:"task_id"`
+	Title         string         `json:"title"`
+	Domain        string         `json:"domain"`
+	Status        string         `json:"status"`
+	ResultSummary map[string]any `json:"result_summary"`
+}
+
+type CoveragePlanningItem struct {
+	ID               string `json:"coverage_id"`
+	Domain           string `json:"domain"`
+	TestDimension    string `json:"test_dimension"`
+	TestCaseKey      string `json:"test_case_key"`
+	Description      string `json:"description"`
+	Status           string `json:"status"`
+	BlockerReason    string `json:"blocker_reason,omitempty"`
+	LatestTaskID     string `json:"latest_task_id,omitempty"`
+}
+
+type EvidencePlanningSummary struct {
+	ID             string `json:"evidence_id"`
+	TaskID         string `json:"task_id,omitempty"`
+	SourceType     string `json:"source_type"`
+	Title          string `json:"title"`
+	Summary        string `json:"summary"`
+	ContentHash    string `json:"content_hash"`
+	IntegrityState string `json:"integrity_state"`
+}
+
+type FindingPlanningSummary struct {
+	ID          string `json:"finding_id"`
+	Title       string `json:"title"`
+	Domain      string `json:"domain"`
+	Severity    string `json:"severity"`
+	Confidence  string `json:"confidence"`
+	Status      string `json:"status"`
+	Reasoning   string `json:"reasoning"`
+	EvidenceIDs []string `json:"evidence_ids"`
 }
 
 type AgentProfileDefinition struct {
+	ID string `json:"id"`
 	Name string `json:"name"`
 	Domain string `json:"domain"`
 	Description string `json:"description"`
 	Version string `json:"version"`
 	RequestedCapabilities []string `json:"requested_capabilities"`
 	BudgetDefaults map[string]int64 `json:"budget_defaults"`
+	IsDynamic bool `json:"is_dynamic"`
 }
 
 type PlanningCapabilityDefinition struct {
@@ -111,16 +169,29 @@ type PlanProposal struct {
 }
 
 type TaskProposal struct {
-	TemporaryID          string   `json:"temp_id"`
-	Title                string   `json:"title"`
-	Description          string   `json:"description"`
-	Domain               string   `json:"domain"`
-	TargetRefs           []string `json:"target_refs"`
-	Priority             string   `json:"priority"`
-	SuggestedAgentRole   string   `json:"suggested_agent_role"`
-	RequiredCapabilities []string `json:"required_capabilities"`
-	Dependencies         []string `json:"dependencies"`
-	CompletionCriteria   []string `json:"completion_criteria"`
+	TemporaryID          string                 `json:"temp_id"`
+	Title                string                 `json:"title"`
+	Description          string                 `json:"description"`
+	Domain               string                 `json:"domain"`
+	TargetRefs           []string               `json:"target_refs"`
+	Priority             string                 `json:"priority"`
+	SuggestedAgentRole   string                 `json:"suggested_agent_role"`
+	DynamicAgent         *AgentCreationProposal `json:"dynamic_agent,omitempty"`
+	RequiredCapabilities []string               `json:"required_capabilities"`
+	Dependencies         []string               `json:"dependencies"`
+	CompletionCriteria   []string               `json:"completion_criteria"`
+}
+
+// AgentCreationProposal is untrusted model output. Go validates it against a
+// registered base profile and the current Task before persisting a scoped copy.
+type AgentCreationProposal struct {
+	ProposedRole        string          `json:"proposed_role"`
+	Objective           string          `json:"objective"`
+	Domain              string          `json:"domain"`
+	InputRequirements   []string        `json:"input_requirements"`
+	RequiredCapabilities []string       `json:"required_capabilities"`
+	ModelProfile        string          `json:"model_profile"`
+	BudgetDefaults      map[string]int64 `json:"budget_defaults"`
 }
 
 type PlanRevision struct {
@@ -164,12 +235,43 @@ type TaskLease struct {
 	TaskRole             string
 	TaskTargets          []string
 	RequiredCapabilities []string
+	AgentAllowedCapabilities []string
 	AgentRunID           string
 	AgentProfileID       string
+	AgentBudget          AgentExecutionBudget
 	WorkerID             string
 	Token                string
 	Generation           int64
 	ExpiresAt            time.Time
+}
+
+type agentProfileSnapshot struct {
+	ID                  string         `json:"id"`
+	Name                string         `json:"name"`
+	Version             string         `json:"version"`
+	Description         string         `json:"description"`
+	DynamicInstructions string         `json:"dynamic_instructions"`
+	InputSchema         map[string]any `json:"input_schema"`
+	OutputSchema        map[string]any `json:"output_schema"`
+	BudgetDefaults      map[string]int64 `json:"budget_defaults"`
+	IsDynamic           bool           `json:"is_dynamic"`
+	BaseDefinitionVersion string       `json:"base_definition_version"`
+	BaseDefinition      string         `json:"base_definition"`
+	RequiredCapabilities []string      `json:"required_capabilities"`
+	AllowedSkills       []string       `json:"allowed_skills"`
+	ProposedRole        string         `json:"proposed_role"`
+	Objective           string         `json:"objective"`
+	InputRequirements   []string       `json:"input_requirements"`
+}
+
+type AgentProfileSnapshot struct {
+	BaseDefinition       string         `json:"base_definition"`
+	DefinitionVersion    string         `json:"definition_version"`
+	ProposedRole         string         `json:"proposed_role"`
+	Objective            string         `json:"objective"`
+	InputRequirements    []string       `json:"input_requirements"`
+	RequiredCapabilities []string       `json:"required_capabilities"`
+	OutputSchema         map[string]any `json:"output_schema"`
 }
 
 type AgentTaskContext struct {
@@ -184,9 +286,14 @@ type AgentTaskContext struct {
 	AgentProfileID      string
 	AgentProfileName    string
 	AgentProfileVersion string
+	AgentProfileDescription string
+	AgentProfileInstructions string
 	AgentInputSchema    map[string]any
 	AgentOutputSchema   map[string]any
+	AgentProfileSnapshot AgentProfileSnapshot
+	AgentAllowedCapabilities []string
 	AllowedSkills       []string
+	ExecutionLimits     map[string]int64
 	BudgetDefaults      map[string]int64
 }
 

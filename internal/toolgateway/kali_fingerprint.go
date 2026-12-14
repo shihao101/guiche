@@ -57,8 +57,11 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 	// Target, executable, flags, port range and timeout are all source-controlled.
 	// Model-supplied Parameters are intentionally not forwarded to the executor.
 	result, err := h.executor.Execute(ctx, dockerexec.ExecutionInput{
-		RequestID:    request.RequestID,
-		ProjectID:    request.ProjectID,
+		RequestID:        request.RequestID,
+		ToolRunID:        request.ToolRunID,
+		PolicyDecisionID: request.PolicyDecisionID,
+		TargetRef:        request.TargetRefs[0],
+		ProjectID:        request.ProjectID,
 		EngagementID: request.EngagementID,
 		TaskID:       request.TaskID,
 		AgentRunID:   request.AgentRunID,
@@ -77,6 +80,7 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		"status":       status,
 		"capability":   kaliTCPFingerprintCapability,
 		"target":       result.Target,
+		"resolved_ip": result.ResolvedIP,
 		"profile":      "tcp-top-100-service-fingerprint",
 		"exit_code":    result.ExitCode,
 		"stdout":       result.Stdout,
@@ -85,8 +89,9 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		"started_at":   result.StartedAt,
 		"completed_at": result.CompletedAt,
 		"limitations": []string{
-			"Single explicitly authorized host only.",
-			"Fixed TCP top-100 service fingerprint profile; no UDP, exploit scripts, credential attacks or arbitrary commands.",
+			"Single explicitly authorized host only. Domain targets are resolved once to exactly one IPv4 address.",
+			"The resolved IPv4 address must independently appear in the active INCLUDE scope and must not match any EXCLUDE scope.",
+			"Fixed TCP top-100 service fingerprint profile; Nmap receives the pinned IP and performs no DNS lookup. No UDP, exploit scripts, credential attacks or arbitrary commands.",
 			"Tool output is evidence for later analysis, not a vulnerability conclusion.",
 		},
 	})

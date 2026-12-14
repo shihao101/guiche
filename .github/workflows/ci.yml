@@ -2,7 +2,7 @@ name: Guiche CI
 
 on:
   push:
-    branches: ["main", "work/v1.0-foundation"]
+    branches: ["main", "work/v1.0-foundation", "integration/v1.0-consolidated"]
   pull_request:
   workflow_dispatch:
 

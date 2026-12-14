@@ -1,0 +1,121 @@
+package runtime
+
+import "testing"
+
+func validDynamicAgentFixture() (PlanningContext, TaskProposal) {
+	planning := PlanningContext{
+		AvailableAgentProfiles: []AgentProfileDefinition{{
+			ID: "profile-web-base",
+			Name: "WEB_SECURITY_SPECIALIST",
+			Domain: "WEB",
+			Version: "1.0.0",
+			RequestedCapabilities: []string{
+				"web.passive_surface_review",
+				"evidence.analysis",
+				"coverage.review",
+			},
+			BudgetDefaults: map[string]int64{
+				"max_model_calls": 8,
+				"max_tool_calls": 4,
+				"max_iterations": 4,
+				"max_duration_seconds": 180,
+				"max_output_bytes": 524288,
+			},
+		}},
+	}
+	task := TaskProposal{
+		TemporaryID: "web-authz-review",
+		Domain: "WEB",
+		SuggestedAgentRole: "WEB_SECURITY_SPECIALIST",
+		RequiredCapabilities: []string{
+			"web.passive_surface_review",
+			"evidence.analysis",
+			"coverage.review",
+		},
+		DynamicAgent: &AgentCreationProposal{
+			ProposedRole: "Authorization Boundary Analyst",
+			Objective: "Analyze the authorization boundaries of the in-scope Web application.",
+			Domain: "WEB",
+			InputRequirements: []string{
+				"authorized target references",
+				"existing project evidence",
+			},
+			RequiredCapabilities: []string{
+				"web.passive_surface_review",
+				"evidence.analysis",
+				"coverage.review",
+			},
+			ModelProfile: "default",
+			BudgetDefaults: map[string]int64{
+				"max_model_calls": 4,
+				"max_tool_calls": 2,
+				"max_iterations": 3,
+			},
+		},
+	}
+	return planning, task
+}
+
+func TestValidateDynamicAgentProposalAcceptsBoundedSpecialization(t *testing.T) {
+	t.Parallel()
+	planning, task := validDynamicAgentFixture()
+	if err := validateAgentCreationProposal(planning, task); err != nil {
+		t.Fatalf("valid dynamic Agent proposal rejected: %v", err)
+	}
+}
+
+func TestValidateDynamicAgentProposalRejectsCapabilityEscalation(t *testing.T) {
+	t.Parallel()
+	planning, task := validDynamicAgentFixture()
+	task.DynamicAgent.RequiredCapabilities = append(
+		task.DynamicAgent.RequiredCapabilities,
+		"builtin.shell",
+	)
+	if err := validateAgentCreationProposal(planning, task); err == nil {
+		t.Fatal("dynamic Agent capability escalation was accepted")
+	}
+}
+
+func TestValidateDynamicAgentProposalRejectsBudgetEscalation(t *testing.T) {
+	t.Parallel()
+	planning, task := validDynamicAgentFixture()
+	task.DynamicAgent.BudgetDefaults["max_model_calls"] = 9
+	if err := validateAgentCreationProposal(planning, task); err == nil {
+		t.Fatal("dynamic Agent budget above the base Definition was accepted")
+	}
+}
+
+func TestValidateDynamicAgentProposalRejectsDynamicBaseDefinition(t *testing.T) {
+	t.Parallel()
+	planning, task := validDynamicAgentFixture()
+	planning.AvailableAgentProfiles[0].IsDynamic = true
+	if err := validateAgentCreationProposal(planning, task); err == nil {
+		t.Fatal("a dynamic Agent was allowed to create another profile from a dynamic base")
+	}
+}
+
+func TestDynamicAgentProfileIdentityIsIdempotentAndRunScoped(t *testing.T) {
+	t.Parallel()
+	_, task := validDynamicAgentFixture()
+	nameA, keyA, err := dynamicAgentProfileIdentity("run-a", task.TemporaryID, *task.DynamicAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nameA2, keyA2, err := dynamicAgentProfileIdentity("run-a", task.TemporaryID, *task.DynamicAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nameB, keyB, err := dynamicAgentProfileIdentity("run-b", task.TemporaryID, *task.DynamicAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nameA != nameA2 || keyA != keyA2 {
+		t.Fatal("same Run, Task and proposal did not produce a stable idempotency identity")
+	}
+	if nameA == nameB || keyA == keyB {
+		t.Fatal("dynamic Agent profile identity was not scoped to the Runtime Run")
+	}
+	if len(nameA) > 64 {
+		t.Fatalf("generated profile name length = %d, want <= 64", len(nameA))
+	}
+}

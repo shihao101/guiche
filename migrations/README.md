@@ -30,6 +30,10 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000022 | seed_builtin_capabilities_and_agents | 注册六大领域只读 Capability、固定基础 Agent Profile 与权限能力集合 |
 | 000023 | add_conversation_event_sequence | 增加 Conversation 全局事件序号，支持 SSE 断线续传与跨 Turn 时间线排序 |
 | 000024 | add_knowledge_chunks_and_layered_memory | 增加 Knowledge Chunk、来源审核/引用和 Turn/Run/Task/Project/Global 分层 Memory |
+| 000025 | add_finding_judge_model_budget | 独立 LLM Finding Judge 的模型调用、Token 预算与审计追踪 |
+| 000026 | add_kali_tcp_fingerprint | 固定 Nmap TCP Top-100 服务指纹能力、Kali Tool 注册与 R1 风险分类 |
+| 000027 | enable_builtin_agent_skills | 将各领域内置 Skill allowlist 绑定到固定基础 Agent Profile |
+| 000028 | add_project_scoped_dynamic_agent_profiles | 项目/Run 作用域动态 Agent Profile、基础 Definition 继承与幂等创建键 |
 
 ## 执行
 
@@ -49,6 +53,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 24 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 28 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
