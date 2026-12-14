@@ -157,6 +157,7 @@ type TaskLease struct {
 	ProjectID            string
 	RuntimeRunID         string
 	EngagementID         string
+	ControlTurnID        string
 	OwnerUserID          string
 	TaskTitle            string
 	TaskDomain           string
