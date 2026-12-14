@@ -1,3 +1,11 @@
+---
+name: llm-application-config-review
+description: Review user-supplied LLM application prompts, tool schemas and guardrail declarations statically.
+domain: LLM
+capability: llm.application_surface_review
+version: 1.0.0
+---
+
 # LLM Application Configuration Review
 
 ## Purpose

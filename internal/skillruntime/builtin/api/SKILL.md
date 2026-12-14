@@ -1,3 +1,11 @@
+---
+name: api-schema-review
+description: Review user-provided OpenAPI and Swagger documents without contacting live endpoints.
+domain: API
+capability: api.schema_review
+version: 1.0.0
+---
+
 # API Schema Review
 
 ## Purpose

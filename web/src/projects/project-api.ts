@@ -337,6 +337,50 @@ export async function listCoverage(projectID: string, engagementID: string): Pro
   return request<CoverageResult>(path);
 }
 
+export interface AssetRecord {
+  id: string;
+  project_id: string;
+  engagement_id?: string;
+  asset_type: string;
+  domain: string;
+  name: string;
+  identifier: string;
+  normalized_identifier: string;
+  source_type: string;
+  authorization_status: string;
+  criticality: string;
+  risk_priority: number;
+  status: string;
+  metadata: Record<string, unknown>;
+  discovered_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateAssetInput {
+  engagement_id?: string;
+  asset_type: string;
+  domain: string;
+  name: string;
+  identifier: string;
+  criticality: string;
+  risk_priority: number;
+  metadata?: Record<string, unknown>;
+}
+
+export async function listAssets(projectID: string): Promise<AssetRecord[]> {
+  const path = "/api/v1/projects/" + encodeURIComponent(projectID) + "/assets";
+  const data = await request<{ items: AssetRecord[] }>(path);
+  return data.items;
+}
+
+export function createAsset(projectID: string, input: CreateAssetInput): Promise<AssetRecord> {
+  return request<AssetRecord>("/api/v1/projects/" + encodeURIComponent(projectID) + "/assets", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export async function listEvidence(projectID: string, engagementID: string): Promise<EvidenceRecord[]> {
   const path = "/api/v1/projects/" + encodeURIComponent(projectID) +
     "/engagements/" + encodeURIComponent(engagementID) + "/evidence";

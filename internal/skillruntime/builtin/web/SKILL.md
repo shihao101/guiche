@@ -1,3 +1,11 @@
+---
+name: web-passive-surface-review
+description: Review one authorized Web origin using bounded passive metadata collection.
+domain: WEB
+capability: web.passive_surface_review
+version: 1.0.0
+---
+
 # Web Passive Surface Review
 
 ## Purpose

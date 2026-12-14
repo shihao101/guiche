@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/dockerexec"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/knowledge"
@@ -21,6 +23,7 @@ import (
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/migrations"
 )
@@ -110,7 +113,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
+	var kaliExecutor toolgateway.KaliExecutor
+	executorSocket := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_SOCKET"))
+	if executorSocket != "" {
+		executorClient, clientErr := dockerexec.NewUnixExecutor(executorSocket)
+		if clientErr != nil {
+			return fmt.Errorf("initialize isolated Kali executor client: %w", clientErr)
+		}
+		defer executorClient.CloseIdleConnections()
+		kaliExecutor = executorClient
+	}
+	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool, kaliExecutor)
 	if err != nil {
 		return err
 	}
@@ -155,6 +168,11 @@ func run() error {
 	}
 	agentWorker.SetKnowledgeService(knowledgeService)
 	agentWorker.SetMemoryService(memoryService)
+	skillRegistry, err := skillruntime.NewBuiltinRegistry()
+	if err != nil {
+		return fmt.Errorf("load validated built-in Agent Skills: %w", err)
+	}
+	agentWorker.SetSkillRegistry(skillRegistry)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

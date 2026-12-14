@@ -5,6 +5,7 @@ import type { AssessmentFinding, CoverageResult, Engagement, EvidenceRecord, Pro
 import "./project-workspace.css";
 import { AuthorizationPanel } from "./AuthorizationPanel";
 import { ProjectActivityTimeline } from "./ProjectActivityTimeline";
+import { AssetInventory } from "./AssetInventory";
 
 const domains = [
   ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
@@ -314,6 +315,7 @@ export function ProjectWorkspace() {
             engagements={engagements}
             onEngagementReady={(ready) => setEngagements((items) => items.map((item) => item.id === ready.id ? ready : item))}
           />
+          <AssetInventory projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />
           <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
           <ProjectActivityTimeline projectID={selectedProject.id} />
           {engagements.length > 0 && (

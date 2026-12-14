@@ -1,3 +1,11 @@
+---
+name: cloud-configuration-review
+description: Statically review user-supplied cloud IAM, network and resource configuration evidence.
+domain: CLOUD
+capability: cloud.configuration_review
+version: 1.0.0
+---
+
 # Cloud Configuration Review
 
 ## Purpose

@@ -429,14 +429,14 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	result.AgentRunID = lease.AgentRunID
 	result.AgentProfileID = lease.AgentProfileID
 
-	var targetRefs, requiredCapabilities, criteria, profileBudget []byte
+	var targetRefs, requiredCapabilities, criteria, profileBudget, profileSkills []byte
 	err = r.pool.QueryRow(ctx, `
 		SELECT task.id::text, task.runtime_run_id::text, task.plan_revision_id::text,
 		       task.project_id::text, task.engagement_id::text, task.title, task.description,
 		       task.domain, task.task_type, task.priority, task.suggested_agent_role,
 		       task.target_refs, task.required_capabilities, task.completion_criteria,
 		       profile.name, profile.version, profile.input_schema, profile.output_schema,
-		       profile.budget_defaults, engagement.authorization_id::text
+		       profile.budget_defaults, profile.allowed_skills, engagement.authorization_id::text
 		FROM tasks task
 		JOIN agent_runs agent_run ON agent_run.id = $3
 			AND agent_run.task_id = task.id AND agent_run.project_id = task.project_id
@@ -451,7 +451,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		&result.Task.Priority, &result.Task.AgentRole, &targetRefs,
 		&requiredCapabilities, &criteria, &result.AgentProfileName,
 		&result.AgentProfileVersion, &result.AgentInputSchema, &result.AgentOutputSchema,
-		&profileBudget, &result.AuthorizationID,
+		&profileBudget, &profileSkills, &result.AuthorizationID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskContext{}, ErrTaskNotFound
@@ -471,6 +471,9 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	result.Task.Dependencies = []string{}
 	if err := json.Unmarshal(profileBudget, &result.BudgetDefaults); err != nil {
 		return AgentTaskContext{}, fmt.Errorf("decode Agent budget defaults: %w", err)
+	}
+	if err := json.Unmarshal(profileSkills, &result.AllowedSkills); err != nil {
+		return AgentTaskContext{}, fmt.Errorf("decode Agent Skill allowlist: %w", err)
 	}
 
 	rows, err := r.pool.Query(ctx, `

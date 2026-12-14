@@ -1,3 +1,11 @@
+---
+name: evidence-analysis
+description: Synthesize integrity-checked Evidence while separating fact, hypothesis and unconfirmed findings.
+domain: GENERAL
+capability: evidence.analysis
+version: 1.0.0
+---
+
 # Evidence Analysis
 
 ## Purpose

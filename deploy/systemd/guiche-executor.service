@@ -1,0 +1,41 @@
+[Unit]
+Description=Guiche V1.0 Isolated Go Docker Manager
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=guiche
+Group=guiche
+SupplementaryGroups=docker
+WorkingDirectory=/opt/guiche
+EnvironmentFile=/etc/guiche/guiche.env
+Environment=GQ_EXECUTOR_SOCKET=/run/guiche/guiche-executor.sock
+Environment=GQ_DOCKER_SOCKET=/var/run/docker.sock
+Environment=GQ_KALI_WORK_ROOT=/var/lib/guiche/execution
+ExecStart=/opt/guiche/bin/guiche-executor
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=guiche
+RuntimeDirectoryMode=0750
+UMask=0007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/guiche /run/guiche /var/run/docker.sock
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+LimitNOFILE=65536
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

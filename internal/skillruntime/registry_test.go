@@ -1,0 +1,107 @@
+package skillruntime
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil {
+		t.Fatalf("NewBuiltinRegistry: %v", err)
+	}
+	if len(registry.Names()) != 7 {
+		t.Fatalf("loaded %d Skills, want 7: %#v", len(registry.Names()), registry.Names())
+	}
+	context, err := registry.LoadForAgent(
+		[]string{"web-passive-surface-review", "evidence-analysis"},
+		"WEB",
+		[]string{"web.passive_surface_review", "evidence.analysis"},
+	)
+	if err != nil {
+		t.Fatalf("LoadForAgent: %v", err)
+	}
+	for _, phrase := range []string{"Web Passive Surface Review", "Evidence Analysis", "not authorization"} {
+		if !strings.Contains(strings.ToLower(context), strings.ToLower(phrase)) {
+			t.Errorf("Skill context missing %q", phrase)
+		}
+	}
+	if strings.Contains(context, "API Schema Review") {
+		t.Fatal("Skill Registry leaked a Skill outside the Agent allowlist")
+	}
+}
+
+func TestSkillRegistryRejectsUnknownOrMismatchedAllowlist(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, domain string
+		allowed []string
+		capabilities []string
+	}{
+		{name: "unknown skill", domain: "WEB", allowed: []string{"custom-shell"}},
+		{name: "wrong domain", domain: "WEB", allowed: []string{"api-schema-review"}, capabilities: []string{"api.schema_review"}},
+		{name: "capability not declared", domain: "WEB", allowed: []string{"web-passive-surface-review"}},
+		{name: "duplicate", domain: "WEB", allowed: []string{"evidence-analysis", "evidence-analysis"}, capabilities: []string{"evidence.analysis"}},
+		{name: "too many", domain: "WEB", allowed: []string{"a","b","c","d","e","f","g","h","i"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := registry.LoadForAgent(test.allowed, test.domain, test.capabilities)
+			if test.name == "capability not declared" {
+				if err != nil {
+					t.Fatalf("allowlisted but unused Skill should be omitted, not treated as invalid: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("invalid Skill allowlist was accepted")
+			}
+		})
+	}
+}
+
+func TestParseSkillRejectsUnsafeOrMalformedFrontMatter(t *testing.T) {
+	tests := []struct {
+		name string
+		raw string
+	}{
+		{name: "missing front matter", raw: "# no metadata"},
+		{name: "unknown field", raw: "---\nname: test\ndescription: demo\ndomain: WEB\ncapability: web.review\nexec: true\n---\nbody"},
+		{name: "duplicate field", raw: "---\nname: test\nname: other\ndescription: demo\ndomain: WEB\ncapability: web.review\n---\nbody"},
+		{name: "unsupported domain", raw: "---\nname: test\ndescription: demo\ndomain: UNKNOWN\ncapability: web.review\n---\nbody"},
+		{name: "empty body", raw: "---\nname: test\ndescription: demo\ndomain: WEB\ncapability: web.review\n---\n"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := parseSkill("test/SKILL.md", []byte(test.raw)); err == nil {
+				t.Fatal("invalid Skill document was accepted")
+			}
+		})
+	}
+}
+
+func TestSkillContextRequiresMatchingCapabilityAndDomain(t *testing.T) {
+	source := fstest.MapFS{
+		"builtin/web/SKILL.md": {
+			Data: []byte("---\nname: web-safe-review\ndescription: Bounded Web review guidance.\ndomain: WEB\ncapability: web.passive_surface_review\n---\nReview only authorized evidence."),
+		},
+	}
+	registry, err := NewRegistry(source)
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	if _, err := registry.LoadForAgent([]string{"web-safe-review"}, "API", []string{"web.passive_surface_review"}); err == nil {
+		t.Fatal("cross-domain Skill use must be rejected")
+	}
+	context, err := registry.LoadForAgent([]string{"web-safe-review"}, "WEB", []string{"api.schema_review"})
+	if err != nil {
+		t.Fatalf("an allowlisted but unused Skill should be omitted: %v", err)
+	}
+	if context != "" {
+		t.Fatalf("Skill without its declared Capability must not be injected: %q", context)
+	}
+}
