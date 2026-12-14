@@ -129,8 +129,8 @@ func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, in
 	_, err = tx.Exec(ctx, `
 		INSERT INTO commands (
 			id, project_id, engagement_id, command_mode, input, status,
-			idempotency_key, created_by, initiated_by_user_id
-		) VALUES ($1, $2, $3, 'QUEUED', $4, 'ACCEPTED', $5, $6, $6)
+			idempotency_key, initiated_by_user_id
+		) VALUES ($1, $2, $3, 'QUEUED', $4, 'ACCEPTED', $5, $6)
 	`, commandID, input.ProjectID, input.EngagementID, input.Objective, input.IdempotencyKey, userID)
 	if err != nil {
 		return RuntimeRun{}, fmt.Errorf("persist human runtime command: %w", err)
