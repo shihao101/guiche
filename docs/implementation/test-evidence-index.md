@@ -1,7 +1,7 @@
 # 鬼車 V1.0 测试证据索引
 
-最后更新：2026-12-14
-主线：`main`
+最后更新：2026-12-15
+主线：`main`（HEAD `e7b45ab`）
 
 本文件只记录实际执行过的测试与可复核证据。源码存在、Mock 成功或 CI 某一 Job 通过，不代表完整产品模块已验收。
 
@@ -10,7 +10,7 @@
 | GQ-EVID-P00-001 | Go 工程、静态检查、Race 单测和构建 | GitHub Actions Guiche CI | PASSED | [CI](https://github.com/shihao101/guiche/actions/runs/49316714894)；提交 `9322b1c7d2b6a52cbea41c8096c30874d37d5678` |
 | GQ-EVID-P00-002 | Python Executor 协议 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；严格请求协议测试，不代表真实目标执行 |
 | GQ-EVID-P00-003 | Web 类型检查与生产构建 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；无浏览器 E2E |
-| GQ-EVID-P02-001 | PostgreSQL 18 Migration 与既有集成测试 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；当前 29 组 Migration 在 CI 空库执行成功 |
+| GQ-EVID-P02-001 | PostgreSQL 18 Migration 与既有集成测试 | GitHub Actions Guiche CI #666 | PASSED | [CI #666](https://github.com/shihao101/guiche/actions/runs/49316714894)；历史 CI #666 只验证当时的 27 组 Migration；当前 29 组 Migration 由 Run #49343727407 在 PostgreSQL 18 空 Schema 验证 |
 | GQ-EVID-P12-001 | Docker Manager 固定工具参数、输入拒绝与容器生命周期 | `go test -race ./internal/dockerexec`（CI #666） | PASSED | 使用 Fake Engine；未连接真实 Docker Daemon |
 | GQ-EVID-P12-002 | Kali Tool Gateway 授权范围门禁 | `go test -race ./internal/toolgateway`（CI #666） | PASSED | 测试未授权/多目标/排除范围/模型伪造参数拒绝 |
 | GQ-EVID-P12-003 | 专用 Executor Unix Socket 协议 | `go test -race ./internal/dockerexec`（CI #666） | PASSED | 测试 UDS 往返、0660 权限、活动 Socket 不可替换、关闭清理、未知 JSON 字段拒绝 |
@@ -21,7 +21,16 @@
 | GQ-EVID-P15-001 | 浏览器登录/工作台/实时活动流 E2E | 用户本地/浏览器测试环境 | NOT_RUN | CI 仅完成 Web 类型检查与构建 |
 | GQ-EVID-REAL-001 | 授权真实目标测试 | 用户本地授权环境 | USER_LOCAL_REQUIRED | 本会话未访问任何真实目标，也未执行实际网络扫描 |
 
-## CI #666 Job 结果
+## 最新 main CI（提交 `e7b45ab`）
+
+| Job | 状态 | 证据 |
+|---|---|---|
+| Go checks | PASSED | [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407) |
+| Python protocol tests | PASSED | [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407) |
+| Web checks | PASSED | [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407) |
+| PostgreSQL 18 Migration/integrity/Runtime integration | PASSED | 29 migrations and bounded multi-round Agent integration assertions; [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407) |
+
+## 历史 CI #666 Job 结果
 
 - Go checks：SUCCESS
 - Python protocol tests：SUCCESS
