@@ -156,3 +156,24 @@ func TestUnknownRiskFailsClosed(t *testing.T) {
 		t.Fatalf("unknown risk must fail closed: %+v", result)
 	}
 }
+
+func TestRequestFingerprintBindsAuthorizationAndPolicyVersion(t *testing.T) {
+	t.Parallel()
+
+	input := baseInput()
+	input.AuthorizationID = "authorization-1"
+	input.PolicyVersion = "policy-v1"
+	first := RequestFingerprint(input)
+
+	input.AuthorizationID = "authorization-2"
+	if got := RequestFingerprint(input); got == first {
+		t.Fatal("request fingerprint must change when authorization changes")
+	}
+
+	input.AuthorizationID = "authorization-1"
+	input.PolicyVersion = "policy-v2"
+	if got := RequestFingerprint(input); got == first {
+		t.Fatal("request fingerprint must change when policy version changes")
+	}
+}
+
