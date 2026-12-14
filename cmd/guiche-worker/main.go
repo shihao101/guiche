@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -112,15 +113,14 @@ func run() error {
 		return err
 	}
 	var kaliExecutor toolgateway.KaliExecutor
-	kaliConfig, kaliConfigErr := dockerexec.ConfigFromEnvironment()
-	if kaliConfigErr == nil {
-		manager, managerErr := dockerexec.NewManager(kaliConfig)
-		if managerErr != nil {
-			return fmt.Errorf("initialize Kali Docker executor: %w", managerErr)
+	executorSocket := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_SOCKET"))
+	if executorSocket != "" {
+		executorClient, clientErr := dockerexec.NewUnixExecutor(executorSocket)
+		if clientErr != nil {
+			return fmt.Errorf("initialize isolated Kali executor client: %w", clientErr)
 		}
-		kaliExecutor = manager
-	} else if !errors.Is(kaliConfigErr, dockerexec.ErrDisabled) {
-		return fmt.Errorf("validate Kali Docker executor configuration: %w", kaliConfigErr)
+		defer executorClient.CloseIdleConnections()
+		kaliExecutor = executorClient
 	}
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool, kaliExecutor)
 	if err != nil {
