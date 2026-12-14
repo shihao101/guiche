@@ -19,7 +19,7 @@ ALTER TABLE agent_runs
             'CREATED', 'INITIALIZING', 'RUNNING', 'WAITING_APPROVAL',
             'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'
         ));
-ALTER TABLE task_leases DROP COLUMN IF EXISTS lease_generation;
+DROP TABLE IF EXISTS task_leases;
 ALTER TABLE tasks
     DROP CONSTRAINT IF EXISTS chk_task_plan_revision_requires_runtime_run,
     DROP CONSTRAINT IF EXISTS fk_tasks_plan_revision,
