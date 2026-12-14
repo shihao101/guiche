@@ -157,8 +157,11 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 		JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
 		JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
 		WHERE capability.enabled = TRUE
-		  AND capability.effect_class = 'READ_ONLY'
-		  AND capability.risk_class = 'R0'
+		  AND (
+		      (capability.effect_class = 'READ_ONLY' AND capability.risk_class = 'R0')
+		      OR
+		      (capability.effect_class = 'CONTROLLED_ACTIVE' AND capability.risk_class = 'R1')
+		  )
 		ORDER BY capability.capability_key
 	`)
 	if err != nil {
