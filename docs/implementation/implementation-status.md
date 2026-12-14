@@ -11,7 +11,7 @@
 | P0 | 项目工程基线 | IN_PROGRESS |
 | P1 | 基础设施和服务启动 | IN_PROGRESS |
 | P2 | 领域模型与 PostgreSQL 18 持久化 | IN_PROGRESS |
-| P3 | 身份认证与访问控制 | NOT_STARTED |
+| P3 | 身份认证与访问控制 | IN_PROGRESS |
 | P4 | Workspace、Project、Engagement | NOT_STARTED |
 | P5 | 授权与资产基础 | NOT_STARTED |
 | P6 | Model Gateway | NOT_STARTED |
@@ -33,13 +33,15 @@
 - [x] 建立 React + TypeScript 纵向优先中文工作台骨架。
 - [x] 建立 Python 严格请求信封协议；未知操作默认拒绝。
 - [x] 建立 Go Policy Engine 第一版确定性评估器与单元测试。
-- [x] 建立 000001～000010 共 10 组 PostgreSQL Migration 文件。
+- [x] 建立 000001～000012 共 12 组 PostgreSQL Migration 文件。
 - [x] 建立嵌入式 Migration Runner、advisory lock、事务与 SHA-256 校验。
 - [x] 建立人工对话控制台 Human Message 来源门禁数据库触发器。
 - [x] 建立 PostgreSQL 18 CI integration job 和关键约束集成测试。
 - [ ] CI 绿色运行结果和 go.sum / package-lock 仍待确认。
 - [ ] Migration 尚未在真实 PostgreSQL 18 环境执行确认。
-- [ ] API、Repository、认证、Model Gateway、Agent Runtime、Tool Gateway 等尚未接通。
+- [x] 建立 Argon2id 密码哈希、8 位最小密码策略、图形验证码生成与一次性校验、服务端 Session Repository。
+- [x] 建立首次管理员交互式 CLI 初始化入口；无默认账号密码，明文密码不作为命令行参数。
+- [ ] 认证服务尚未接入 HTTP API；通用 Repository、Workspace/Project API、Model Gateway、Agent Runtime、Tool Gateway 尚未接通。
 
 ## 验收状态
 
