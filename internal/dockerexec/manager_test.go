@@ -137,12 +137,12 @@ func TestManagerPrepareRejectsAmbiguousOrUnusableDNSAnswers(t *testing.T) {
 }
 
 func TestBuildCommandUsesFixedBoundedProfile(t *testing.T) {
-	command, target, err := buildCommand("builtin.kali.nmap_tcp_fingerprint", "Example.Test.")
+	command, target, err := buildCommand("builtin.kali.nmap_tcp_fingerprint", "192.0.2.10")
 	if err != nil {
 		t.Fatalf("buildCommand returned error: %v", err)
 	}
 	if target != "192.0.2.10" {
-		t.Fatalf("target = %q, want example.test", target)
+		t.Fatalf("target = %q, want 192.0.2.10", target)
 	}
 	want := []string{
 		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3",
@@ -157,12 +157,15 @@ func TestBuildCommandUsesFixedBoundedProfile(t *testing.T) {
 func TestBuildCommandRejectsUntrustedTargetsAndTools(t *testing.T) {
 	targets := []string{
 		"https://example.test",
+		"example.test",
 		"example.test;id",
 		"example.test/../../etc/passwd",
 		"127.0.0.1/24",
 		"bad host.test",
 		"bad..host.test",
 		"2001:db8::1",
+		"0.0.0.0",
+		"224.0.0.1",
 	}
 	for _, target := range targets {
 		t.Run(target, func(t *testing.T) {
