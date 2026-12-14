@@ -100,10 +100,9 @@ func (r *PostgresRepository) RecordInvocation(ctx context.Context, item Invocati
 			finished_at, input_tokens, output_tokens, total_tokens, latency_ms,
 			error_code, error_summary
 		) VALUES ($1, $2, NULLIF($3, '')::uuid, $4, $5, $6, 'routing-v1',
-		          '{}'::jsonb, $7, $8, NULLIF($9::timestamptz, '0001-01-01T00:00:00Z'::timestamptz),
-		          $10, $11, $12, $13, NULLIF($14, ''), NULLIF($15, ''))
+		          '{}'::jsonb, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''), NULLIF($15, ''))
 	`, item.ID, item.RequestID, item.ProjectID, item.ProviderID, item.ModelID, item.TaskProfile,
-		item.Status, item.StartedAt, item.FinishedAt, nullableToken(item.InputTokens),
+		item.Status, item.StartedAt, nullableTime(item.FinishedAt), nullableToken(item.InputTokens),
 		nullableToken(item.OutputTokens), nullableToken(item.TotalTokens), nullableInt(item.LatencyMillis),
 		item.ErrorCode, item.ErrorSummary)
 	if err != nil { return fmt.Errorf("record model invocation: %w", err) }
@@ -129,5 +128,10 @@ func nullableToken(value int64) any {
 }
 func nullableInt(value int64) any {
 	if value == 0 { return nil }
+	return value
+}
+
+func nullableTime(value time.Time) any {
+	if value.IsZero() { return nil }
 	return value
 }
