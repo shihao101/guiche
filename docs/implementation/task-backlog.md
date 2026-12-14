@@ -1,5 +1,11 @@
 # 鬼車 V1.0 研发任务台账
 
+## 主线整合快照（2026-12-14）
+
+- PR #11 已合并至 main；旧 Draft PR #7/#9 已关闭为 superseded，勿再合并旧 Agent Profile/Migration 版本。
+- main 当前 29 组 Migration；包含稳定 Coverage Key、历史上下文驱动重规划、项目/Run 作用域动态 Agent、不可变 Snapshot 和有界多轮决策。
+- V1.0 仍 NOT READY：真实 Docker/Kali、六领域完整实战、Agent 间委派/消息、浏览器 E2E 和报告文件交付未完成。
+
 ## P0：项目工程基线
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
@@ -23,7 +29,7 @@
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
-| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 27 组 Migration 在 PostgreSQL 18 CI 空库成功执行 |
+| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 29 组 Migration 在 PostgreSQL 18 CI 空库成功执行 |
 | GQ-P02-DATA-002 | 认证、Workspace、Project、Runtime 等 Repository | CI_VERIFIED / IN_PROGRESS | 已有 Repository 与 PG18 集成测试；全生命周期 E2E 仍待验收 |
 | GQ-P02-DATA-003 | 版本化 Migration Runner | CI_VERIFIED | advisory lock、checksum、事务和 PG18 Migration 集成测试通过 |
 | GQ-P02-DATA-004 | 活动事件与 Outbox 存储 | IMPLEMENTED | DDL 已建；待真实 Publisher / API |
@@ -44,7 +50,7 @@
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
 | GQ-P10-POLICY-001 | 四种统一决策类型与拒绝优先评估 | IMPLEMENTED | Go 纯逻辑和测试已写；待真实运行 |
-| GQ-P10-POLICY-002 | Scope / Target 精确匹配 | IN_PROGRESS | 当前 exact asset-ref matching；域名/IP 规范化解析待实现 |
+| GQ-P10-POLICY-002 | Scope / Target 精确匹配 | IN_PROGRESS | 固定 Kali R1 Executor 具有一次性 DNS IPv4 pinning 及解析 IP 的独立 INCLUDE/EXCLUDE 核验；其他工具类型的通用规范化策略仍需逐项验证 |
 | GQ-P10-POLICY-003 | R2 单项审批与回滚核验 | IMPLEMENTED | 指纹绑定、审批状态、回滚验证；待持久化与原子消费 |
 | GQ-P10-POLICY-004 | Policy Decision 审计持久化 | IN_PROGRESS | Policy Decision 持久化和 Tool Gateway 决策链已接入；Outbox/审计 E2E 待做 |
 | GQ-P10-POLICY-005 | Tool Gateway 唯一强制入口 | IMPLEMENTED / IN_PROGRESS | 工具请求经授权、Scope、预算、Policy、映射与执行门禁；仍需完整绕过回归测试 |
