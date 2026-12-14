@@ -224,6 +224,14 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	}
 	var result AgentTaskContext
 	result.Run = run
+	if run.CurrentPlanRevisionID != "" {
+		if err := r.pool.QueryRow(ctx, `
+			SELECT runtime_turn_id::text FROM plan_revisions
+			WHERE id = $1 AND runtime_run_id = $2 AND project_id = $3
+		`, run.CurrentPlanRevisionID, run.ID, run.ProjectID).Scan(&result.TurnID); err != nil {
+			return AgentTaskContext{}, fmt.Errorf("load Agent plan turn lineage: %w", err)
+		}
+	}
 	result.OwnerUserID = lease.OwnerUserID
 	result.AgentRunID = lease.AgentRunID
 	result.AgentProfileID = lease.AgentProfileID
