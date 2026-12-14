@@ -11,10 +11,12 @@ type Repository interface {
 		id string,
 		answerHash []byte,
 		clientBindingHash []byte,
+		imagePNG []byte,
 		ipAddress string,
 		ttl time.Duration,
 		maxAttempts int,
 	) error
+	GetCaptchaImage(ctx context.Context, id string) ([]byte, error)
 	ConsumeCaptchaChallenge(
 		ctx context.Context,
 		id string,
