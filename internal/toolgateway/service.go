@@ -246,19 +246,19 @@ func (s *Service) loadExecutionState(ctx context.Context, request Request) (bool
 	err := s.pool.QueryRow(ctx, `
 		SELECT
 			EXISTS (
-				SELECT 1 FROM authorizations authorization
-				JOIN engagements engagement ON engagement.authorization_id = authorization.id
-					AND engagement.project_id = authorization.project_id
+				SELECT 1 FROM authorizations authz
+				JOIN engagements engagement ON engagement.authorization_id = authz.id
+					AND engagement.project_id = authz.project_id
 				JOIN runtime_runs run ON run.engagement_id = engagement.id
 					AND run.project_id = engagement.project_id
-				WHERE authorization.id = $4 AND authorization.project_id = $1
+				WHERE authz.id = $4 AND authz.project_id = $1
 				  AND engagement.id = $2 AND run.id = $5 AND run.status = 'RUNNING'
 				  AND engagement.status IN ('READY', 'RUNNING')
-				  AND authorization.status = 'ACTIVE'
-				  AND authorization.confirmed_by_user_id IS NOT NULL
-				  AND authorization.confirmed_at IS NOT NULL
-				  AND authorization.valid_from <= NOW()
-				  AND (authorization.valid_until IS NULL OR authorization.valid_until > NOW())
+				  AND authz.status = 'ACTIVE'
+				  AND authz.confirmed_by_user_id IS NOT NULL
+				  AND authz.confirmed_at IS NOT NULL
+				  AND authz.valid_from <= NOW()
+				  AND (authz.valid_until IS NULL OR authz.valid_until > NOW())
 			),
 			EXISTS (SELECT 1 FROM projects WHERE id = $1 AND status = 'ACTIVE'),
 			EXISTS (SELECT 1 FROM user_accounts WHERE id = $3 AND status = 'ACTIVE')
