@@ -1,3 +1,11 @@
+---
+name: mobile-app-static-review
+description: Inspect user-supplied Android and iOS package metadata without executing an application.
+domain: MOBILE_APP
+capability: mobile.app_structure_review
+version: 1.0.0
+---
+
 # Mobile Application Static Review
 
 ## Purpose
