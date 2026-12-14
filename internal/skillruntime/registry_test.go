@@ -97,7 +97,11 @@ func TestSkillContextRequiresMatchingCapabilityAndDomain(t *testing.T) {
 	if _, err := registry.LoadForAgent([]string{"web-safe-review"}, "API", []string{"web.passive_surface_review"}); err == nil {
 		t.Fatal("cross-domain Skill use must be rejected")
 	}
-	if _, err := registry.LoadForAgent([]string{"web-safe-review"}, "WEB", []string{"api.schema_review"}); err == nil {
-		t.Fatal("Skill use without its Capability must be rejected")
+	context, err := registry.LoadForAgent([]string{"web-safe-review"}, "WEB", []string{"api.schema_review"})
+	if err != nil {
+		t.Fatalf("an allowlisted but unused Skill should be omitted: %v", err)
+	}
+	if context != "" {
+		t.Fatalf("Skill without its declared Capability must not be injected: %q", context)
 	}
 }
