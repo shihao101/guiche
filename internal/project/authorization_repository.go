@@ -86,7 +86,7 @@ func (r *PostgresRepository) CreateAuthorization(
 		) VALUES (
 			$1, 'USER', $2, 'AUTHORIZATION_DRAFT_CREATED', 'AUTHORIZATION', $3,
 			$4, 'SUCCESS', 'USER_ATTESTATION_RECORDED',
-			jsonb_build_object('scope_count', $5, 'source', $6)
+			jsonb_build_object('scope_count', $5::integer, 'source', $6::text)
 		)
 	`, auditID, userID, authorizationID, input.ProjectID, len(scopeItems), input.AuthorizationSource)
 	if err != nil {
@@ -199,7 +199,7 @@ func (r *PostgresRepository) ActivateAuthorization(ctx context.Context, userID, 
 			project_id_snapshot, outcome, reason_code, metadata
 		) VALUES ($1, 'USER', $2, 'AUTHORIZATION_ACTIVATED', 'AUTHORIZATION', $3,
 		          $4, 'SUCCESS', 'EXPLICIT_USER_CONFIRMATION',
-		          jsonb_build_object('scope_count', $5))
+		          jsonb_build_object('scope_count', $5::integer))
 	`, auditID, userID, authorizationID, projectID, scopeCount)
 	if err != nil {
 		return Authorization{}, fmt.Errorf("audit authorization activation: %w", err)
