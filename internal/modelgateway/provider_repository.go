@@ -90,7 +90,11 @@ func (r *PostgresRepository) DeleteProvider(ctx context.Context, providerID stri
 func (r *PostgresRepository) RecordProviderTest(ctx context.Context, providerID, status string) error {
 	command, err := r.pool.Exec(ctx, `
 		UPDATE model_providers SET last_tested_at = NOW(), last_test_status = $2,
-		status = CASE WHEN $2 = 'SUCCESS' THEN 'ACTIVE' ELSE 'UNAVAILABLE' END,
+		status = CASE
+			WHEN status = 'DISABLED' THEN 'DISABLED'
+			WHEN $2 = 'SUCCESS' THEN 'ACTIVE'
+			ELSE 'UNAVAILABLE'
+		END,
 		updated_at = NOW()
 		WHERE id = $1
 	`, providerID, status)
