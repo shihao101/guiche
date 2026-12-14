@@ -193,8 +193,8 @@ func persistTaskAgentResults(
 		if !validCoverageResultStatus(update.Status) {
 			return findingCount, coverageCount, errors.New("Agent output requested an invalid coverage state")
 		}
-		if !strings.HasPrefix(update.TestCaseKey, lease.TaskID+":") {
-			return findingCount, coverageCount, errors.New("Agent coverage result does not belong to its claimed Task")
+		if !strings.HasPrefix(update.TestCaseKey, "COV:") || len(update.TestCaseKey) != 36 {
+			return findingCount, coverageCount, errors.New("Agent coverage result does not contain a valid stable test-case identity")
 		}
 		evidenceID := strings.TrimSpace(update.EvidenceID)
 		if update.Status == "TESTED_NO_ISSUE" || update.Status == "CANDIDATE_FOUND" {
