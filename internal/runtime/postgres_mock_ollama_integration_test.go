@@ -63,7 +63,8 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 							"proposed_role":"API Schema Assurance Specialist",
 							"objective":"Review declared operations and security requirements in the supplied API schema.",
 							"input_requirements":["task","authorization_scopes","existing_evidence"],
-							"required_capabilities":["api.schema_review"]
+							"required_capabilities":["api.schema_review"],
+							"output_schema":"agent_task_execution.v1"
 						},
 						"required_capabilities":["api.schema_review"],
 						"dependencies":[],
