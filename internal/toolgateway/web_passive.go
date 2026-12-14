@@ -83,6 +83,7 @@ func (WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) (
 	result := map[string]any{
 		"target_ref": request.TargetRefs[0],
 		"request":    map[string]string{"method": "GET", "path": "/", "redirects_followed": "0"},
+		"web_security_review": inspectWebResponse(response),
 		"response": map[string]any{
 			"status_code":      response.StatusCode,
 			"final_url":        response.Request.URL.String(),
@@ -101,6 +102,85 @@ func (WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) (
 		},
 	}
 	return json.Marshal(result)
+}
+
+// inspectWebResponse extracts passive security posture observations from one
+// already-authorized HTTP response. Cookie values are deliberately never returned.
+func inspectWebResponse(response *http.Response) map[string]any {
+	if response == nil {
+		return map[string]any{"status": "UNAVAILABLE", "observations": []map[string]string{}, "cookies": []map[string]any{}}
+	}
+	observations := make([]map[string]string, 0)
+	add := func(code, header, observation string) {
+		observations = append(observations, map[string]string{
+			"code": code, "header": header, "observation": observation,
+		})
+	}
+	h := response.Header
+	hsts := strings.TrimSpace(h.Get("Strict-Transport-Security"))
+	if hsts == "" {
+		add("HSTS_HEADER_MISSING", "Strict-Transport-Security", "The sampled HTTPS response did not include an HSTS header.")
+	} else {
+		lower := strings.ToLower(hsts)
+		if !strings.Contains(lower, "max-age=") || strings.Contains(lower, "max-age=0") {
+			add("HSTS_MAX_AGE_WEAK", "Strict-Transport-Security", "The sampled HSTS value does not show a positive max-age.")
+		}
+	}
+	csp := strings.TrimSpace(h.Get("Content-Security-Policy"))
+	if csp == "" {
+		add("CSP_HEADER_MISSING", "Content-Security-Policy", "The sampled response did not include a Content-Security-Policy header.")
+	}
+	if strings.TrimSpace(h.Get("X-Content-Type-Options")) == "" {
+		add("NOSNIFF_HEADER_MISSING", "X-Content-Type-Options", "The sampled response did not include X-Content-Type-Options.")
+	} else if !strings.EqualFold(strings.TrimSpace(h.Get("X-Content-Type-Options")), "nosniff") {
+		add("NOSNIFF_HEADER_WEAK", "X-Content-Type-Options", "The sampled X-Content-Type-Options value is not nosniff.")
+	}
+	frameAncestors := regexp.MustCompile(`(?i)(?:^|;)\\s*frame-ancestors\\s+`).MatchString(csp)
+	if strings.TrimSpace(h.Get("X-Frame-Options")) == "" && !frameAncestors {
+		add("FRAME_PROTECTION_MISSING", "X-Frame-Options/Content-Security-Policy", "The sampled response did not declare X-Frame-Options or CSP frame-ancestors.")
+	}
+	if strings.TrimSpace(h.Get("Referrer-Policy")) == "" {
+		add("REFERRER_POLICY_MISSING", "Referrer-Policy", "The sampled response did not include a Referrer-Policy header.")
+	}
+	if strings.TrimSpace(h.Get("Permissions-Policy")) == "" {
+		add("PERMISSIONS_POLICY_MISSING", "Permissions-Policy", "The sampled response did not include a Permissions-Policy header.")
+	}
+
+	cookies := make([]map[string]any, 0)
+	for _, cookie := range response.Cookies() {
+		sameSite := "UNSPECIFIED"
+		switch cookie.SameSite {
+		case http.SameSiteStrictMode:
+			sameSite = "STRICT"
+		case http.SameSiteLaxMode:
+			sameSite = "LAX"
+		case http.SameSiteNoneMode:
+			sameSite = "NONE"
+		}
+		cookies = append(cookies, map[string]any{
+			"name": cookie.Name, "domain": cookie.Domain, "path": cookie.Path,
+			"secure": cookie.Secure, "http_only": cookie.HttpOnly, "same_site": sameSite,
+		})
+		if !cookie.Secure {
+			add("COOKIE_SECURE_FLAG_MISSING", "Set-Cookie", "Cookie "+cookie.Name+" does not set the Secure attribute.")
+		}
+		if !cookie.HttpOnly {
+			add("COOKIE_HTTPONLY_FLAG_MISSING", "Set-Cookie", "Cookie "+cookie.Name+" does not set the HttpOnly attribute.")
+		}
+		if sameSite == "UNSPECIFIED" {
+			add("COOKIE_SAMESITE_UNSPECIFIED", "Set-Cookie", "Cookie "+cookie.Name+" does not declare a SameSite attribute.")
+		}
+		if sameSite == "NONE" && !cookie.Secure {
+			add("COOKIE_SAMESITE_NONE_WITHOUT_SECURE", "Set-Cookie", "Cookie "+cookie.Name+" uses SameSite=None without Secure.")
+		}
+	}
+	return map[string]any{
+		"status": "PASSIVE_OBSERVATIONS",
+		"observation_count": len(observations),
+		"observations": observations,
+		"cookies": cookies,
+		"note": "Header and cookie observations describe this single response only; they do not prove an exploitable vulnerability or represent other routes and subdomains.",
+	}
 }
 
 func webTargetURL(reference string) (string, error) {
