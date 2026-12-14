@@ -295,6 +295,7 @@ type AgentTaskContext struct {
 	AllowedSkills       []string
 	ExecutionLimits     map[string]int64
 	BudgetDefaults      map[string]int64
+	AgentBudget         AgentExecutionBudget
 }
 
 type TaskExecutionOutput struct {
