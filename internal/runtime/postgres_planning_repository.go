@@ -46,10 +46,10 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	result.Run = item
 	if err := r.pool.QueryRow(ctx, `
 		SELECT id::text FROM runtime_turns
-		WHERE runtime_run_id = $1 AND turn_type = 'USER_INSTRUCTION' AND status = 'RECEIVED'
+		WHERE runtime_run_id = $1 AND turn_type IN ('USER_INSTRUCTION', 'REPLAN')
 		ORDER BY turn_number DESC LIMIT 1
 	`, item.ID).Scan(&result.TurnID); err != nil {
-		return PlanningContext{}, fmt.Errorf("load initiating human turn for planner: %w", err)
+		return PlanningContext{}, fmt.Errorf("load initiating human or re-plan turn for Planner: %w", err)
 	}
 	var domains []byte
 	err = r.pool.QueryRow(ctx, `
@@ -183,6 +183,9 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	capabilityRows.Close()
 	if len(result.AvailableCapabilities) == 0 {
 		return PlanningContext{}, fmt.Errorf("%w: no supported R0/R1 Capability implementation is registered", ErrPlanInvalid)
+	}
+	if err := r.populatePlanningHistory(ctx, &result); err != nil {
+		return PlanningContext{}, fmt.Errorf("load prior execution state for adaptive planning: %w", err)
 	}
 	return result, nil
 }
