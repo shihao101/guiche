@@ -115,6 +115,7 @@ type AgentProfileProposal struct {
 	Objective            string   `json:"objective"`
 	InputRequirements    []string `json:"input_requirements"`
 	RequiredCapabilities []string `json:"required_capabilities"`
+	OutputSchema         string   `json:"output_schema"`
 }
 
 type AgentProfileSnapshot struct {
@@ -124,6 +125,7 @@ type AgentProfileSnapshot struct {
 	Objective            string   `json:"objective"`
 	InputRequirements    []string `json:"input_requirements"`
 	RequiredCapabilities []string `json:"required_capabilities"`
+	OutputSchema         string   `json:"output_schema"`
 }
 
 type TaskProposal struct {
