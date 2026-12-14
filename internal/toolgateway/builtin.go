@@ -65,7 +65,10 @@ func (ReportDraftHandler) Execute(_ context.Context, request Request) ([]byte, e
 	})
 }
 
-func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool) (*Registry, error) {
+func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool, kaliExecutors ...KaliExecutor) (*Registry, error) {
+	if len(kaliExecutors) > 1 {
+		return nil, errors.New("at most one Kali executor may be registered")
+	}
 	staticReview, err := NewStaticArtifactReviewHandler(store)
 	if err != nil {
 		return nil, err
@@ -88,6 +91,16 @@ func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool) (*Registry, er
 		{"builtin.evidence.analysis", HandlerFunc(staticReview.Execute)},
 		{"builtin.coverage.review", coverage},
 		{"builtin.report.draft", ReportDraftHandler{}},
+	}
+	if len(kaliExecutors) == 1 && kaliExecutors[0] != nil {
+		handler, err := NewKaliTCPFingerprintHandler(kaliExecutors[0])
+		if err != nil {
+			return nil, err
+		}
+		handlers = append(handlers, struct {
+			key     string
+			handler Handler
+		}{kaliTCPFingerprintTool, handler})
 	}
 	for _, item := range handlers {
 		if err := registry.Register(item.key, item.handler); err != nil {
