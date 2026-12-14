@@ -34,7 +34,7 @@ func NewUnixSocketClient(socketPath string) (*UnixSocketClient, error) {
 	return &UnixSocketClient{
 		client: &http.Client{
 			Transport: transport,
-			Timeout:   100 * time.Second,
+			Timeout:   16 * time.Minute,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return errors.New("executor redirects are disabled")
 			},
