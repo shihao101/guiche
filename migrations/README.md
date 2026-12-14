@@ -23,6 +23,12 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000015 | add_model_invocation_audit | 模型能力快照、LLM 调用与路由审计记录 |
 | 000016 | add_runtime_orchestration_and_agent_execution | Runtime Run、Plan Revision、预算账本、Checkpoint 与 Agent Execution 状态 |
 | 000017 | enforce_runtime_human_origin | 强制 Runtime Run 只能关联用户命令或受数据库验证的 HUMAN_MESSAGE 控制轮次 |
+| 000018 | add_runtime_model_usage_trace | 将模型 Token 用量关联到 Runtime Run、Turn、Task 与 Agent Run |
+| 000019 | add_authorization_provenance | 授权来源声明、用户明确确认与撤销信息审计 |
+| 000020 | seed_builtin_readonly_tools | 六大测试领域只读内置工具、Capability 映射和版本注册 |
+| 000021 | add_task_agent_lease_binding | Task Lease 与 Agent Run 关联，支持过期租约回收和并发预算释放 |
+| 000022 | seed_builtin_capabilities_and_agents | 注册六大领域只读 Capability、固定基础 Agent Profile 与权限能力集合 |
+| 000023 | add_conversation_event_sequence | 增加 Conversation 全局事件序号，支持 SSE 断线续传与跨 Turn 时间线排序 |
 
 ## 执行
 
@@ -42,6 +48,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 17 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 23 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。

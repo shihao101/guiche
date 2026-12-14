@@ -129,3 +129,312 @@ export function createEngagement(projectID: string, input: {
     { method: "POST", body: JSON.stringify(input) },
   );
 }
+
+export interface AuthorizationScope {
+  id: string;
+  target_type: string;
+  target_value: string;
+  normalized_value: string;
+  action: "INCLUDE" | "EXCLUDE";
+  constraints: Record<string, unknown>;
+}
+
+export interface ProjectAuthorization {
+  id: string;
+  project_id: string;
+  name: string;
+  authority_name: string;
+  authorization_reference: string;
+  authorization_source: "USER_ATTESTATION" | "DOCUMENT_REFERENCE";
+  authorization_note: string;
+  status: "DRAFT" | "ACTIVE" | "EXPIRED" | "REVOKED";
+  valid_from: string;
+  valid_until?: string;
+  confirmed_at?: string;
+  scopes: AuthorizationScope[];
+  created_at: string;
+}
+
+export interface AuthorizationScopeInput {
+  target_type: string;
+  target_value: string;
+  action: "INCLUDE" | "EXCLUDE";
+  constraints: Record<string, unknown>;
+}
+
+export function listAuthorizations(projectID: string): Promise<ProjectAuthorization[]> {
+  return request<{ items: ProjectAuthorization[] }>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/authorizations",
+  ).then((data) => data.items);
+}
+
+export function createAuthorization(projectID: string, input: {
+  name: string;
+  authority_name: string;
+  authorization_reference: string;
+  authorization_source: "USER_ATTESTATION" | "DOCUMENT_REFERENCE";
+  authorization_note: string;
+  valid_from: string;
+  valid_until?: string;
+  confirmed: boolean;
+  scopes: AuthorizationScopeInput[];
+}): Promise<ProjectAuthorization> {
+  return request<ProjectAuthorization>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/authorizations",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function activateAuthorization(projectID: string, authorizationID: string): Promise<ProjectAuthorization> {
+  return request<ProjectAuthorization>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/authorizations/" +
+      encodeURIComponent(authorizationID) + "/activate",
+    { method: "POST", body: "{}" },
+  );
+}
+
+export function setEngagementReady(projectID: string, engagementID: string, authorizationID: string): Promise<Engagement> {
+  return request<Engagement>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/engagements/" +
+      encodeURIComponent(engagementID) + "/ready",
+    { method: "POST", body: JSON.stringify({ authorization_id: authorizationID }) },
+  );
+}
+
+export interface RuntimeRun {
+  id: string;
+  project_id: string;
+  engagement_id: string;
+  owner_user_id: string;
+  source_type: "USER_COMMAND" | "MANUAL_CONSOLE";
+  status: "QUEUED" | "INITIALIZING" | "PLANNING" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_USER" | "PAUSED" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "BUDGET_EXHAUSTED";
+  objective: string;
+  current_plan_revision_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function startRuntimeRun(projectID: string, engagementID: string, objective: string): Promise<RuntimeRun> {
+  const idempotencyKey = globalThis.crypto.randomUUID();
+  return request<RuntimeRun>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/engagements/" +
+      encodeURIComponent(engagementID) + "/runs",
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ objective }),
+    },
+  );
+}
+
+export function getRuntimeRun(projectID: string, runID: string): Promise<RuntimeRun> {
+  return request<RuntimeRun>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" + encodeURIComponent(runID),
+  );
+}
+
+
+export interface EvidenceRecord {
+  id: string;
+  project_id: string;
+  engagement_id?: string;
+  task_id?: string;
+  source_type: string;
+  source_ref: string;
+  title: string;
+  summary: string;
+  content_hash: string;
+  content_type: string;
+  size_bytes: number;
+  redaction_state: string;
+  integrity_state: string;
+  collected_at: string;
+  created_at: string;
+}
+
+export async function listEvidence(projectID: string, engagementID: string): Promise<EvidenceRecord[]> {
+  const path = "/api/v1/projects/" + encodeURIComponent(projectID) +
+    "/engagements/" + encodeURIComponent(engagementID) + "/evidence";
+  const data = await request<{ items: EvidenceRecord[] }>(path);
+  return data.items;
+}
+
+export async function uploadEvidence(
+  projectID: string,
+  engagementID: string,
+  file: File,
+  summary: string,
+): Promise<EvidenceRecord> {
+  const token = csrfToken();
+  if (!token) {
+    throw new ProjectApiError("安全校验信息已失效，请刷新后重试。", 403, "CSRF_VALIDATION_FAILED");
+  }
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("summary", summary);
+  let response: Response;
+  try {
+    response = await fetch(
+      "/api/v1/projects/" + encodeURIComponent(projectID) +
+        "/engagements/" + encodeURIComponent(engagementID) + "/evidence",
+      {
+        method: "POST",
+        body: form,
+        headers: { Accept: "application/json", "X-CSRF-Token": token },
+        credentials: "same-origin",
+        cache: "no-store",
+      },
+    );
+  } catch {
+    throw new ProjectApiError("无法连接鬼車服务，请检查服务状态。", 0, "NETWORK_ERROR");
+  }
+  const payload = await response.json().catch(() => null) as (Envelope<EvidenceRecord> & ErrorEnvelope) | null;
+  if (!response.ok) {
+    throw new ProjectApiError(
+      payload?.error?.message ?? "上传证据失败，请稍后重试。",
+      response.status,
+      payload?.error?.code ?? "HTTP_ERROR",
+    );
+  }
+  if (!payload || !("data" in payload)) {
+    throw new ProjectApiError("服务返回的证据数据格式无效。", response.status, "INVALID_RESPONSE");
+  }
+  return payload.data;
+}
+
+export function evidenceContentURL(projectID: string, evidenceID: string): string {
+  return "/api/v1/projects/" + encodeURIComponent(projectID) +
+    "/evidence/" + encodeURIComponent(evidenceID) + "/content";
+}
+
+
+export interface ConsoleConversation {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  engagement_id: string;
+  title: string;
+  status: string;
+  model_preference: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  last_message_at?: string;
+}
+
+export interface ConsoleMessage {
+  id: string;
+  conversation_id: string;
+  role: string;
+  content: string;
+  content_type: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ConsoleTurn {
+  id: string;
+  conversation_id: string;
+  project_id: string;
+  engagement_id: string;
+  status: string;
+  instruction_summary: string;
+  plan_summary: Record<string, unknown>;
+  runtime_run_id?: string;
+  runtime_status?: string;
+  created_at: string;
+  started_at?: string;
+  completed_at?: string;
+}
+
+export interface ConsoleAgentDispatch {
+  id: string;
+  command_turn_id: string;
+  agent_execution_id: string;
+  agent_type: string;
+  agent_name: string;
+  assigned_objective: string;
+  status: string;
+  started_at?: string;
+  completed_at?: string;
+}
+
+export interface ConsoleTurnEvent {
+  id: string;
+  conversation_id: string;
+  command_turn_id: string;
+  event_type: string;
+  sequence: number;
+  payload: Record<string, unknown>;
+  occurred_at: string;
+  persisted_at: string;
+}
+
+export async function listConsoleConversations(projectID: string): Promise<ConsoleConversation[]> {
+  const query = projectID ? "?project_id=" + encodeURIComponent(projectID) : "";
+  const data = await request<{ items: ConsoleConversation[] }>("/api/v1/agent-console/conversations" + query);
+  return data.items;
+}
+
+export function createConsoleConversation(input: {
+  project_id: string;
+  engagement_id: string;
+  title: string;
+}): Promise<ConsoleConversation> {
+  return request<ConsoleConversation>("/api/v1/agent-console/conversations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateConsoleConversation(conversationID: string, title: string): Promise<ConsoleConversation> {
+  return request<ConsoleConversation>("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID), {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
+  });
+}
+
+export function deleteConsoleConversation(conversationID: string): Promise<void> {
+  return request<void>("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID), {
+    method: "DELETE",
+  });
+}
+
+export async function listConsoleMessages(conversationID: string): Promise<ConsoleMessage[]> {
+  const data = await request<{ items: ConsoleMessage[] }>(
+    "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/messages",
+  );
+  return data.items;
+}
+
+export function sendConsoleMessage(conversationID: string, content: string): Promise<{
+  message: ConsoleMessage;
+  turn: ConsoleTurn;
+  runtime_run_id: string;
+  runtime_status: string;
+}> {
+  return request("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/messages", {
+    method: "POST",
+    headers: { "Idempotency-Key": globalThis.crypto.randomUUID() },
+    body: JSON.stringify({ content }),
+  });
+}
+
+export async function listConsoleTurns(conversationID: string): Promise<ConsoleTurn[]> {
+  const data = await request<{ items: ConsoleTurn[] }>(
+    "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/turns",
+  );
+  return data.items;
+}
+
+export async function listConsoleAgents(conversationID: string, turnID: string): Promise<ConsoleAgentDispatch[]> {
+  const data = await request<{ items: ConsoleAgentDispatch[] }>(
+    "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) +
+      "/turns/" + encodeURIComponent(turnID) + "/agents",
+  );
+  return data.items;
+}
+
+export function consoleEventsURL(conversationID: string, afterSequence = 0): string {
+  return "/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) +
+    "/events?after=" + encodeURIComponent(String(afterSequence));
+}

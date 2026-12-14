@@ -95,6 +95,7 @@ ALTER TABLE tasks
     ADD COLUMN plan_revision_id UUID,
     ADD COLUMN domain TEXT,
     ADD COLUMN suggested_agent_role TEXT,
+    ADD COLUMN target_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN required_capabilities JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN completion_criteria JSONB NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
@@ -114,8 +115,8 @@ CREATE INDEX idx_tasks_runtime_run
     WHERE runtime_run_id IS NOT NULL;
 
 ALTER TABLE task_leases
-    ADD COLUMN lease_generation BIGINT NOT NULL DEFAULT 1
-        CHECK (lease_generation > 0);
+    ADD COLUMN lease_generation BIGINT NOT NULL DEFAULT 1 CHECK (lease_generation > 0);
+
 
 ALTER TABLE agent_runs
     DROP CONSTRAINT IF EXISTS agent_runs_status_check;

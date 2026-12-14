@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import * as api from "./project-api";
-import type { Engagement, Project, Workspace } from "./project-api";
+import type { Engagement, EvidenceRecord, Project, Workspace } from "./project-api";
 import "./project-workspace.css";
+import { AuthorizationPanel } from "./AuthorizationPanel";
 
 const domains = [
   ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
@@ -15,6 +16,12 @@ export function ProjectWorkspace() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectID, setSelectedProjectID] = useState("");
   const [engagements, setEngagements] = useState<Engagement[]>([]);
+  const [selectedEngagementID, setSelectedEngagementID] = useState("");
+  const [evidenceItems, setEvidenceItems] = useState<EvidenceRecord[]>([]);
+  const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [evidenceUploading, setEvidenceUploading] = useState(false);
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
+  const [evidenceSummary, setEvidenceSummary] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,16 +77,58 @@ export function ProjectWorkspace() {
   useEffect(() => {
     if (!selectedProjectID) {
       setEngagements([]);
+      setSelectedEngagementID("");
       return;
     }
     let active = true;
     api.listEngagements(selectedProjectID).then((items) => {
-      if (active) setEngagements(items);
+      if (active) {
+        setEngagements(items);
+        setSelectedEngagementID((current) => items.some((item) => item.id === current) ? current : (items[0]?.id ?? ""));
+      }
     }).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : "加载测试活动失败。");
     });
     return () => { active = false; };
   }, [selectedProjectID]);
+
+  useEffect(() => {
+    if (!selectedProjectID || !selectedEngagementID) {
+      setEvidenceItems([]);
+      return;
+    }
+    let active = true;
+    setEvidenceLoading(true);
+    api.listEvidence(selectedProjectID, selectedEngagementID).then((items) => {
+      if (active) setEvidenceItems(items);
+    }).catch((reason: unknown) => {
+      if (active) setError(reason instanceof Error ? reason.message : "加载证据列表失败。");
+    }).finally(() => {
+      if (active) setEvidenceLoading(false);
+    });
+    return () => { active = false; };
+  }, [selectedProjectID, selectedEngagementID]);
+
+  const submitEvidence = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedProjectID || !selectedEngagementID || !evidenceFile) return;
+    setEvidenceUploading(true);
+    setError(null);
+    try {
+      const created = await api.uploadEvidence(
+        selectedProjectID, selectedEngagementID, evidenceFile, evidenceSummary.trim(),
+      );
+      setEvidenceItems((items) => [created, ...items]);
+      setEvidenceFile(null);
+      setEvidenceSummary("");
+      const input = document.getElementById("evidence-file-input") as HTMLInputElement | null;
+      if (input) input.value = "";
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "上传证据失败。");
+    } finally {
+      setEvidenceUploading(false);
+    }
+  };
 
   const submitProject = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -196,7 +245,20 @@ export function ProjectWorkspace() {
             <button className="secondary-button" type="button" onClick={() => setEngagementFormOpen(true)}>＋ 新建测试活动</button>
           </div>
           <div className="project-id-row"><span>Project ID</span><code>{selectedProject.id}</code></div>
+          <AuthorizationPanel
+            projectID={selectedProject.id}
+            engagements={engagements}
+            onEngagementReady={(ready) => setEngagements((items) => items.map((item) => item.id === ready.id ? ready : item))}
+          />
           <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
+          {engagements.length > 0 && (
+            <label className="evidence-engagement-select">
+              <span>当前证据归属的测试活动</span>
+              <select value={selectedEngagementID} onChange={(event) => setSelectedEngagementID(event.target.value)}>
+                {engagements.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.status}</option>)}
+              </select>
+            </label>
+          )}
           {engagements.length === 0 ? (
             <div className="engagement-empty">尚无测试活动。新建活动只保存 DRAFT 草稿，不会自动开始主动测试。</div>
           ) : (
@@ -211,6 +273,53 @@ export function ProjectWorkspace() {
                 </div>
               ))}
             </div>
+          )}
+          {selectedEngagementID && (
+            <section className="evidence-panel" aria-label="测试证据">
+              <div className="evidence-panel-heading">
+                <div><strong>测试证据（Evidence）</strong><span>{evidenceItems.length} 份 · 单文件最大 16 MiB</span></div>
+                <span>{evidenceLoading ? "同步中…" : "已同步"}</span>
+              </div>
+              <form className="evidence-upload-form" onSubmit={(event) => void submitEvidence(event)}>
+                <label htmlFor="evidence-file-input">上传测试输入 / 证据文件</label>
+                <input
+                  id="evidence-file-input"
+                  type="file"
+                  accept=".json,.yaml,.yml,.txt,.md,.apk,.ipa,.zip,.plist,.xml"
+                  onChange={(event) => setEvidenceFile(event.target.files?.[0] ?? null)}
+                />
+                <input
+                  value={evidenceSummary}
+                  onChange={(event) => setEvidenceSummary(event.target.value)}
+                  maxLength={4000}
+                  placeholder="证据说明（可选）"
+                  aria-label="证据说明"
+                />
+                <button className="secondary-button" type="submit" disabled={evidenceUploading || !evidenceFile}>
+                  {evidenceUploading ? "正在上传…" : "上传到当前测试活动"}
+                </button>
+                <small>支持 OpenAPI JSON、云配置、APK/IPA、小程序包、LLM 应用配置和文本证据。上传仅保存文件，不会自动启动测试。</small>
+              </form>
+              {evidenceItems.length === 0 ? (
+                <div className="evidence-empty">当前测试活动尚无证据文件。上传配置或测试样本后，AI Agent 才能对这些资料执行静态分析。</div>
+              ) : (
+                <div className="evidence-list">
+                  {evidenceItems.map((item) => (
+                    <div className="evidence-row" key={item.id}>
+                      <div className="evidence-row-main">
+                        <strong>{item.title}</strong>
+                        <span>{item.content_type} · {(item.size_bytes / 1024).toFixed(1)} KiB · {item.source_type}</span>
+                        <code>{item.content_hash}</code>
+                      </div>
+                      <div className="evidence-row-meta">
+                        <span className={item.integrity_state === "VALID" ? "evidence-valid" : "evidence-invalid"}>{item.integrity_state}</span>
+                        <a href={api.evidenceContentURL(selectedProjectID, item.id)}>下载</a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
         </div>
       )}

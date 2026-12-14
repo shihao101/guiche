@@ -23,64 +23,91 @@ const (
 )
 
 type RuntimeRun struct {
-	ID                  string    `json:"id"`
-	ProjectID           string    `json:"project_id"`
-	EngagementID        string    `json:"engagement_id"`
-	OwnerUserID         string    `json:"owner_user_id"`
-	SourceType          string    `json:"source_type"`
-	Status              RunStatus `json:"status"`
-	Objective           string    `json:"objective"`
-	CurrentPlanRevisionID string  `json:"current_plan_revision_id,omitempty"`
-	BudgetPolicy        map[string]int64 `json:"budget_policy"`
-	UsageSummary        map[string]int64 `json:"usage_summary"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
-	StartedAt           *time.Time `json:"started_at,omitempty"`
-	CompletedAt         *time.Time `json:"completed_at,omitempty"`
-	LastErrorCode       string    `json:"last_error_code,omitempty"`
-	LastErrorSummary    string    `json:"last_error_summary,omitempty"`
+	ID                    string           `json:"id"`
+	ProjectID             string           `json:"project_id"`
+	EngagementID          string           `json:"engagement_id"`
+	OwnerUserID           string           `json:"owner_user_id"`
+	SourceType            string           `json:"source_type"`
+	Status                RunStatus        `json:"status"`
+	Objective             string           `json:"objective"`
+	CurrentPlanRevisionID string           `json:"current_plan_revision_id,omitempty"`
+	BudgetPolicy          map[string]int64 `json:"budget_policy"`
+	UsageSummary          map[string]int64 `json:"usage_summary"`
+	CreatedAt             time.Time        `json:"created_at"`
+	UpdatedAt             time.Time        `json:"updated_at"`
+	StartedAt             *time.Time       `json:"started_at,omitempty"`
+	CompletedAt           *time.Time       `json:"completed_at,omitempty"`
+	LastErrorCode         string           `json:"last_error_code,omitempty"`
+	LastErrorSummary      string           `json:"last_error_summary,omitempty"`
 }
 
 type StartRunInput struct {
-	ProjectID    string
-	EngagementID string
-	Objective    string
+	ProjectID      string
+	EngagementID   string
+	Objective      string
+	IdempotencyKey string
+}
+
+type StartManualConsoleRunInput struct {
+	ControlTurnID string
+	Objective string
 	IdempotencyKey string
 }
 
 type RunLease struct {
-	Run          RuntimeRun
-	WorkerID     string
-	Token        string
-	Generation   int64
-	ExpiresAt    time.Time
+	Run        RuntimeRun
+	WorkerID   string
+	Token      string
+	Generation int64
+	ExpiresAt  time.Time
 }
 
 type PlanningContext struct {
-	Run             RuntimeRun
-	EngagementName  string
+	Run                   RuntimeRun
+	TurnID                string
+	EngagementName        string
 	EngagementDescription string
-	Domains         []string
-	AuthorizationID string
-	IncludedScopes  []AuthorizationTarget
-	ExcludedScopes  []AuthorizationTarget
+	Domains               []string
+	AuthorizationID       string
+	IncludedScopes        []AuthorizationTarget
+	ExcludedScopes        []AuthorizationTarget
+	AvailableAgentProfiles []AgentProfileDefinition
+	AvailableCapabilities []PlanningCapabilityDefinition
+}
+
+type AgentProfileDefinition struct {
+	Name string `json:"name"`
+	Domain string `json:"domain"`
+	Description string `json:"description"`
+	Version string `json:"version"`
+	RequestedCapabilities []string `json:"requested_capabilities"`
+	BudgetDefaults map[string]int64 `json:"budget_defaults"`
+}
+
+type PlanningCapabilityDefinition struct {
+	Key string `json:"key"`
+	Name string `json:"name"`
+	Description string `json:"description"`
+	Version string `json:"version"`
+	EffectClass string `json:"effect_class"`
+	RiskClass string `json:"risk_class"`
 }
 
 type AuthorizationTarget struct {
-	TargetType string `json:"target_type"`
-	TargetValue string `json:"target_value"`
-	NormalizedValue string `json:"normalized_value"`
-	Constraints map[string]any `json:"constraints,omitempty"`
+	TargetType      string         `json:"target_type"`
+	TargetValue     string         `json:"target_value"`
+	NormalizedValue string         `json:"normalized_value"`
+	Constraints     map[string]any `json:"constraints,omitempty"`
 }
 
 type PlanProposal struct {
-	PlanTitle           string        `json:"plan_title"`
-	Objective            string        `json:"objective"`
-	ReasoningSummary    string        `json:"reasoning_summary"`
+	PlanTitle            string         `json:"plan_title"`
+	Objective            string         `json:"objective"`
+	ReasoningSummary     string         `json:"reasoning_summary"`
 	Tasks                []TaskProposal `json:"tasks"`
-	CoverageGoals        []string      `json:"coverage_goals"`
-	BlockedQuestions     []string      `json:"blocked_questions"`
-	CompletionConditions []string      `json:"completion_conditions"`
+	CoverageGoals        []string       `json:"coverage_goals"`
+	BlockedQuestions     []string       `json:"blocked_questions"`
+	CompletionConditions []string       `json:"completion_conditions"`
 }
 
 type TaskProposal struct {
@@ -88,6 +115,7 @@ type TaskProposal struct {
 	Title                string   `json:"title"`
 	Description          string   `json:"description"`
 	Domain               string   `json:"domain"`
+	TargetRefs           []string `json:"target_refs"`
 	Priority             string   `json:"priority"`
 	SuggestedAgentRole   string   `json:"suggested_agent_role"`
 	RequiredCapabilities []string `json:"required_capabilities"`
@@ -107,35 +135,113 @@ type PlanRevision struct {
 }
 
 type PlannedTask struct {
-	ID             string
-	RuntimeRunID   string
-	PlanRevisionID string
-	ProjectID      string
-	EngagementID   string
-	Title          string
-	Description    string
-	Domain         string
-	TaskType       string
-	Priority       int
-	AgentRole      string
+	ID                   string
+	RuntimeRunID         string
+	PlanRevisionID       string
+	ProjectID            string
+	EngagementID         string
+	Title                string
+	Description          string
+	Domain               string
+	TaskType             string
+	Priority             int
+	AgentRole            string
 	RequiredCapabilities []string
-	CompletionCriteria []string
-	Dependencies   []string
+	CompletionCriteria   []string
+	Dependencies         []string
+	TargetRefs           []string
+}
+
+type TaskLease struct {
+	TaskID               string
+	ProjectID            string
+	RuntimeRunID         string
+	EngagementID         string
+	ControlTurnID        string
+	OwnerUserID          string
+	TaskTitle            string
+	TaskDomain           string
+	TaskRole             string
+	TaskTargets          []string
+	RequiredCapabilities []string
+	AgentRunID           string
+	AgentProfileID       string
+	WorkerID             string
+	Token                string
+	Generation           int64
+	ExpiresAt            time.Time
+}
+
+type AgentTaskContext struct {
+	Run                 RuntimeRun
+	TurnID              string
+	Task                PlannedTask
+	OwnerUserID         string
+	AuthorizationID     string
+	AuthorizationScopes []AuthorizationTarget
+	ExcludedScopes      []AuthorizationTarget
+	AgentRunID          string
+	AgentProfileID      string
+	AgentProfileName    string
+	AgentProfileVersion string
+	AgentInputSchema    map[string]any
+	AgentOutputSchema   map[string]any
+	BudgetDefaults      map[string]int64
+}
+
+type TaskExecutionOutput struct {
+	Status          string             `json:"status"`
+	Summary         string             `json:"summary"`
+	Facts           []AgentFact        `json:"facts"`
+	Hypotheses      []AgentFact        `json:"hypotheses"`
+	Candidates      []FindingCandidate `json:"candidate_findings"`
+	EvidenceIDs     []string           `json:"evidence_ids"`
+	ModelInvocationIDs []string       `json:"model_invocation_ids"`
+	ToolRunIDs      []string           `json:"tool_run_ids"`
+	Coverage        []CoverageUpdate   `json:"coverage_updates"`
+	Limitations     []string           `json:"limitations"`
+	Recommendations []string           `json:"recommendations"`
+}
+
+type AgentFact struct {
+	Statement   string   `json:"statement"`
+	EvidenceIDs []string `json:"evidence_ids"`
+	Confidence  string   `json:"confidence"`
+}
+
+type FindingCandidate struct {
+	Title       string   `json:"title"`
+	Domain      string   `json:"domain"`
+	Category    string   `json:"category"`
+	Severity    string   `json:"severity"`
+	Confidence  string   `json:"confidence"`
+	Description string   `json:"description"`
+	Impact      string   `json:"impact"`
+	Remediation string   `json:"remediation"`
+	EvidenceIDs []string `json:"evidence_ids"`
+}
+
+type CoverageUpdate struct {
+	Domain      string `json:"domain"`
+	TestCaseKey string `json:"test_case_key"`
+	Status      string `json:"status"`
+	Reason      string `json:"reason"`
+	EvidenceID  string `json:"evidence_id,omitempty"`
 }
 
 type BudgetReservation struct {
-	ID            string
-	RuntimeRunID  string
-	ProjectID     string
-	ResourceType  string
-	Amount        int64
-	Status        string
+	ID             string
+	RuntimeRunID   string
+	ProjectID      string
+	ResourceType   string
+	Amount         int64
+	Status         string
 	IdempotencyKey string
 }
 
 type BudgetLimit struct {
-	ResourceType string
-	MaxAmount    int64
-	UsedAmount   int64
+	ResourceType   string
+	MaxAmount      int64
+	UsedAmount     int64
 	ReservedAmount int64
 }

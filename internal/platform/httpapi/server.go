@@ -13,10 +13,13 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/shihao101/guiche/internal/agentconsole"
 	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/project"
+	"github.com/shihao101/guiche/internal/runtime"
 )
 
 type BuildInfo struct {
@@ -33,6 +36,9 @@ type Dependencies struct {
 	Authentication *auth.Service
 	Projects       *project.Service
 	ModelGateway   *modelgateway.Service
+	Runtime        runtime.Repository
+	Evidence       *evidence.Service
+	AgentConsole   *agentconsole.Service
 }
 
 type Server struct {
@@ -72,8 +78,17 @@ func NewWithDependencies(
 	if dependencies.Authentication != nil && dependencies.Projects != nil {
 		registerProjectRoutes(mux, dependencies.Authentication, dependencies.Projects, logger)
 	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Evidence != nil {
+		registerEvidenceRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Evidence, logger)
+	}
 	if dependencies.Authentication != nil && dependencies.ModelGateway != nil {
 		registerModelAdminRoutes(mux, dependencies.Authentication, dependencies.ModelGateway, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Runtime != nil {
+		registerRuntimeRoutes(mux, dependencies.Authentication, dependencies.Runtime, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.AgentConsole != nil {
+		registerAgentConsoleRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.AgentConsole, logger)
 	}
 
 	server.httpServer = &http.Server{

@@ -1,0 +1,290 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/shihao101/guiche/internal/identity"
+)
+
+func persistTaskAgentResults(
+	ctx context.Context,
+	tx pgx.Tx,
+	lease TaskLease,
+	output TaskExecutionOutput,
+) (int, int, error) {
+	validEvidence := make(map[string]struct{}, len(output.EvidenceIDs))
+	for _, evidenceID := range output.EvidenceIDs {
+		evidenceID = strings.TrimSpace(evidenceID)
+		if evidenceID == "" {
+			return 0, 0, errors.New("Agent output contains an empty Evidence ID")
+		}
+		if _, exists := validEvidence[evidenceID]; exists {
+			continue
+		}
+		var valid bool
+		err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM evidence
+				WHERE id = $1 AND project_id = $2 AND engagement_id = $3
+				  AND integrity_state = 'VALID'
+				  AND redaction_state IN ('NOT_REQUIRED', 'REDACTED')
+			)
+		`, evidenceID, lease.ProjectID, lease.EngagementID).Scan(&valid)
+		if err != nil {
+			return 0, 0, fmt.Errorf("validate Agent Evidence %s: %w", evidenceID, err)
+		}
+		if !valid {
+			return 0, 0, fmt.Errorf("Agent referenced Evidence %s that is missing, invalid, redaction-pending, or outside this Engagement", evidenceID)
+		}
+		validEvidence[evidenceID] = struct{}{}
+	}
+
+	var targetRefs []string
+	var taskDomain string
+	if err := tx.QueryRow(ctx, `
+		SELECT target_refs, domain FROM tasks
+		WHERE id = $1 AND project_id = $2 AND runtime_run_id = $3
+		FOR UPDATE
+	`, lease.TaskID, lease.ProjectID, lease.RuntimeRunID).Scan(&targetRefs, &taskDomain); err != nil {
+		return 0, 0, fmt.Errorf("load exact Task target references: %w", err)
+	}
+	affectedAssets, err := json.Marshal(targetRefs)
+	if err != nil {
+		return 0, 0, fmt.Errorf("encode affected Asset references: %w", err)
+	}
+
+	findingCount := 0
+	for _, candidate := range output.Candidates {
+		candidate.Title = strings.TrimSpace(candidate.Title)
+		candidate.Domain = strings.ToUpper(strings.TrimSpace(candidate.Domain))
+		candidate.Category = strings.TrimSpace(candidate.Category)
+		candidate.Description = strings.TrimSpace(candidate.Description)
+		candidate.Impact = strings.TrimSpace(candidate.Impact)
+		candidate.Remediation = strings.TrimSpace(candidate.Remediation)
+		if candidate.Title == "" || candidate.Category == "" || candidate.Description == "" ||
+			candidate.Impact == "" || candidate.Domain != taskDomain ||
+			(candidate.Severity != "CRITICAL" && candidate.Severity != "HIGH" &&
+				candidate.Severity != "MEDIUM" && candidate.Severity != "LOW" && candidate.Severity != "INFO") ||
+			(candidate.Confidence != "HIGH" && candidate.Confidence != "MEDIUM" && candidate.Confidence != "LOW") {
+			return findingCount, 0, errors.New("candidate finding failed deterministic persistence validation")
+		}
+		if len(candidate.EvidenceIDs) == 0 {
+			return findingCount, 0, errors.New("candidate finding must cite at least one Evidence record")
+		}
+		for _, id := range candidate.EvidenceIDs {
+			if _, exists := validEvidence[id]; !exists {
+				return findingCount, 0, fmt.Errorf("candidate finding references Evidence %s outside the validated Task context", id)
+			}
+		}
+		findingID, err := identity.NewUUID()
+		if err != nil {
+			return findingCount, 0, err
+		}
+		reasoning, _ := json.Marshal(map[string]any{
+			"agent_summary": output.Summary,
+			"evidence_ids": candidate.EvidenceIDs,
+			"decision_state": "CANDIDATE_REQUIRES_INDEPENDENT_LLM_JUDGMENT",
+			"runtime_run_id": lease.RuntimeRunID,
+			"task_id": lease.TaskID,
+			"agent_run_id": lease.AgentRunID,
+		})
+		_, err = tx.Exec(ctx, `
+			INSERT INTO findings (
+				id, project_id, engagement_id, title, description, domain,
+				vulnerability_category, severity, confidence, status,
+				affected_assets, reasoning, impact, remediation
+			) VALUES (
+				$1, $2, $3, $4, $5, $6, $7, $8, $9, 'CANDIDATE',
+				$10, $11::text, $12, $13
+			)
+		`, findingID, lease.ProjectID, lease.EngagementID,
+			candidate.Title, candidate.Description, taskDomain, candidate.Category,
+			candidate.Severity, candidate.Confidence, affectedAssets, string(reasoning),
+			candidate.Impact, candidate.Remediation)
+		if err != nil {
+			return findingCount, 0, fmt.Errorf("persist candidate Finding: %w", err)
+		}
+		for _, evidenceID := range candidate.EvidenceIDs {
+			_, err := tx.Exec(ctx, `
+				INSERT INTO finding_evidence (project_id, finding_id, evidence_id, relationship_type)
+				VALUES ($1, $2, $3, 'SUPPORTS')
+				ON CONFLICT (finding_id, evidence_id) DO NOTHING
+			`, lease.ProjectID, findingID, evidenceID)
+			if err != nil {
+				return findingCount, 0, fmt.Errorf("link candidate Finding Evidence: %w", err)
+			}
+		}
+		findingCount++
+	}
+
+	coverageCount := 0
+	for _, update := range output.Coverage {
+		if !validCoverageResultStatus(update.Status) {
+			return findingCount, coverageCount, errors.New("Agent output requested an invalid coverage state")
+		}
+		if !strings.HasPrefix(update.TestCaseKey, lease.TaskID+":") {
+			return findingCount, coverageCount, errors.New("Agent coverage result does not belong to its claimed Task")
+		}
+		evidenceID := strings.TrimSpace(update.EvidenceID)
+		if update.Status == "TESTED_NO_ISSUE" || update.Status == "CANDIDATE_FOUND" {
+			if evidenceID == "" {
+				return findingCount, coverageCount, errors.New("tested coverage state requires an Evidence ID")
+			}
+			if _, exists := validEvidence[evidenceID]; !exists {
+				return findingCount, coverageCount, fmt.Errorf("coverage update references unvalidated Evidence %s", evidenceID)
+			}
+		}
+		var coverageID, previousStatus string
+		err := tx.QueryRow(ctx, `
+			SELECT id::text, status
+			FROM coverage_items
+			WHERE project_id = $1 AND engagement_id = $2
+			  AND latest_task_id = $3 AND test_case_key = $4
+			FOR UPDATE
+		`, lease.ProjectID, lease.EngagementID, lease.TaskID, update.TestCaseKey).Scan(&coverageID, &previousStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return findingCount, coverageCount, fmt.Errorf("coverage item %s does not exist for Task", update.TestCaseKey)
+		}
+		if err != nil {
+			return findingCount, coverageCount, fmt.Errorf("load Task coverage item: %w", err)
+		}
+		if previousStatus != "PLANNED" && previousStatus != "IN_PROGRESS" {
+			return findingCount, coverageCount, fmt.Errorf("coverage item %s is already in terminal state %s", update.TestCaseKey, previousStatus)
+		}
+		var assessmentAt any
+		if update.Status == "TESTED_NO_ISSUE" || update.Status == "CANDIDATE_FOUND" || update.Status == "NOT_APPLICABLE" {
+			assessmentAt = time.Now().UTC()
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE coverage_items
+			SET status = $2,
+			    blocker_reason = CASE WHEN $2 IN ('BLOCKED', 'NOT_TESTED') THEN NULLIF($3, '') ELSE NULL END,
+			    applicability_reason = CASE WHEN $2 = 'NOT_APPLICABLE' THEN NULLIF($3, '') ELSE applicability_reason END,
+			    latest_evidence_id = NULLIF($4, '')::uuid,
+			    last_assessed_at = $5,
+			    updated_at = NOW()
+			WHERE id = $1 AND project_id = $6
+		`, coverageID, update.Status, strings.TrimSpace(update.Reason), evidenceID, assessmentAt, lease.ProjectID)
+		if err != nil {
+			return findingCount, coverageCount, fmt.Errorf("update Task coverage state: %w", err)
+		}
+		eventID, err := identity.NewUUID()
+		if err != nil {
+			return findingCount, coverageCount, err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO coverage_events (
+				id, project_id, coverage_item_id, previous_status, new_status,
+				changed_by, related_task_id, related_evidence_id, reason
+			) VALUES ($1, $2, $3, $4, $5, 'AI_AGENT', $6, NULLIF($7, '')::uuid, $8)
+		`, eventID, lease.ProjectID, coverageID, previousStatus, update.Status,
+			lease.TaskID, evidenceID, strings.TrimSpace(update.Reason))
+		if err != nil {
+			return findingCount, coverageCount, fmt.Errorf("persist coverage history event: %w", err)
+		}
+		coverageCount++
+	}
+
+	if err := persistAgentExecutionSteps(ctx, tx, lease, output); err != nil {
+		return findingCount, coverageCount, err
+	}
+	return findingCount, coverageCount, nil
+}
+
+func validCoverageResultStatus(status string) bool {
+	switch status {
+	case "TESTED_NO_ISSUE", "CANDIDATE_FOUND", "BLOCKED", "NOT_TESTED", "NOT_APPLICABLE":
+		return true
+	default:
+		return false
+	}
+}
+
+func persistAgentExecutionSteps(ctx context.Context, tx pgx.Tx, lease TaskLease, output TaskExecutionOutput) error {
+	var lockedAgentRun string
+	if err := tx.QueryRow(ctx, `
+		SELECT id::text FROM agent_runs
+		WHERE id = $1 AND project_id = $2
+		FOR UPDATE
+	`, lease.AgentRunID, lease.ProjectID).Scan(&lockedAgentRun); err != nil {
+		return fmt.Errorf("lock Agent Run for execution step sequence: %w", err)
+	}
+	var stepNumber int
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(step_number), 0)
+		FROM agent_execution_steps
+		WHERE agent_run_id = $1
+	`, lease.AgentRunID).Scan(&stepNumber); err != nil {
+		return fmt.Errorf("lock Agent execution step sequence: %w", err)
+	}
+	insertStep := func(stepType string, invocationID, toolRunID string, outputReference any) error {
+		stepNumber++
+		stepID, err := identity.NewUUID()
+		if err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(outputReference)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO agent_execution_steps (
+				id, agent_run_id, project_id, step_number, step_type, status,
+				model_invocation_id, tool_run_id, output_reference, started_at, completed_at
+			) VALUES (
+				$1, $2, $3, $4, $5, 'COMPLETED',
+				NULLIF($6, '')::uuid, NULLIF($7, '')::uuid, $8, NOW(), NOW()
+			)
+		`, stepID, lease.AgentRunID, lease.ProjectID, stepNumber, stepType,
+			invocationID, toolRunID, encoded)
+		if err != nil {
+			return fmt.Errorf("persist Agent execution step %s: %w", stepType, err)
+		}
+		return nil
+	}
+	for _, invocationID := range output.ModelInvocationIDs {
+		var exists bool
+		err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM llm_invocations
+				WHERE id = $1 AND project_id = $2 AND run_id = $3
+				  AND task_id = $4 AND agent_execution_id = $5
+			)
+		`, invocationID, lease.ProjectID, lease.RuntimeRunID, lease.TaskID, lease.AgentRunID).Scan(&exists)
+		if err != nil {
+			return fmt.Errorf("validate Agent model invocation %s: %w", invocationID, err)
+		}
+		if !exists {
+			return fmt.Errorf("model invocation %s does not belong to this Agent Run", invocationID)
+		}
+		if err := insertStep("MODEL_COMPLETED", invocationID, "", map[string]string{"invocation_id": invocationID}); err != nil {
+			return err
+		}
+	}
+	for _, toolRunID := range output.ToolRunIDs {
+		var exists bool
+		err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM tool_runs
+				WHERE id = $1 AND project_id = $2 AND task_id = $3
+				  AND agent_run_id = $4 AND status = 'COMPLETED'
+			)
+		`, toolRunID, lease.ProjectID, lease.TaskID, lease.AgentRunID).Scan(&exists)
+		if err != nil {
+			return fmt.Errorf("validate Agent Tool Run %s: %w", toolRunID, err)
+		}
+		if !exists {
+			return fmt.Errorf("Tool Run %s does not belong to this Agent Run or is incomplete", toolRunID)
+		}
+		if err := insertStep("TOOL_COMPLETED", "", toolRunID, map[string]string{"tool_run_id": toolRunID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

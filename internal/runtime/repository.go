@@ -4,10 +4,16 @@ import "context"
 
 type Repository interface {
 	StartUserRun(ctx context.Context, userID string, input StartRunInput) (RuntimeRun, error)
+	StartManualConsoleRun(ctx context.Context, userID string, input StartManualConsoleRunInput) (RuntimeRun, error)
 	GetRun(ctx context.Context, userID, projectID, runID string) (RuntimeRun, error)
 	ClaimNextRun(ctx context.Context, workerID string, leaseTTLSeconds int) (*RunLease, error)
 	HeartbeatRun(ctx context.Context, lease RunLease, leaseTTLSeconds int) (RunLease, error)
 	ReleaseRunLease(ctx context.Context, lease RunLease) error
+	ClaimNextTask(ctx context.Context, workerID string, leaseTTLSeconds int) (*TaskLease, error)
+	HeartbeatTask(ctx context.Context, lease TaskLease, leaseTTLSeconds int) (TaskLease, error)
+	GetAgentTaskContext(ctx context.Context, lease TaskLease) (AgentTaskContext, error)
+	CompleteTask(ctx context.Context, lease TaskLease, output TaskExecutionOutput) error
+	FailTask(ctx context.Context, lease TaskLease, errorCode, errorSummary string) error
 	GetPlanningContext(ctx context.Context, lease RunLease) (PlanningContext, error)
 	ValidatePlanProposal(ctx context.Context, context PlanningContext, proposal PlanProposal) error
 	SavePlan(ctx context.Context, lease RunLease, proposal PlanProposal) (PlanRevision, []PlannedTask, error)
@@ -33,17 +39,22 @@ type ModelMessage struct {
 }
 
 type ModelRequest struct {
-	RequestID       string
-	ProjectID       string
-	TaskProfile     string
-	Model           ModelReference
-	Messages        []ModelMessage
-	MaxOutputTokens int
+	RequestID            string
+	ProjectID            string
+	RunID                string
+	TurnID               string
+	TaskID               string
+	AgentExecutionID     string
+	TaskProfile          string
+	Model                ModelReference
+	Messages             []ModelMessage
+	MaxOutputTokens      int
 	RequiredCapabilities []string
 }
 
 type ModelResponse struct {
 	RequestID    string
+	InvocationID string
 	Content      string
 	InputTokens  int64
 	OutputTokens int64

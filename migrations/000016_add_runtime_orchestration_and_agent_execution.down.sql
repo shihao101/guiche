@@ -28,6 +28,7 @@ ALTER TABLE tasks
     DROP COLUMN IF EXISTS attempt_count,
     DROP COLUMN IF EXISTS completion_criteria,
     DROP COLUMN IF EXISTS required_capabilities,
+    DROP COLUMN IF EXISTS target_refs,
     DROP COLUMN IF EXISTS suggested_agent_role,
     DROP COLUMN IF EXISTS domain,
     DROP COLUMN IF EXISTS plan_revision_id,

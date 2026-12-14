@@ -314,6 +314,7 @@ func (s *Service) Generate(ctx context.Context, request GenerateRequest) (Genera
 	}
 	record := InvocationRecord{ID: invocationID, RequestID: request.RequestID, ProjectID: request.ProjectID,
 		ProviderID: provider.ID, ModelID: model.ID, TaskProfile: request.TaskProfile,
+		RunID: request.RunID, TurnID: request.TurnID, TaskID: request.TaskID, AgentExecutionID: request.AgentExecutionID,
 		StartedAt: started, FinishedAt: finished, LatencyMillis: time.Since(started).Milliseconds()}
 	if callErr != nil {
 		record.Status, record.ErrorCode, record.ErrorSummary = "FAILED", "MODEL_CALL_FAILED", callErr.Error()
@@ -328,10 +329,12 @@ func (s *Service) Generate(ctx context.Context, request GenerateRequest) (Genera
 		return GenerateResponse{}, fmt.Errorf("record model invocation: %w", err)
 	}
 	if err := s.repository.RecordUsage(ctx, UsageRecord{ProjectID: request.ProjectID, ModelID: model.ID,
+		RunID: request.RunID, TurnID: request.TurnID, TaskID: request.TaskID, AgentRunID: request.AgentExecutionID,
 		InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens,
 		DurationMS: response.Latency.Milliseconds(), Status: "SUCCESS"}); err != nil {
 		return GenerateResponse{}, fmt.Errorf("record model usage: %w", err)
 	}
+	response.InvocationID = invocationID
 	return response, nil
 }
 

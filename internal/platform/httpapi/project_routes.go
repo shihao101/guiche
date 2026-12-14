@@ -40,6 +40,7 @@ func registerProjectRoutes(
 	mux.HandleFunc("PATCH /api/v1/projects/{projectID}", routes.updateProject)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/engagements", routes.listEngagements)
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/engagements", routes.createEngagement)
+	routes.registerAuthorizationRoutes(mux)
 }
 
 func (h *projectRoutes) listWorkspaces(w http.ResponseWriter, r *http.Request) {

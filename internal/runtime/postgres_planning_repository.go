@@ -1,0 +1,583 @@
+package runtime
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/shihao101/guiche/internal/identity"
+)
+
+var planTempIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
+
+func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLease) (PlanningContext, error) {
+	hash := sha256.Sum256([]byte(lease.Token))
+	var valid bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM runtime_run_leases lease
+			JOIN runtime_runs rr ON rr.id = lease.runtime_run_id AND rr.project_id = lease.project_id
+			WHERE lease.runtime_run_id = $1 AND lease.project_id = $2
+			  AND lease.worker_id = $3 AND lease.lease_token_hash = $4
+			  AND lease.lease_generation = $5 AND lease.leased_until > NOW()
+			  AND rr.lease_generation = lease.lease_generation
+		)
+	`, lease.Run.ID, lease.Run.ProjectID, lease.WorkerID, hash[:], lease.Generation).Scan(&valid)
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("verify run lease before building planning context: %w", err)
+	}
+	if !valid {
+		return PlanningContext{}, ErrRunLeaseLost
+	}
+
+	item, err := scanRuntimeRun(r.pool.QueryRow(ctx, runtimeRunSelect+`
+		WHERE rr.id = $1 AND rr.project_id = $2
+	`, lease.Run.ID, lease.Run.ProjectID))
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("load run for planning context: %w", err)
+	}
+	var result PlanningContext
+	result.Run = item
+	if err := r.pool.QueryRow(ctx, `
+		SELECT id::text FROM runtime_turns
+		WHERE runtime_run_id = $1 AND turn_type = 'USER_INSTRUCTION' AND status = 'RECEIVED'
+		ORDER BY turn_number DESC LIMIT 1
+	`, item.ID).Scan(&result.TurnID); err != nil {
+		return PlanningContext{}, fmt.Errorf("load initiating human turn for planner: %w", err)
+	}
+	var domains []byte
+	err = r.pool.QueryRow(ctx, `
+		SELECT e.name, e.description, e.domains, e.authorization_id::text
+		FROM engagements e
+		JOIN authorizations a ON a.id = e.authorization_id AND a.project_id = e.project_id
+		WHERE e.id = $1 AND e.project_id = $2
+		  AND e.status IN ('READY', 'RUNNING')
+		  AND a.status = 'ACTIVE'
+		  AND a.confirmed_by_user_id IS NOT NULL
+		  AND a.confirmed_at IS NOT NULL
+		  AND a.valid_from <= NOW()
+		  AND (a.valid_until IS NULL OR a.valid_until > NOW())
+	`, item.EngagementID, item.ProjectID).Scan(
+		&result.EngagementName, &result.EngagementDescription, &domains, &result.AuthorizationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PlanningContext{}, ErrAuthorizationLost
+	}
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("load current engagement and authorization: %w", err)
+	}
+	if err := json.Unmarshal(domains, &result.Domains); err != nil {
+		return PlanningContext{}, fmt.Errorf("decode engagement domains: %w", err)
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT target_type, target_value, normalized_value, constraints, scope_action
+		FROM authorization_scopes
+		WHERE project_id = $1 AND authorization_id = $2
+		ORDER BY target_type, normalized_value, scope_action
+	`, item.ProjectID, result.AuthorizationID)
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("load authorization scope: %w", err)
+	}
+	defer rows.Close()
+	included := 0
+	for rows.Next() {
+		var target AuthorizationTarget
+		var constraints []byte
+		var action string
+		if err := rows.Scan(&target.TargetType, &target.TargetValue, &target.NormalizedValue, &constraints, &action); err != nil {
+			return PlanningContext{}, fmt.Errorf("scan authorization scope: %w", err)
+		}
+		if err := json.Unmarshal(constraints, &target.Constraints); err != nil {
+			return PlanningContext{}, fmt.Errorf("decode authorization scope constraints: %w", err)
+		}
+		if action == "INCLUDE" {
+			result.IncludedScopes = append(result.IncludedScopes, target)
+			included++
+		} else {
+			result.ExcludedScopes = append(result.ExcludedScopes, target)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return PlanningContext{}, fmt.Errorf("iterate authorization scopes: %w", err)
+	}
+	if included == 0 {
+		return PlanningContext{}, ErrAuthorizationLost
+	}
+
+	profileRows, err := r.pool.Query(ctx, `
+		SELECT name, domain, description, version, requested_capabilities, budget_defaults
+		FROM agent_profiles
+		WHERE enabled = TRUE
+		  AND (domain = ANY($1::text[]) OR domain = 'GENERAL')
+		ORDER BY domain, name
+	`, result.Domains)
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("load registered Agent profiles for planning: %w", err)
+	}
+	for profileRows.Next() {
+		var profile AgentProfileDefinition
+		var requestedCapabilities, budgetDefaults []byte
+		if err := profileRows.Scan(&profile.Name, &profile.Domain, &profile.Description,
+			&profile.Version, &requestedCapabilities, &budgetDefaults); err != nil {
+			profileRows.Close()
+			return PlanningContext{}, fmt.Errorf("scan Agent profile definition: %w", err)
+		}
+		if err := json.Unmarshal(requestedCapabilities, &profile.RequestedCapabilities); err != nil {
+			profileRows.Close()
+			return PlanningContext{}, fmt.Errorf("decode Agent profile capabilities: %w", err)
+		}
+		if err := json.Unmarshal(budgetDefaults, &profile.BudgetDefaults); err != nil {
+			profileRows.Close()
+			return PlanningContext{}, fmt.Errorf("decode Agent profile budget defaults: %w", err)
+		}
+		result.AvailableAgentProfiles = append(result.AvailableAgentProfiles, profile)
+	}
+	if err := profileRows.Err(); err != nil {
+		profileRows.Close()
+		return PlanningContext{}, fmt.Errorf("iterate registered Agent profiles: %w", err)
+	}
+	profileRows.Close()
+	if len(result.AvailableAgentProfiles) == 0 {
+		return PlanningContext{}, fmt.Errorf("%w: no enabled base Agent profiles are registered for the Engagement domains", ErrPlanInvalid)
+	}
+
+	capabilityRows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT capability.capability_key, capability.name, capability.description,
+		       capability.version, capability.effect_class, capability.risk_class
+		FROM capabilities capability
+		JOIN capability_tools mapping ON mapping.capability_id = capability.id
+		JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
+		JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
+		WHERE capability.enabled = TRUE
+		  AND capability.effect_class = 'READ_ONLY'
+		  AND capability.risk_class = 'R0'
+		ORDER BY capability.capability_key
+	`)
+	if err != nil {
+		return PlanningContext{}, fmt.Errorf("load registered read-only Capability definitions: %w", err)
+	}
+	for capabilityRows.Next() {
+		var capability PlanningCapabilityDefinition
+		if err := capabilityRows.Scan(&capability.Key, &capability.Name, &capability.Description,
+			&capability.Version, &capability.EffectClass, &capability.RiskClass); err != nil {
+			capabilityRows.Close()
+			return PlanningContext{}, fmt.Errorf("scan Capability definition: %w", err)
+		}
+		result.AvailableCapabilities = append(result.AvailableCapabilities, capability)
+	}
+	if err := capabilityRows.Err(); err != nil {
+		capabilityRows.Close()
+		return PlanningContext{}, fmt.Errorf("iterate registered Capabilities: %w", err)
+	}
+	capabilityRows.Close()
+	if len(result.AvailableCapabilities) == 0 {
+		return PlanningContext{}, fmt.Errorf("%w: no active read-only Capability implementation is registered", ErrPlanInvalid)
+	}
+	return result, nil
+}
+
+func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning PlanningContext, proposal PlanProposal) error {
+	proposal.PlanTitle = strings.TrimSpace(proposal.PlanTitle)
+	proposal.Objective = strings.TrimSpace(proposal.Objective)
+	if proposal.PlanTitle == "" || len(proposal.PlanTitle) > 200 ||
+		proposal.Objective == "" || len(proposal.Objective) > 4000 ||
+		len(proposal.Tasks) == 0 || len(proposal.Tasks) > 24 {
+		return fmt.Errorf("%w: title, objective or task count is invalid", ErrPlanInvalid)
+	}
+	domains := make(map[string]struct{}, len(planning.Domains))
+	for _, domain := range planning.Domains {
+		domains[domain] = struct{}{}
+	}
+	allowedTargets := make(map[string]struct{}, len(planning.IncludedScopes))
+	for _, target := range effectiveAuthorizationTargets(planning.IncludedScopes, planning.ExcludedScopes) {
+		allowedTargets[target] = struct{}{}
+	}
+	taskIDs := make(map[string]struct{}, len(proposal.Tasks))
+	dependencies := make(map[string][]string, len(proposal.Tasks))
+	for _, task := range proposal.Tasks {
+		tempID := strings.TrimSpace(task.TemporaryID)
+		if tempID != task.TemporaryID || !planTempIDPattern.MatchString(tempID) {
+			return fmt.Errorf("%w: invalid temporary task ID", ErrPlanInvalid)
+		}
+		if _, exists := taskIDs[tempID]; exists {
+			return fmt.Errorf("%w: duplicate temporary task ID", ErrPlanInvalid)
+		}
+		taskIDs[tempID] = struct{}{}
+		domain := strings.ToUpper(strings.TrimSpace(task.Domain))
+		if _, allowed := domains[domain]; !allowed || !supportedDomain(domain) {
+			return fmt.Errorf("%w: task domain is not included in this Engagement", ErrPlanInvalid)
+		}
+		if len(strings.TrimSpace(task.Title)) == 0 || len(task.Title) > 160 ||
+			len(task.Description) > 5000 || len(task.CompletionCriteria) == 0 ||
+			len(task.CompletionCriteria) > 12 || len(task.RequiredCapabilities) == 0 ||
+			len(task.RequiredCapabilities) > 12 {
+			return fmt.Errorf("%w: task fields, capabilities or completion criteria are invalid", ErrPlanInvalid)
+		}
+		if len(task.TargetRefs) == 0 || len(task.TargetRefs) > 20 {
+			return fmt.Errorf("%w: every task must include between one and twenty authorized targets", ErrPlanInvalid)
+		}
+		seenTargets := make(map[string]struct{}, len(task.TargetRefs))
+		for _, targetRef := range task.TargetRefs {
+			canonical := strings.TrimSpace(targetRef)
+			if canonical == "" || canonical != targetRef {
+				return fmt.Errorf("%w: task target reference is invalid", ErrPlanInvalid)
+			}
+			if _, allowed := allowedTargets[canonical]; !allowed {
+				return fmt.Errorf("%w: task target %s is outside included authorization scope", ErrPlanInvalid, canonical)
+			}
+			if _, duplicate := seenTargets[canonical]; duplicate {
+				return fmt.Errorf("%w: task target reference is duplicated", ErrPlanInvalid)
+			}
+			seenTargets[canonical] = struct{}{}
+		}
+		domainCapability, ok := domainPassiveCapability(domain)
+		if !ok {
+			return fmt.Errorf("%w: domain has no registered passive review capability", ErrPlanInvalid)
+		}
+		capabilityFound := false
+		for _, capability := range task.RequiredCapabilities {
+			if capability == domainCapability {
+				capabilityFound = true
+			}
+		}
+		if !capabilityFound {
+			return fmt.Errorf("%w: task must include domain capability %s", ErrPlanInvalid, domainCapability)
+		}
+		if _, ok := priorityValue(task.Priority); !ok {
+			return fmt.Errorf("%w: unsupported task priority", ErrPlanInvalid)
+		}
+		if task.SuggestedAgentRole == "" {
+			return fmt.Errorf("%w: task must reference a registered base Agent role", ErrPlanInvalid)
+		}
+		requiredCapabilitiesJSON, err := json.Marshal(task.RequiredCapabilities)
+		if err != nil {
+			return fmt.Errorf("%w: cannot encode required Agent capabilities", ErrPlanInvalid)
+		}
+		var profileEnabled bool
+		err = r.pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM agent_profiles
+				WHERE name = $1 AND enabled = TRUE AND domain IN ($2, 'GENERAL')
+				  AND requested_capabilities @> $3::jsonb
+			)
+		`, task.SuggestedAgentRole, domain, requiredCapabilitiesJSON).Scan(&profileEnabled)
+		if err != nil {
+			return fmt.Errorf("validate base Agent profile: %w", err)
+		}
+		if !profileEnabled {
+			return fmt.Errorf("%w: Agent role %s is not registered for domain %s", ErrPlanInvalid, task.SuggestedAgentRole, domain)
+		}
+		for _, key := range task.RequiredCapabilities {
+			var registered bool
+			err := r.pool.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1 FROM capabilities
+					WHERE capability_key = $1 AND enabled = TRUE
+					  AND effect_class = 'READ_ONLY'
+				)
+			`, key).Scan(&registered)
+			if err != nil {
+				return fmt.Errorf("validate capability %s: %w", key, err)
+			}
+			if !registered {
+				return fmt.Errorf("%w: capability %s is not enabled for read-only planning", ErrPlanInvalid, key)
+			}
+		}
+		dependencies[tempID] = append([]string(nil), task.Dependencies...)
+	}
+	for taskID, parents := range dependencies {
+		seen := make(map[string]struct{}, len(parents))
+		for _, parent := range parents {
+			if _, ok := taskIDs[parent]; !ok || parent == taskID {
+				return fmt.Errorf("%w: task dependency references an unknown or self task", ErrPlanInvalid)
+			}
+			if _, duplicate := seen[parent]; duplicate {
+				return fmt.Errorf("%w: duplicate task dependency", ErrPlanInvalid)
+			}
+			seen[parent] = struct{}{}
+		}
+	}
+	if hasDependencyCycle(dependencies) {
+		return fmt.Errorf("%w: task dependency graph contains a cycle", ErrPlanInvalid)
+	}
+	return nil
+}
+
+func authorizationTargetReference(scope AuthorizationTarget) string {
+	return strings.ToUpper(strings.TrimSpace(scope.TargetType)) + ":" + strings.TrimSpace(scope.NormalizedValue)
+}
+
+func domainPassiveCapability(domain string) (string, bool) {
+	switch domain {
+	case "WEB":
+		return "web.passive_surface_review", true
+	case "API":
+		return "api.schema_review", true
+	case "CLOUD":
+		return "cloud.configuration_review", true
+	case "MOBILE_APP":
+		return "mobile.app_structure_review", true
+	case "MINI_PROGRAM":
+		return "mini_program.surface_review", true
+	case "LLM":
+		return "llm.application_surface_review", true
+	default:
+		return "", false
+	}
+}
+
+func supportedDomain(domain string) bool {
+	switch domain {
+	case "WEB", "API", "CLOUD", "MOBILE_APP", "MINI_PROGRAM", "LLM":
+		return true
+	default:
+		return false
+	}
+}
+
+func priorityValue(priority string) (int, bool) {
+	switch strings.ToUpper(strings.TrimSpace(priority)) {
+	case "CRITICAL":
+		return 95, true
+	case "HIGH":
+		return 80, true
+	case "MEDIUM":
+		return 50, true
+	case "LOW":
+		return 20, true
+	default:
+		return 0, false
+	}
+}
+
+func hasDependencyCycle(graph map[string][]string) bool {
+	const (
+		unvisited = 0
+		visiting  = 1
+		visited   = 2
+	)
+	state := make(map[string]int, len(graph))
+	var visit func(string) bool
+	visit = func(node string) bool {
+		switch state[node] {
+		case visiting:
+			return true
+		case visited:
+			return false
+		}
+		state[node] = visiting
+		for _, parent := range graph[node] {
+			if visit(parent) {
+				return true
+			}
+		}
+		state[node] = visited
+		return false
+	}
+	for node := range graph {
+		if state[node] == unvisited && visit(node) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, proposal PlanProposal) (PlanRevision, []PlannedTask, error) {
+	hash := sha256.Sum256([]byte(lease.Token))
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("begin plan revision persistence: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err := verifyRuntimeLease(ctx, tx, lease, hash[:]); err != nil {
+		return PlanRevision{}, nil, err
+	}
+
+	var currentStatus string
+	var nextRevision int
+	var sourceCommandID string
+	err = tx.QueryRow(ctx, `
+		SELECT rr.status, COALESCE(rr.source_command_id::text, '')
+		FROM runtime_runs rr
+		WHERE rr.id = $1 AND rr.project_id = $2
+		FOR UPDATE OF rr
+	`, lease.Run.ID, lease.Run.ProjectID).Scan(&currentStatus, &sourceCommandID)
+	if err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("lock runtime run before saving plan: %w", err)
+	}
+	if currentStatus != string(RunPlanning) {
+		return PlanRevision{}, nil, fmt.Errorf("%w: plans can only be saved while PLANNING", ErrInvalidTransition)
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(revision_number), 0) + 1
+		FROM plan_revisions WHERE runtime_run_id = $1
+	`, lease.Run.ID).Scan(&nextRevision); err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("allocate plan revision number: %w", err)
+	}
+	var turnNumber int
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(turn_number), 0) + 1
+		FROM runtime_turns WHERE runtime_run_id = $1
+	`, lease.Run.ID).Scan(&turnNumber); err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("allocate planning turn number: %w", err)
+	}
+	turnID, err := identity.NewUUID()
+	if err != nil {
+		return PlanRevision{}, nil, err
+	}
+	revisionID, err := identity.NewUUID()
+	if err != nil {
+		return PlanRevision{}, nil, err
+	}
+	planJSON, err := json.Marshal(proposal)
+	if err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("encode plan proposal: %w", err)
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO runtime_turns (
+			id, runtime_run_id, project_id, turn_number, turn_type,
+			status, input_summary, output_summary, started_at, completed_at
+		) VALUES ($1, $2, $3, $4,
+		          CASE WHEN $5 = 1 THEN 'INITIAL_PLAN' ELSE 'REPLAN' END,
+		          'COMPLETED', 'AI-generated structured plan', $6, NOW(), NOW())
+	`, turnID, lease.Run.ID, lease.Run.ProjectID, turnNumber, nextRevision, planJSON)
+	if err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("persist planning turn: %w", err)
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO plan_revisions (
+			id, runtime_run_id, project_id, runtime_turn_id, revision_number,
+			created_by_type, change_reason, plan, validation_status, validation_report
+		) VALUES ($1, $2, $3, $4, $5, 'ORCHESTRATOR', $6, $7, 'VALID', '{}'::jsonb)
+	`, revisionID, lease.Run.ID, lease.Run.ProjectID, turnID, nextRevision, "初始任务计划", planJSON)
+	if err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("persist plan revision: %w", err)
+	}
+
+	taskIDs := make(map[string]string, len(proposal.Tasks))
+	planned := make([]PlannedTask, 0, len(proposal.Tasks))
+	for _, task := range proposal.Tasks {
+		taskID, err := identity.NewUUID()
+		if err != nil {
+			return PlanRevision{}, nil, err
+		}
+		taskIDs[task.TemporaryID] = taskID
+		priority, _ := priorityValue(task.Priority)
+		capabilitiesJSON, _ := json.Marshal(task.RequiredCapabilities)
+		criteriaJSON, _ := json.Marshal(task.CompletionCriteria)
+		targetRefsJSON, _ := json.Marshal(task.TargetRefs)
+		taskPlan, _ := json.Marshal(task)
+		status := "READY"
+		if len(task.Dependencies) > 0 {
+			status = "CREATED"
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO tasks (
+				id, project_id, engagement_id, runtime_run_id, plan_revision_id,
+				task_type, title, description, domain, suggested_agent_role,
+				target_refs, required_capabilities, completion_criteria, status, priority,
+				plan, created_by
+			) VALUES (
+				$1, $2, $3, $4, $5, 'AI_PLANNED', $6, $7, $8, $9,
+				$10, $11, $12, $13, $14, $15, 'AI_ORCHESTRATOR'
+			)
+		`, taskID, lease.Run.ProjectID, lease.Run.EngagementID, lease.Run.ID, revisionID,
+			task.Title, task.Description, strings.ToUpper(task.Domain), task.SuggestedAgentRole,
+			targetRefsJSON, capabilitiesJSON, criteriaJSON, status, priority, taskPlan)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist planned task %s: %w", task.TemporaryID, err)
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO task_budgets (
+				task_id, project_id, max_duration_seconds, max_iterations,
+				max_tool_calls, max_model_calls, max_retries, max_concurrency,
+				max_output_bytes, max_cpu_millis, max_memory_bytes, max_disk_bytes
+			) VALUES ($1, $2, 900, 4, 12, 8, 2, 1, 8388608, 120000, 536870912, 104857600)
+		`, taskID, lease.Run.ProjectID)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
+		}
+		for criterionIndex, criterion := range task.CompletionCriteria {
+			coverageID, err := identity.NewUUID()
+			if err != nil {
+				return PlanRevision{}, nil, err
+			}
+			_, err = tx.Exec(ctx, `
+				INSERT INTO coverage_items (
+					id, project_id, engagement_id, domain, category,
+					test_dimension, test_case_key, description, priority,
+					status, latest_task_id
+				) VALUES ($1, $2, $3, $4, 'AI_TASK_CRITERION', $5, $6, $5, $7, 'PLANNED', $8)
+			`, coverageID, lease.Run.ProjectID, lease.Run.EngagementID,
+					strings.ToUpper(task.Domain), criterion,
+					fmt.Sprintf("%s:%d", taskID, criterionIndex+1), priority, taskID)
+			if err != nil {
+				return PlanRevision{}, nil, fmt.Errorf("persist coverage criterion for %s: %w", task.TemporaryID, err)
+			}
+		}
+		planned = append(planned, PlannedTask{
+			ID: taskID, RuntimeRunID: lease.Run.ID, PlanRevisionID: revisionID,
+			ProjectID: lease.Run.ProjectID, EngagementID: lease.Run.EngagementID,
+			Title: task.Title, Description: task.Description, Domain: strings.ToUpper(task.Domain),
+			TaskType: "AI_PLANNED", Priority: priority, AgentRole: task.SuggestedAgentRole,
+			RequiredCapabilities: task.RequiredCapabilities, CompletionCriteria: task.CompletionCriteria,
+			Dependencies: task.Dependencies, TargetRefs: task.TargetRefs,
+		})
+	}
+	for _, task := range proposal.Tasks {
+		for _, dependency := range task.Dependencies {
+			_, err := tx.Exec(ctx, `
+				INSERT INTO task_dependencies (project_id, task_id, depends_on_task_id, dependency_type)
+				VALUES ($1, $2, $3, 'REQUIRES_COMPLETION')
+			`, lease.Run.ProjectID, taskIDs[task.TemporaryID], taskIDs[dependency])
+			if err != nil {
+				return PlanRevision{}, nil, fmt.Errorf("persist task dependency %s -> %s: %w", task.TemporaryID, dependency, err)
+			}
+		}
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE runtime_runs
+		SET current_plan_revision_id = $3, status = 'RUNNING', updated_at = NOW()
+		WHERE id = $1 AND project_id = $2
+	`, lease.Run.ID, lease.Run.ProjectID, revisionID)
+	if err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("activate plan revision: %w", err)
+	}
+	if sourceCommandID != "" {
+		if _, err := tx.Exec(ctx, "UPDATE commands SET status = 'COMPLETED', updated_at = NOW() WHERE id = $1", sourceCommandID); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("complete source user command: %w", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE runtime_turns SET status = 'COMPLETED', completed_at = NOW()
+		WHERE runtime_run_id = $1 AND turn_type = 'USER_INSTRUCTION' AND status = 'RECEIVED'
+	`, lease.Run.ID); err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("complete user instruction turn: %w", err)
+	}
+	if err := appendRuntimeEvent(ctx, tx, lease.Run.ProjectID, lease.Run.EngagementID, "",
+		"PLAN_REVISION_CREATED", "AI 已生成并通过 Go 校验的初始任务计划。",
+		map[string]any{"run_id": lease.Run.ID, "revision_id": revisionID, "revision_number": nextRevision, "task_count": len(planned)}); err != nil {
+		return PlanRevision{}, nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM runtime_run_leases
+		WHERE runtime_run_id = $1 AND worker_id = $2
+		  AND lease_generation = $3 AND lease_token_hash = $4
+	`, lease.Run.ID, lease.WorkerID, lease.Generation, hash[:]); err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("release planning lease: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return PlanRevision{}, nil, fmt.Errorf("commit plan revision and tasks: %w", err)
+	}
+	return PlanRevision{
+		ID: revisionID, RuntimeRunID: lease.Run.ID, ProjectID: lease.Run.ProjectID,
+		TurnID: turnID, RevisionNumber: nextRevision, ChangeReason: "初始任务计划",
+		Plan: proposal, CreatedAt: time.Now().UTC(),
+	}, planned, nil
+}

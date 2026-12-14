@@ -3,6 +3,7 @@ import { useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { ProjectWorkspace } from "./projects/ProjectWorkspace";
 import { ModelProviderSettings } from "./models/ModelProviderSettings";
+import { AgentConsole } from "./agent-console/AgentConsole";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
@@ -122,6 +123,8 @@ function Dashboard() {
         <div className="page-scroll">
           {activePage === "模型配置" ? (
             <ModelProviderSettings />
+          ) : activePage === "AI 对话控制台" ? (
+            <AgentConsole />
           ) : (
             <>
           <section className="welcome-block">
@@ -195,7 +198,7 @@ function Dashboard() {
           </footer>
         </div>
 
-        <div className="command-dock">
+        {activePage !== "AI 对话控制台" && <div className="command-dock">
           <div className="command-dock-header">
             <span className="command-ai-mark">✳</span>
             <strong>向鬼車下达指令</strong>
@@ -211,7 +214,7 @@ function Dashboard() {
             <span>所有执行请求仍须经过授权范围与 Policy Engine 检查。</span>
             <button disabled className="send-button">发送指令 <span>↑</span></button>
           </div>
-        </div>
+        </div>}
       </main>
 
       <aside className={`workspace-panel ${workspaceOpen ? "workspace-open" : ""}`}>
