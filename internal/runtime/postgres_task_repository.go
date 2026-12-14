@@ -41,9 +41,25 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				'id', profile.id::text, 'name', profile.name, 'version', profile.version,
 				'description', profile.description, 'dynamic_instructions', profile.dynamic_instructions,
 				'input_schema', profile.input_schema, 'output_schema', profile.output_schema,
-				'budget_defaults', profile.budget_defaults, 'is_dynamic', profile.is_dynamic,
+				'budget_defaults', jsonb_build_object(
+				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
+				'max_iterations', COALESCE(budget.max_iterations, 4),
+				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
+				'max_model_calls', COALESCE(budget.max_model_calls, 8),
+				'max_retries', COALESCE(budget.max_retries, 2),
+				'max_concurrency', COALESCE(budget.max_concurrency, 1),
+				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+			), 'is_dynamic', profile.is_dynamic,
 				'base_profile_id', profile.base_profile_id
-			), profile.budget_defaults
+			), jsonb_build_object(
+				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
+				'max_iterations', COALESCE(budget.max_iterations, 4),
+				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
+				'max_model_calls', COALESCE(budget.max_model_calls, 8),
+				'max_retries', COALESCE(budget.max_retries, 2),
+				'max_concurrency', COALESCE(budget.max_concurrency, 1),
+				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+			)
 		FROM tasks task
 		JOIN runtime_runs run ON run.id = task.runtime_run_id
 			AND run.project_id = task.project_id AND run.status = 'RUNNING'
