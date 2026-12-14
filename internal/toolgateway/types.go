@@ -16,6 +16,8 @@ type TargetScope struct {
 
 type Request struct {
 	RequestID            string
+	ToolRunID            string
+	PolicyDecisionID     string
 	RuntimeRunID         string
 	ProjectID            string
 	EngagementID         string

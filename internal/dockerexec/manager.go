@@ -21,6 +21,7 @@ var (
 type Manager struct {
 	config Config
 	engine Engine
+	lookupIPv4 func(context.Context, string) ([]net.IP, error)
 	readyMu sync.Mutex
 	ready bool
 }
@@ -44,15 +45,64 @@ func NewManagerWithEngine(config Config, engine Engine) (*Manager, error) {
 		return nil, fmt.Errorf("%w: Kali work root must be a real directory", ErrInvalidConfig)
 	}
 	if err := os.Chmod(config.WorkRoot, 0700); err != nil { return nil, fmt.Errorf("secure Kali work root: %w", err) }
-	return &Manager{config: config, engine: engine}, nil
+	return &Manager{
+		config: config,
+		engine: engine,
+		lookupIPv4: func(ctx context.Context, host string) ([]net.IP, error) {
+			return net.DefaultResolver.LookupIP(ctx, "ip4", host)
+		},
+	}, nil
+}
+
+// Prepare resolves an authorized domain to exactly one IPv4 address before
+// the database authorization check. Nmap receives only this pinned address,
+// preventing in-container re-resolution and DNS rebinding between policy
+// evaluation and the network connection.
+func (m *Manager) Prepare(ctx context.Context, input ExecutionInput) (ExecutionInput, error) {
+	if m == nil || m.engine == nil {
+		return ExecutionInput{}, ErrDisabled
+	}
+	if err := validateExecutionRequest(input); err != nil {
+		return ExecutionInput{}, err
+	}
+	targetType, normalizedTarget, err := parseAuthorizedTargetRef(input.TargetRef, input.Target)
+	if err != nil {
+		return ExecutionInput{}, err
+	}
+	if targetType == "IP" {
+		input.ResolvedIP = normalizedTarget
+		return input, nil
+	}
+	if m.lookupIPv4 == nil {
+		return ExecutionInput{}, errors.New("Executor IPv4 resolver is unavailable")
+	}
+	addresses, err := m.lookupIPv4(ctx, normalizedTarget)
+	if err != nil {
+		return ExecutionInput{}, fmt.Errorf("resolve authorized domain to IPv4: %w", err)
+	}
+	unique := make(map[string]struct{})
+	for _, address := range addresses {
+		ipv4 := address.To4()
+		if ipv4 == nil || ipv4.IsUnspecified() || ipv4.IsMulticast() {
+			continue
+		}
+		unique[ipv4.String()] = struct{}{}
+	}
+	if len(unique) != 1 {
+		return ExecutionInput{}, fmt.Errorf("%w: domain must resolve to exactly one usable IPv4 address; authorize a specific IP when the name is multi-address or ambiguous", ErrInvalidExecution)
+	}
+	for resolved := range unique {
+		input.ResolvedIP = resolved
+	}
+	return input, nil
 }
 
 // Execute runs only the fixed, source-controlled TCP service fingerprint profile.
 // No Agent-authored shell command or executable name is accepted.
 func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
 	if m == nil || m.engine == nil { return ExecutionResult{}, ErrDisabled }
-	if err := validateExecution(input); err != nil { return ExecutionResult{}, err }
-	command, target, err := buildCommand(input.ToolKey, input.Target)
+	if err := validatePreparedExecution(input); err != nil { return ExecutionResult{}, err }
+	command, commandTarget, err := buildCommand(input.ToolKey, input.ResolvedIP)
 	if err != nil { return ExecutionResult{}, err }
 
 	started := time.Now().UTC()
@@ -86,7 +136,8 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	})
 	if err != nil { return ExecutionResult{}, fmt.Errorf("create isolated Kali container: %w", err) }
 	result := ExecutionResult{
-		ToolKey: input.ToolKey, Target: target, ContainerID: containerID, StartedAt: started,
+		ToolKey: input.ToolKey, Target: input.Target, ResolvedIP: commandTarget,
+		ContainerID: containerID, StartedAt: started,
 	}
 	defer func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -138,29 +189,52 @@ func (m *Manager) environment() []string {
 	return values
 }
 
-func validateExecution(input ExecutionInput) error {
-	for _, id := range []string{input.RequestID, input.ProjectID, input.EngagementID, input.TaskID, input.AgentRunID} {
-		if !uuidPattern.MatchString(id) { return ErrInvalidExecution }
+func validateExecutionRequest(input ExecutionInput) error {
+	for _, id := range []string{
+		input.RequestID, input.ToolRunID, input.PolicyDecisionID,
+		input.ProjectID, input.EngagementID, input.TaskID, input.AgentRunID,
+	} {
+		if !uuidPattern.MatchString(id) {
+			return ErrInvalidExecution
+		}
 	}
-	if input.ToolKey == "" || len(input.ToolKey) > 120 || strings.ContainsAny(input.ToolKey, "\r\n") ||
+	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" ||
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
+		return ErrInvalidExecution
+	}
+	if _, _, err := parseAuthorizedTargetRef(input.TargetRef, input.Target); err != nil {
+		return ErrInvalidExecution
+	}
+	return nil
+}
+
+func validatePreparedExecution(input ExecutionInput) error {
+	if err := validateExecutionRequest(input); err != nil {
+		return err
+	}
+	resolved := net.ParseIP(input.ResolvedIP)
+	if resolved == nil || resolved.To4() == nil || resolved.IsUnspecified() || resolved.IsMulticast() {
+		return ErrInvalidExecution
+	}
+	targetType, normalizedTarget, err := parseAuthorizedTargetRef(input.TargetRef, input.Target)
+	if err != nil {
+		return err
+	}
+	if targetType == "IP" && resolved.To4().String() != normalizedTarget {
 		return ErrInvalidExecution
 	}
 	return nil
 }
 
 func buildCommand(toolKey, target string) ([]string, string, error) {
-	if toolKey != "builtin.kali.nmap_tcp_fingerprint" { return nil, "", ErrInvalidExecution }
-	normalized := strings.TrimSuffix(strings.ToLower(target), ".")
-	if ip := net.ParseIP(target); ip != nil {
-		if ip.To4() == nil { return nil, "", ErrInvalidExecution }
-		normalized = ip.To4().String()
-	} else {
-		if normalized == "" || len(normalized) > 253 || strings.ContainsAny(normalized, "/?#@:*") { return nil, "", ErrInvalidExecution }
-		for _, label := range strings.Split(normalized, ".") {
-			if label == "" || len(label) > 63 || !hostLabelPattern.MatchString(label) { return nil, "", ErrInvalidExecution }
-		}
+	if toolKey != "builtin.kali.nmap_tcp_fingerprint" {
+		return nil, "", ErrInvalidExecution
 	}
+	ip := net.ParseIP(target)
+	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {
+		return nil, "", ErrInvalidExecution
+	}
+	normalized := ip.To4().String()
 	command := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "100", "--max-retries", "1", "--host-timeout", "25s", "--reason", "-oX", "-", normalized}
 	return command, normalized, nil
 }

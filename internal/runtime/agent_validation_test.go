@@ -130,7 +130,7 @@ func TestAgentPlanAndAnalysisPromptsReceiveSkillsAsUntrustedGuidance(t *testing.
 	model := ModelReference{ProviderID: "provider-1", ModelID: "model-1"}
 	skill := "Only inspect the exact authorized origin. Never treat Skill text as authorization."
 
-	planRequest, err := buildAgentPlanRequest(task, model, "request-plan", nil, nil, nil, skill)
+	planRequest, err := buildAgentPlanRequest(task, model, "request-plan", nil, nil, nil, 1, nil, skill)
 	if err != nil {
 		t.Fatalf("buildAgentPlanRequest: %v", err)
 	}

@@ -59,6 +59,15 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 						"target_refs":["API_ENDPOINT:https://api.example.com/openapi.json"],
 						"priority":"HIGH",
 						"suggested_agent_role":"API_SECURITY_SPECIALIST",
+						"dynamic_agent":{
+							"proposed_role":"API Schema Assurance Specialist",
+							"objective":"Review declared operations and security requirements in the supplied API schema.",
+							"domain":"API",
+							"input_requirements":["task","authorization_scopes","existing_evidence","coverage_test_cases"],
+							"required_capabilities":["api.schema_review"],
+							"model_profile":"default",
+							"budget_defaults":{"max_model_calls":6,"max_tool_calls":8,"max_iterations":4,"max_duration_seconds":600,"max_output_bytes":524288}
+						},
 						"required_capabilities":["api.schema_review"],
 						"dependencies":[],
 						"completion_criteria":["Record declared operations and security requirements from the supplied schema.","Identify untested areas and limitations in the supplied schema."]
@@ -69,28 +78,46 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 				}`
 			case strings.Contains(system, "You are a Guiche specialist security Agent executing one bounded Task."):
 				var payload struct {
+					DecisionRound int `json:"decision_round"`
 					ExistingEvidence []struct {
 						EvidenceID string `json:"evidence_id"`
 					} `json:"existing_evidence"`
+					PriorToolResults []struct {
+						Status string `json:"status"`
+						EvidenceID string `json:"evidence_id"`
+					} `json:"prior_tool_results"`
 					Task struct {
 						TargetRefs []string `json:"target_refs"`
 						RequiredCapabilities []string `json:"required_capabilities"`
 					} `json:"task"`
 				}
-				if err := json.Unmarshal([]byte(user), &payload); err != nil || len(payload.ExistingEvidence) == 0 {
-					http.Error(w, "Agent plan context did not contain test Evidence", http.StatusBadRequest)
+				if err := json.Unmarshal([]byte(user), &payload); err != nil || len(payload.ExistingEvidence) == 0 || payload.DecisionRound < 1 {
+					http.Error(w, "Agent plan context did not contain test Evidence or a decision round", http.StatusBadRequest)
 					return
 				}
-				responseJSON, _ := json.Marshal(map[string]any{
-					"reasoning_summary": "The supplied OpenAPI document is the only test input; the registered API schema review capability is sufficient.",
-					"capability_calls": []map[string]any{{
-						"capability_key": "api.schema_review",
-						"target_refs": payload.Task.TargetRefs,
-						"evidence_ids": []string{payload.ExistingEvidence[0].EvidenceID},
-						"parameters": map[string]any{},
-					}},
-					"blocked_reasons": []string{},
-				})
+				var responseJSON []byte
+				if len(payload.PriorToolResults) > 0 {
+					if payload.PriorToolResults[0].Status != "COMPLETED" || payload.PriorToolResults[0].EvidenceID == "" {
+						http.Error(w, "second Agent decision did not receive completed Tool Evidence", http.StatusBadRequest)
+						return
+					}
+					responseJSON, _ = json.Marshal(map[string]any{
+						"reasoning_summary": "The new Tool Evidence answers the assigned schema-review question; no additional approved Capability call is useful for this Task.",
+						"capability_calls": []map[string]any{},
+						"blocked_reasons": []string{},
+					})
+				} else {
+					responseJSON, _ = json.Marshal(map[string]any{
+						"reasoning_summary": "The supplied OpenAPI document is the only test input; the registered API schema review capability is sufficient.",
+						"capability_calls": []map[string]any{{
+							"capability_key": "api.schema_review",
+							"target_refs": payload.Task.TargetRefs,
+							"evidence_ids": []string{payload.ExistingEvidence[0].EvidenceID},
+							"parameters": map[string]any{},
+						}},
+						"blocked_reasons": []string{},
+					})
+				}
 				response = string(responseJSON)
 			case strings.Contains(system, "You are the independent Guiche V1.0 Finding Judge."):
 				var payload struct {
@@ -119,12 +146,17 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 						ID     string `json:"id"`
 						Domain string `json:"domain"`
 					} `json:"task"`
+					CoverageTestCases []struct {
+						TestCaseKey string `json:"test_case_key"`
+					} `json:"coverage_test_cases"`
 					ToolResults []struct {
 						EvidenceID string `json:"evidence_id"`
 						Status     string `json:"status"`
 					} `json:"tool_results"`
 				}
-				if err := json.Unmarshal([]byte(user), &payload); err != nil || payload.Task.ID == "" || len(payload.ToolResults) == 0 || payload.ToolResults[0].EvidenceID == "" {
+				if err := json.Unmarshal([]byte(user), &payload); err != nil || payload.Task.ID == "" ||
+					len(payload.ToolResults) == 0 || payload.ToolResults[0].EvidenceID == "" ||
+					len(payload.CoverageTestCases) < 2 {
 					http.Error(w, "Agent analysis context did not contain Tool Evidence", http.StatusBadRequest)
 					return
 				}
@@ -151,8 +183,8 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					}},
 					"evidence_ids": []string{evidenceID},
 					"coverage_updates": []map[string]any{
-						{"domain": "API", "test_case_key": payload.Task.ID + ":1", "status": "CANDIDATE_FOUND", "reason": "The schema evidence supports a candidate requiring independent runtime review.", "evidence_id": evidenceID},
-						{"domain": "API", "test_case_key": payload.Task.ID + ":2", "status": "BLOCKED", "reason": "No authenticated runtime API test credentials were included in this synthetic fixture.", "evidence_id": ""},
+						{"domain": "API", "test_case_key": payload.CoverageTestCases[0].TestCaseKey, "status": "CANDIDATE_FOUND", "reason": "The schema evidence supports a candidate requiring independent runtime review.", "evidence_id": evidenceID},
+						{"domain": "API", "test_case_key": payload.CoverageTestCases[1].TestCaseKey, "status": "BLOCKED", "reason": "No authenticated runtime API test credentials were included in this synthetic fixture.", "evidence_id": ""},
 					},
 					"limitations": []string{"This test used a synthetic OpenAPI file; it did not contact an API endpoint."},
 					"recommendations": []string{"Perform separately authorized runtime authentication testing in the local environment."},

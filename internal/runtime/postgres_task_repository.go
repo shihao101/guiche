@@ -30,13 +30,41 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 
 	var lease TaskLease
 	var profileVersion string
-	var targetsJSON, capabilitiesJSON []byte
+	var targetsJSON, capabilitiesJSON, agentCapabilitiesJSON, profileSnapshotJSON, profileBudgetJSON []byte
 	err = tx.QueryRow(ctx, `
 		SELECT task.id::text, task.project_id::text, task.runtime_run_id::text,
 		       task.engagement_id::text, COALESCE(run.source_control_turn_id::text, ''), run.owner_user_id::text,
 		       task.title, COALESCE(task.domain, ''), COALESCE(task.suggested_agent_role, ''),
 		       task.target_refs, task.required_capabilities,
-		       profile.id::text, profile.version
+		       CASE WHEN profile.is_dynamic THEN profile.requested_capabilities ELSE task.required_capabilities END,
+		       profile.id::text, profile.version,
+		       jsonb_build_object(
+				'id', profile.id::text, 'name', profile.name, 'version', profile.version,
+				'description', profile.description, 'dynamic_instructions', profile.dynamic_instructions,
+				'input_schema', profile.input_schema, 'output_schema', profile.output_schema,
+				'budget_defaults', jsonb_build_object(
+				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
+				'max_iterations', COALESCE(budget.max_iterations, 4),
+				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
+				'max_model_calls', COALESCE(budget.max_model_calls, 8),
+				'max_retries', COALESCE(budget.max_retries, 2),
+				'max_concurrency', COALESCE(budget.max_concurrency, 1),
+				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+			), 'is_dynamic', profile.is_dynamic,
+				'base_profile_id', profile.base_profile_id,
+				'base_definition', COALESCE(base_profile.name, profile.name),
+				'base_definition_version', COALESCE(base_profile.version, profile.version),
+				'required_capabilities', CASE WHEN profile.is_dynamic THEN profile.requested_capabilities ELSE task.required_capabilities END,
+				'allowed_skills', profile.allowed_skills
+			), jsonb_build_object(
+				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
+				'max_iterations', COALESCE(budget.max_iterations, 4),
+				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
+				'max_model_calls', COALESCE(budget.max_model_calls, 8),
+				'max_retries', COALESCE(budget.max_retries, 2),
+				'max_concurrency', COALESCE(budget.max_concurrency, 1),
+				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+			)
 		FROM tasks task
 		JOIN runtime_runs run ON run.id = task.runtime_run_id
 			AND run.project_id = task.project_id AND run.status = 'RUNNING'
@@ -52,7 +80,15 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		JOIN agent_profiles profile ON profile.name = task.suggested_agent_role
 			AND profile.enabled = TRUE
 			AND profile.domain IN (task.domain, 'GENERAL')
-			AND profile.requested_capabilities @> task.required_capabilities
+			AND (
+				(profile.is_dynamic = FALSE AND profile.requested_capabilities @> task.required_capabilities)
+				OR
+				(profile.is_dynamic = TRUE AND task.required_capabilities @> profile.requested_capabilities)
+			)
+			AND (profile.project_id IS NULL OR
+			     (profile.project_id = task.project_id AND profile.created_by_run_id = task.runtime_run_id))
+		LEFT JOIN agent_profiles base_profile ON base_profile.id = profile.base_profile_id
+			AND base_profile.project_id IS NULL AND base_profile.is_dynamic = FALSE
 		LEFT JOIN task_budgets budget ON budget.task_id = task.id AND budget.project_id = task.project_id
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
@@ -88,7 +124,8 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	`).Scan(
 		&lease.TaskID, &lease.ProjectID, &lease.RuntimeRunID, &lease.EngagementID,
 		&lease.ControlTurnID, &lease.OwnerUserID, &lease.TaskTitle, &lease.TaskDomain, &lease.TaskRole,
-		&targetsJSON, &capabilitiesJSON, &lease.AgentProfileID, &profileVersion,
+		&targetsJSON, &capabilitiesJSON, &agentCapabilitiesJSON, &lease.AgentProfileID, &profileVersion,
+		&profileSnapshotJSON, &profileBudgetJSON,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -102,6 +139,17 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	if err := json.Unmarshal(capabilitiesJSON, &lease.RequiredCapabilities); err != nil {
 		return nil, fmt.Errorf("decode required Task capabilities: %w", err)
 	}
+	if err := json.Unmarshal(agentCapabilitiesJSON, &lease.AgentAllowedCapabilities); err != nil {
+		return nil, fmt.Errorf("decode immutable Agent Capability subset: %w", err)
+	}
+	if len(lease.AgentAllowedCapabilities) == 0 {
+		return nil, errors.New("Agent Profile snapshot has no effective Capability permissions")
+	}
+	var profileBudgetDefaults map[string]int64
+	if err := json.Unmarshal(profileBudgetJSON, &profileBudgetDefaults); err != nil {
+		return nil, fmt.Errorf("decode Agent execution budget snapshot: %w", err)
+	}
+	lease.AgentBudget = executionBudgetFromProfile(profileBudgetDefaults)
 
 	var previousAgentRunID string
 	oldLeaseErr := tx.QueryRow(ctx, `
@@ -160,15 +208,15 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		INSERT INTO agent_runs (
 			id, project_id, engagement_id, task_id, agent_profile_id,
 			status, input_snapshot, prompt_version, runtime_run_id,
-			definition_version, capability_snapshot, budget_snapshot,
+			definition_version, profile_snapshot, capability_snapshot, budget_snapshot,
 			lease_generation, started_at
 		) VALUES (
 			$1, $2, $3, $4, $5, 'INITIALIZING', $6, $7, $8,
-			$7, $9::jsonb, '{}'::jsonb, $10, NOW()
+			$7, $9::jsonb, $10::jsonb, $11::jsonb, $12, NOW()
 		)
 	`, agentRunID, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		lease.AgentProfileID, inputSnapshot, profileVersion, lease.RuntimeRunID,
-		capabilitiesJSON, lease.Generation)
+		profileSnapshotJSON, agentCapabilitiesJSON, profileBudgetJSON, lease.Generation)
 	if err != nil {
 		return nil, fmt.Errorf("create Agent Run: %w", err)
 	}
@@ -429,14 +477,16 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	result.AgentRunID = lease.AgentRunID
 	result.AgentProfileID = lease.AgentProfileID
 
-	var targetRefs, requiredCapabilities, criteria, profileBudget, profileSkills []byte
+	var targetRefs, requiredCapabilities, criteria, profileBudget, profileSnapshotJSON, capabilitySnapshotJSON, budgetSnapshotJSON []byte
 	err = r.pool.QueryRow(ctx, `
 		SELECT task.id::text, task.runtime_run_id::text, task.plan_revision_id::text,
 		       task.project_id::text, task.engagement_id::text, task.title, task.description,
 		       task.domain, task.task_type, task.priority, task.suggested_agent_role,
 		       task.target_refs, task.required_capabilities, task.completion_criteria,
-		       profile.name, profile.version, profile.input_schema, profile.output_schema,
-		       profile.budget_defaults, profile.allowed_skills, engagement.authorization_id::text
+		       profile.name, profile.version, profile.description, profile.dynamic_instructions,
+		       profile.input_schema, profile.output_schema, profile.budget_defaults,
+		       agent_run.profile_snapshot, agent_run.capability_snapshot, agent_run.budget_snapshot,
+		       engagement.authorization_id::text
 		FROM tasks task
 		JOIN agent_runs agent_run ON agent_run.id = $3
 			AND agent_run.task_id = task.id AND agent_run.project_id = task.project_id
@@ -450,8 +500,9 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		&result.Task.Description, &result.Task.Domain, &result.Task.TaskType,
 		&result.Task.Priority, &result.Task.AgentRole, &targetRefs,
 		&requiredCapabilities, &criteria, &result.AgentProfileName,
-		&result.AgentProfileVersion, &result.AgentInputSchema, &result.AgentOutputSchema,
-		&profileBudget, &profileSkills, &result.AuthorizationID,
+		&result.AgentProfileVersion, &result.AgentProfileDescription, &result.AgentProfileInstructions,
+		&result.AgentInputSchema, &result.AgentOutputSchema, &profileBudget,
+		&profileSnapshotJSON, &capabilitySnapshotJSON, &budgetSnapshotJSON, &result.AuthorizationID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentTaskContext{}, ErrTaskNotFound
@@ -469,12 +520,67 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 		return AgentTaskContext{}, err
 	}
 	result.Task.Dependencies = []string{}
-	if err := json.Unmarshal(profileBudget, &result.BudgetDefaults); err != nil {
+	if len(profileSnapshotJSON) > 0 && string(profileSnapshotJSON) != "{}" {
+		var snapshot agentProfileSnapshot
+		if err := json.Unmarshal(profileSnapshotJSON, &snapshot); err != nil {
+			return AgentTaskContext{}, fmt.Errorf("decode immutable Agent Profile snapshot: %w", err)
+		}
+		if snapshot.ID != lease.AgentProfileID || snapshot.Version == "" || snapshot.Name == "" {
+			return AgentTaskContext{}, errors.New("immutable Agent Profile snapshot identity is invalid")
+		}
+		result.AgentProfileName = snapshot.Name
+		result.AgentProfileVersion = snapshot.Version
+		result.AgentProfileDescription = snapshot.Description
+		result.AgentProfileInstructions = snapshot.DynamicInstructions
+		result.AgentInputSchema = snapshot.InputSchema
+		result.AgentOutputSchema = snapshot.OutputSchema
+		if err := decodeDynamicAgentMetadata(&snapshot); err != nil {
+			return AgentTaskContext{}, fmt.Errorf("decode dynamic Agent Profile metadata: %w", err)
+		}
+		result.AgentProfileSnapshot = AgentProfileSnapshot{
+			BaseDefinition: snapshot.BaseDefinition,
+			DefinitionVersion: snapshot.BaseDefinitionVersion,
+			ProposedRole: snapshot.ProposedRole,
+			Objective: snapshot.Objective,
+			InputRequirements: snapshot.InputRequirements,
+			RequiredCapabilities: snapshot.RequiredCapabilities,
+			OutputSchema: snapshot.OutputSchema,
+		}
+		result.AgentAllowedCapabilities = append([]string(nil), snapshot.RequiredCapabilities...)
+		result.AllowedSkills = append([]string(nil), snapshot.AllowedSkills...)
+		capabilitySnapshot, err := decodeCapabilitySet(capabilitySnapshotJSON)
+		if err != nil {
+			return AgentTaskContext{}, fmt.Errorf("decode immutable Agent Capability snapshot: %w", err)
+		}
+		if !equalStringSets(result.AgentAllowedCapabilities, capabilitySnapshot) {
+			return AgentTaskContext{}, errors.New("Agent Capability snapshot does not match the immutable profile snapshot")
+		}
+		result.ExecutionLimits = make(map[string]int64, len(snapshot.BudgetDefaults))
+		for key, value := range snapshot.BudgetDefaults {
+			result.ExecutionLimits[key] = value
+		}
+		if len(budgetSnapshotJSON) > 0 && string(budgetSnapshotJSON) != "{}" {
+			if err := json.Unmarshal(budgetSnapshotJSON, &result.BudgetDefaults); err != nil {
+				return AgentTaskContext{}, fmt.Errorf("decode immutable Agent budget snapshot: %w", err)
+			}
+		} else {
+			result.BudgetDefaults = snapshot.BudgetDefaults
+		}
+	} else if err := json.Unmarshal(profileBudget, &result.BudgetDefaults); err != nil {
 		return AgentTaskContext{}, fmt.Errorf("decode Agent budget defaults: %w", err)
 	}
-	if err := json.Unmarshal(profileSkills, &result.AllowedSkills); err != nil {
-		return AgentTaskContext{}, fmt.Errorf("decode Agent Skill allowlist: %w", err)
+	if len(result.AgentAllowedCapabilities) == 0 {
+		if err := json.Unmarshal(capabilitySnapshotJSON, &result.AgentAllowedCapabilities); err != nil {
+			return AgentTaskContext{}, fmt.Errorf("decode immutable Agent Capability snapshot: %w", err)
+		}
 	}
+	if len(result.ExecutionLimits) == 0 {
+		result.ExecutionLimits = make(map[string]int64)
+		for key, value := range result.BudgetDefaults {
+			result.ExecutionLimits[key] = value
+		}
+	}
+	result.AgentBudget = executionBudgetFromProfile(result.BudgetDefaults)
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT target_type, target_value, normalized_value, constraints, scope_action

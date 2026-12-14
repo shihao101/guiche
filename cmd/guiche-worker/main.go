@@ -116,7 +116,7 @@ func run() error {
 	var kaliExecutor toolgateway.KaliExecutor
 	executorSocket := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_SOCKET"))
 	if executorSocket != "" {
-		executorClient, clientErr := dockerexec.NewUnixExecutor(executorSocket)
+		executorClient, clientErr := dockerexec.NewUnixSocketClient(executorSocket)
 		if clientErr != nil {
 			return fmt.Errorf("initialize isolated Kali executor client: %w", clientErr)
 		}

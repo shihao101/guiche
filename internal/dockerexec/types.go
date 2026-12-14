@@ -31,18 +31,23 @@ type Config struct {
 }
 
 type ExecutionInput struct {
-	RequestID string
-	ProjectID string
-	EngagementID string
-	TaskID string
-	AgentRunID string
-	ToolKey string
-	Target string
+	RequestID        string
+	ToolRunID        string
+	PolicyDecisionID string
+	TargetRef        string
+	ProjectID        string
+	EngagementID     string
+	TaskID            string
+	AgentRunID        string
+	ToolKey           string
+	Target            string
+	ResolvedIP        string
 }
 
 type ExecutionResult struct {
-	ToolKey string
-	Target string
+	ToolKey     string
+	Target      string
+	ResolvedIP  string
 	ContainerID string
 	ExitCode int
 	Stdout string

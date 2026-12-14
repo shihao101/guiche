@@ -164,6 +164,8 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 		_ = s.commitToolBudget(ctx, reservation)
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey}, err
 	}
+	request.ToolRunID = runID
+	request.PolicyDecisionID = decisionID
 	output, executeErr := handler.Execute(runCtx, request)
 	duration := time.Since(started)
 	if executeErr != nil {
@@ -182,7 +184,8 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 	evidenceRecord, err := s.evidence.Save(ctx, evidence.SaveInput{
 		ProjectID: request.ProjectID, EngagementID: request.EngagementID, TaskID: request.TaskID,
 		SourceType: "TOOL_OUTPUT", SourceRef: runID, Title: title,
-		Summary:     "Structured output from a registered read-only Tool Gateway handler.",
+		Summary: fmt.Sprintf("Structured output from registered Tool Gateway handler (effect=%s, risk=%s).",
+			definition.EffectClass, definition.RiskClass),
 		ContentType: "application/json", Content: output,
 	})
 	if err != nil {

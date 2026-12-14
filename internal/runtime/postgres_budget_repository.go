@@ -170,14 +170,15 @@ func (r *PostgresRepository) ReleaseBudget(ctx context.Context, reservationID st
 		return fmt.Errorf("begin runtime budget release: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var runID, resourceType, status string
+	var runID, projectID, resourceType, status string
+	var taskID *string
 	var amount int64
 	err = tx.QueryRow(ctx, `
-		SELECT runtime_run_id::text, resource_type, status, reserved_amount
+		SELECT runtime_run_id::text, project_id::text, task_id::text, resource_type, status, reserved_amount
 		FROM runtime_budget_reservations
 		WHERE id = $1
 		FOR UPDATE
-	`, reservationID).Scan(&runID, &resourceType, &status, &amount)
+	`, reservationID).Scan(&runID, &projectID, &taskID, &resourceType, &status, &amount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrBudgetReservationNotFound
 	}
@@ -200,6 +201,21 @@ func (r *PostgresRepository) ReleaseBudget(ctx context.Context, reservationID st
 	}
 	if counter.RowsAffected() != 1 {
 		return ErrBudgetSettlementInvalid
+	}
+	// A Task-scoped model reservation increments used_model_calls at reserve
+	// time. Releasing an unused phase must return both Task and Run quota.
+	if taskID != nil && resourceType == "MODEL_CALLS" {
+		taskUpdate, taskErr := tx.Exec(ctx, `
+			UPDATE task_budgets
+			SET used_model_calls = GREATEST(used_model_calls - $3, 0), updated_at = NOW()
+			WHERE task_id = $1 AND project_id = $2
+		`, *taskID, projectID, amount)
+		if taskErr != nil {
+			return fmt.Errorf("release Task model call quota: %w", taskErr)
+		}
+		if taskUpdate.RowsAffected() != 1 {
+			return ErrBudgetSettlementInvalid
+		}
 	}
 	command, err := tx.Exec(ctx, `
 		UPDATE runtime_budget_reservations

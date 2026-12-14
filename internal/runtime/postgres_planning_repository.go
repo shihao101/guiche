@@ -46,10 +46,10 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	result.Run = item
 	if err := r.pool.QueryRow(ctx, `
 		SELECT id::text FROM runtime_turns
-		WHERE runtime_run_id = $1 AND turn_type = 'USER_INSTRUCTION' AND status = 'RECEIVED'
+		WHERE runtime_run_id = $1 AND turn_type IN ('USER_INSTRUCTION', 'REPLAN')
 		ORDER BY turn_number DESC LIMIT 1
 	`, item.ID).Scan(&result.TurnID); err != nil {
-		return PlanningContext{}, fmt.Errorf("load initiating human turn for planner: %w", err)
+		return PlanningContext{}, fmt.Errorf("load initiating human or re-plan turn for Planner: %w", err)
 	}
 	var domains []byte
 	err = r.pool.QueryRow(ctx, `
@@ -111,20 +111,22 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 
 	profileRows, err := r.pool.Query(ctx, `
-		SELECT name, domain, description, version, requested_capabilities, budget_defaults
+		SELECT id::text, name, domain, description, version,
+		       requested_capabilities, budget_defaults, is_dynamic
 		FROM agent_profiles
 		WHERE enabled = TRUE
 		  AND (domain = ANY($1::text[]) OR domain = 'GENERAL')
-		ORDER BY domain, name
-	`, result.Domains)
+		  AND (project_id IS NULL OR (project_id = $2 AND created_by_run_id = $3))
+		ORDER BY is_dynamic, domain, name
+	`, result.Domains, item.ProjectID, item.ID)
 	if err != nil {
 		return PlanningContext{}, fmt.Errorf("load registered Agent profiles for planning: %w", err)
 	}
 	for profileRows.Next() {
 		var profile AgentProfileDefinition
 		var requestedCapabilities, budgetDefaults []byte
-		if err := profileRows.Scan(&profile.Name, &profile.Domain, &profile.Description,
-			&profile.Version, &requestedCapabilities, &budgetDefaults); err != nil {
+		if err := profileRows.Scan(&profile.ID, &profile.Name, &profile.Domain, &profile.Description,
+			&profile.Version, &requestedCapabilities, &budgetDefaults, &profile.IsDynamic); err != nil {
 			profileRows.Close()
 			return PlanningContext{}, fmt.Errorf("scan Agent profile definition: %w", err)
 		}
@@ -155,12 +157,15 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 		JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
 		JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
 		WHERE capability.enabled = TRUE
-		  AND capability.effect_class = 'READ_ONLY'
-		  AND capability.risk_class = 'R0'
+		  AND (
+		      (capability.effect_class = 'READ_ONLY' AND capability.risk_class = 'R0')
+		      OR
+		      (capability.effect_class = 'CONTROLLED_ACTIVE' AND capability.risk_class = 'R1')
+		  )
 		ORDER BY capability.capability_key
 	`)
 	if err != nil {
-		return PlanningContext{}, fmt.Errorf("load registered read-only Capability definitions: %w", err)
+		return PlanningContext{}, fmt.Errorf("load registered R0/R1 Capability definitions: %w", err)
 	}
 	for capabilityRows.Next() {
 		var capability PlanningCapabilityDefinition
@@ -177,7 +182,10 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 	capabilityRows.Close()
 	if len(result.AvailableCapabilities) == 0 {
-		return PlanningContext{}, fmt.Errorf("%w: no active read-only Capability implementation is registered", ErrPlanInvalid)
+		return PlanningContext{}, fmt.Errorf("%w: no supported R0/R1 Capability implementation is registered", ErrPlanInvalid)
+	}
+	if err := r.populatePlanningHistory(ctx, &result); err != nil {
+		return PlanningContext{}, fmt.Errorf("load prior execution state for adaptive planning: %w", err)
 	}
 	return result, nil
 }
@@ -255,6 +263,11 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 		if task.SuggestedAgentRole == "" {
 			return fmt.Errorf("%w: task must reference a registered base Agent role", ErrPlanInvalid)
 		}
+		if task.DynamicAgent != nil {
+			if err := validateAgentCreationProposal(planning, task); err != nil {
+				return fmt.Errorf("%w: dynamic Agent proposal for task %s: %v", ErrPlanInvalid, task.TemporaryID, err)
+			}
+		}
 		requiredCapabilitiesJSON, err := json.Marshal(task.RequiredCapabilities)
 		if err != nil {
 			return fmt.Errorf("%w: cannot encode required Agent capabilities", ErrPlanInvalid)
@@ -265,8 +278,9 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 				SELECT 1 FROM agent_profiles
 				WHERE name = $1 AND enabled = TRUE AND domain IN ($2, 'GENERAL')
 				  AND requested_capabilities @> $3::jsonb
+				  AND (project_id IS NULL OR (project_id = $4 AND created_by_run_id = $5))
 			)
-		`, task.SuggestedAgentRole, domain, requiredCapabilitiesJSON).Scan(&profileEnabled)
+		`, task.SuggestedAgentRole, domain, requiredCapabilitiesJSON, planning.Run.ProjectID, planning.Run.ID).Scan(&profileEnabled)
 		if err != nil {
 			return fmt.Errorf("validate base Agent profile: %w", err)
 		}
@@ -279,14 +293,18 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 				SELECT EXISTS (
 					SELECT 1 FROM capabilities
 					WHERE capability_key = $1 AND enabled = TRUE
-					  AND effect_class = 'READ_ONLY'
+					  AND (
+					      (effect_class = 'READ_ONLY' AND risk_class = 'R0')
+					      OR
+					      (effect_class = 'CONTROLLED_ACTIVE' AND risk_class = 'R1')
+					  )
 				)
 			`, key).Scan(&registered)
 			if err != nil {
 				return fmt.Errorf("validate capability %s: %w", key, err)
 			}
 			if !registered {
-				return fmt.Errorf("%w: capability %s is not enabled for read-only planning", ErrPlanInvalid, key)
+				return fmt.Errorf("%w: capability %s is not enabled for the supported R0/R1 planning scope", ErrPlanInvalid, key)
 			}
 		}
 		dependencies[tempID] = append([]string(nil), task.Dependencies...)
@@ -460,6 +478,98 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		return PlanRevision{}, nil, fmt.Errorf("persist plan revision: %w", err)
 	}
 
+	dynamicAgentNames := make(map[string]string)
+	for _, task := range proposal.Tasks {
+		if task.DynamicAgent == nil {
+			continue
+		}
+		profileProposal := *task.DynamicAgent
+		profileName, creationKey, err := dynamicAgentProfileIdentity(lease.Run.ID, task.TemporaryID, profileProposal)
+		if err != nil {
+			return PlanRevision{}, nil, err
+		}
+		profileID, err := identity.NewUUID()
+		if err != nil {
+			return PlanRevision{}, nil, err
+		}
+
+		var baseProfileID, baseVersion, baseDescription string
+		var inputSchema, outputSchema, allowedSkills, baseBudgetJSON []byte
+		baseCapabilitiesJSON, err := json.Marshal(dynamicProfileCapabilities(profileProposal))
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent base Capability set: %w", err)
+		}
+		if err := tx.QueryRow(ctx, `
+			SELECT id::text, version, description, input_schema, output_schema,
+			       allowed_skills, budget_defaults
+			FROM agent_profiles
+			WHERE name = $1 AND project_id IS NULL AND is_dynamic = FALSE AND enabled = TRUE
+			  AND domain IN ($2, 'GENERAL')
+			  AND requested_capabilities @> $3::jsonb
+			FOR SHARE
+		`, task.SuggestedAgentRole, strings.ToUpper(task.Domain), baseCapabilitiesJSON).Scan(
+			&baseProfileID, &baseVersion, &baseDescription, &inputSchema, &outputSchema,
+			&allowedSkills, &baseBudgetJSON,
+		); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("revalidate dynamic Agent base Definition %s: %w", task.SuggestedAgentRole, err)
+		}
+		var baseBudget map[string]int64
+		if err := json.Unmarshal(baseBudgetJSON, &baseBudget); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("decode base Agent budget defaults: %w", err)
+		}
+		if baseBudget == nil {
+			baseBudget = make(map[string]int64)
+		}
+		for key, requested := range profileProposal.BudgetDefaults {
+			limit, exists := baseBudget[key]
+			if !exists || requested < 0 || requested > limit {
+				return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent budget exceeds base Definition", ErrPlanInvalid)
+			}
+			baseBudget[key] = requested
+		}
+		budgetJSON, err := json.Marshal(baseBudget)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent budget: %w", err)
+		}
+		capabilityJSON, err := json.Marshal(dynamicProfileCapabilities(profileProposal))
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent capabilities: %w", err)
+		}
+		instructionsJSON, err := json.Marshal(map[string]any{
+			"proposed_role": profileProposal.ProposedRole,
+			"objective": profileProposal.Objective,
+			"input_requirements": profileProposal.InputRequirements,
+		})
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode dynamic Agent input requirements: %w", err)
+		}
+		description := fmt.Sprintf("%s Dynamic specialization of %s. Role: %s. Objective: %s",
+			baseDescription, task.SuggestedAgentRole, profileProposal.ProposedRole, profileProposal.Objective)
+		version := baseVersion + "-dynamic-" + creationKey[:12]
+		var persistedName string
+		err = tx.QueryRow(ctx, `
+			INSERT INTO agent_profiles (
+				id, name, domain, description, version, input_schema, output_schema,
+				allowed_skills, requested_capabilities, budget_defaults, enabled,
+				project_id, created_by_run_id, base_profile_id, creation_key,
+				is_dynamic, dynamic_instructions
+			) VALUES (
+				$1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
+				$10::jsonb, TRUE, $11, $12, $13, $14, TRUE, $15::text
+			)
+			ON CONFLICT (project_id, created_by_run_id, creation_key) WHERE is_dynamic = TRUE
+			DO UPDATE SET enabled = TRUE, updated_at = NOW()
+			RETURNING name
+		`, profileID, profileName, strings.ToUpper(task.Domain), description, version,
+			inputSchema, outputSchema, allowedSkills, capabilityJSON, budgetJSON,
+			lease.Run.ProjectID, lease.Run.ID, baseProfileID, creationKey, string(instructionsJSON),
+		).Scan(&persistedName)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist dynamic Agent Profile for task %s: %w", task.TemporaryID, err)
+		}
+		dynamicAgentNames[task.TemporaryID] = persistedName
+	}
+
 	taskIDs := make(map[string]string, len(proposal.Tasks))
 	planned := make([]PlannedTask, 0, len(proposal.Tasks))
 	for _, task := range proposal.Tasks {
@@ -469,6 +579,10 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		}
 		taskIDs[task.TemporaryID] = taskID
 		priority, _ := priorityValue(task.Priority)
+		agentRole := task.SuggestedAgentRole
+		if dynamicName, ok := dynamicAgentNames[task.TemporaryID]; ok {
+			agentRole = dynamicName
+		}
 		capabilitiesJSON, _ := json.Marshal(task.RequiredCapabilities)
 		criteriaJSON, _ := json.Marshal(task.CompletionCriteria)
 		targetRefsJSON, _ := json.Marshal(task.TargetRefs)
@@ -488,35 +602,66 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 				$10, $11, $12, $13, $14, $15, 'AI_ORCHESTRATOR'
 			)
 		`, taskID, lease.Run.ProjectID, lease.Run.EngagementID, lease.Run.ID, revisionID,
-			task.Title, task.Description, strings.ToUpper(task.Domain), task.SuggestedAgentRole,
+			task.Title, task.Description, strings.ToUpper(task.Domain), agentRole,
 			targetRefsJSON, capabilitiesJSON, criteriaJSON, status, priority, taskPlan)
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist planned task %s: %w", task.TemporaryID, err)
 		}
+		var profileBudgetJSON []byte
+		if err := tx.QueryRow(ctx, `
+			SELECT budget_defaults
+			FROM agent_profiles
+			WHERE name = $1 AND enabled = TRUE AND domain IN ($2, 'GENERAL')
+			  AND (project_id IS NULL OR (project_id = $3 AND created_by_run_id = $4))
+			FOR SHARE
+		`, agentRole, strings.ToUpper(task.Domain), lease.Run.ProjectID, lease.Run.ID).Scan(&profileBudgetJSON); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("load Agent execution budget for %s: %w", agentRole, err)
+		}
+		var profileBudgetDefaults map[string]int64
+		if err := json.Unmarshal(profileBudgetJSON, &profileBudgetDefaults); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("decode Agent execution budget for %s: %w", agentRole, err)
+		}
+		limits := executionBudgetFromProfile(profileBudgetDefaults)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO task_budgets (
 				task_id, project_id, max_duration_seconds, max_iterations,
 				max_tool_calls, max_model_calls, max_retries, max_concurrency,
 				max_output_bytes, max_cpu_millis, max_memory_bytes, max_disk_bytes
-			) VALUES ($1, $2, 900, 4, 12, 8, 2, 1, 8388608, 120000, 536870912, 104857600)
-		`, taskID, lease.Run.ProjectID)
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 120000, 536870912, 104857600)
+		`, taskID, lease.Run.ProjectID, limits.MaxDurationSeconds, limits.MaxIterations,
+			limits.MaxToolCalls, limits.MaxModelCalls, limits.MaxRetries,
+			limits.MaxConcurrency, limits.MaxOutputBytes)
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
 		}
-		for criterionIndex, criterion := range task.CompletionCriteria {
+		for _, criterion := range task.CompletionCriteria {
 			coverageID, err := identity.NewUUID()
 			if err != nil {
 				return PlanRevision{}, nil, err
 			}
+			stableKey := coverageTestCaseKey(task.Domain, task.TargetRefs, criterion)
 			_, err = tx.Exec(ctx, `
 				INSERT INTO coverage_items (
 					id, project_id, engagement_id, domain, category,
 					test_dimension, test_case_key, description, priority,
 					status, latest_task_id
 				) VALUES ($1, $2, $3, $4, 'AI_TASK_CRITERION', $5, $6, $5, $7, 'PLANNED', $8)
+				ON CONFLICT (engagement_id, asset_id, domain, category, test_case_key)
+				DO UPDATE SET
+					description = EXCLUDED.description,
+					latest_task_id = EXCLUDED.latest_task_id,
+					status = CASE
+						WHEN coverage_items.status IN ('TESTED_NO_ISSUE', 'CANDIDATE_FOUND', 'CONFIRMED', 'NOT_APPLICABLE', 'EXCLUDED')
+							THEN coverage_items.status
+						ELSE 'PLANNED'
+					END,
+					blocker_reason = CASE
+						WHEN coverage_items.status IN ('BLOCKED', 'NOT_TESTED') THEN coverage_items.blocker_reason
+						ELSE NULL
+					END,
+					updated_at = NOW()
 			`, coverageID, lease.Run.ProjectID, lease.Run.EngagementID,
-					strings.ToUpper(task.Domain), criterion,
-					fmt.Sprintf("%s:%d", taskID, criterionIndex+1), priority, taskID)
+					strings.ToUpper(task.Domain), criterion, stableKey, priority, taskID)
 			if err != nil {
 				return PlanRevision{}, nil, fmt.Errorf("persist coverage criterion for %s: %w", task.TemporaryID, err)
 			}
@@ -525,7 +670,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 			ID: taskID, RuntimeRunID: lease.Run.ID, PlanRevisionID: revisionID,
 			ProjectID: lease.Run.ProjectID, EngagementID: lease.Run.EngagementID,
 			Title: task.Title, Description: task.Description, Domain: strings.ToUpper(task.Domain),
-			TaskType: "AI_PLANNED", Priority: priority, AgentRole: task.SuggestedAgentRole,
+			TaskType: "AI_PLANNED", Priority: priority, AgentRole: agentRole,
 			RequiredCapabilities: task.RequiredCapabilities, CompletionCriteria: task.CompletionCriteria,
 			Dependencies: task.Dependencies, TargetRefs: task.TargetRefs,
 		})

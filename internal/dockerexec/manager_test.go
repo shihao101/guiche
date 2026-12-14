@@ -3,6 +3,7 @@ package dockerexec
 import (
 	"context"
 	"errors"
+	"net"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -66,28 +67,87 @@ func testConfig(t *testing.T) Config {
 
 func validExecutionInput() ExecutionInput {
 	return ExecutionInput{
-		RequestID:    "11111111-1111-4111-8111-111111111111",
-		ProjectID:    "22222222-2222-4222-8222-222222222222",
-		EngagementID: "33333333-3333-4333-8333-333333333333",
-		TaskID:       "44444444-4444-4444-8444-444444444444",
-		AgentRunID:   "55555555-5555-4555-8555-555555555555",
-		ToolKey:      "builtin.kali.nmap_tcp_fingerprint",
-		Target:       "Example.Test",
+		RequestID:        "11111111-1111-4111-8111-111111111111",
+		ToolRunID:        "66666666-6666-4666-8666-666666666666",
+		PolicyDecisionID: "77777777-7777-4777-8777-777777777777",
+		TargetRef:        "IP:192.0.2.10",
+		ProjectID:        "22222222-2222-4222-8222-222222222222",
+		EngagementID:     "33333333-3333-4333-8333-333333333333",
+		TaskID:           "44444444-4444-4444-8444-444444444444",
+		AgentRunID:       "55555555-5555-4555-8555-555555555555",
+		ToolKey:          "builtin.kali.nmap_tcp_fingerprint",
+		Target:           "192.0.2.10",
+		ResolvedIP:       "192.0.2.10",
+	}
+}
+
+func TestManagerPreparePinsExactlyOneIPv4AddressForDomain(t *testing.T) {
+	t.Parallel()
+	manager, err := NewManagerWithEngine(testConfig(t), &fakeEngine{})
+	if err != nil {
+		t.Fatalf("NewManagerWithEngine: %v", err)
+	}
+	manager.lookupIPv4 = func(_ context.Context, host string) ([]net.IP, error) {
+		if host != "example.test" {
+			t.Fatalf("resolver host = %q, want example.test", host)
+		}
+		return []net.IP{net.ParseIP("192.0.2.10").To4()}, nil
+	}
+	input := validExecutionInput()
+	input.TargetRef = "DOMAIN:example.test"
+	input.Target = "example.test"
+	input.ResolvedIP = ""
+	prepared, err := manager.Prepare(context.Background(), input)
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if prepared.ResolvedIP != "192.0.2.10" {
+		t.Fatalf("pinned IPv4 = %q, want 192.0.2.10", prepared.ResolvedIP)
+	}
+}
+
+func TestManagerPrepareRejectsAmbiguousOrUnusableDNSAnswers(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		ips []net.IP
+	}{
+		{name: "multiple addresses", ips: []net.IP{net.ParseIP("192.0.2.10").To4(), net.ParseIP("192.0.2.11").To4()}},
+		{name: "no addresses", ips: nil},
+		{name: "only IPv6", ips: []net.IP{net.ParseIP("2001:db8::1")}},
+		{name: "unspecified", ips: []net.IP{net.ParseIP("0.0.0.0").To4()}},
+		{name: "multicast", ips: []net.IP{net.ParseIP("224.0.0.1").To4()}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := NewManagerWithEngine(testConfig(t), &fakeEngine{})
+			if err != nil {
+				t.Fatalf("NewManagerWithEngine: %v", err)
+			}
+			manager.lookupIPv4 = func(context.Context, string) ([]net.IP, error) { return tc.ips, nil }
+			input := validExecutionInput()
+			input.TargetRef = "DOMAIN:example.test"
+			input.Target = "example.test"
+			input.ResolvedIP = ""
+			if _, err := manager.Prepare(context.Background(), input); !errors.Is(err, ErrInvalidExecution) {
+				t.Fatalf("Prepare error = %v, want ErrInvalidExecution", err)
+			}
+		})
 	}
 }
 
 func TestBuildCommandUsesFixedBoundedProfile(t *testing.T) {
-	command, target, err := buildCommand("builtin.kali.nmap_tcp_fingerprint", "Example.Test.")
+	command, target, err := buildCommand("builtin.kali.nmap_tcp_fingerprint", "192.0.2.10")
 	if err != nil {
 		t.Fatalf("buildCommand returned error: %v", err)
 	}
-	if target != "example.test" {
-		t.Fatalf("target = %q, want example.test", target)
+	if target != "192.0.2.10" {
+		t.Fatalf("target = %q, want 192.0.2.10", target)
 	}
 	want := []string{
 		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3",
 		"--top-ports", "100", "--max-retries", "1",
-		"--host-timeout", "25s", "--reason", "-oX", "-", "example.test",
+		"--host-timeout", "25s", "--reason", "-oX", "-", "192.0.2.10",
 	}
 	if !reflect.DeepEqual(command, want) {
 		t.Fatalf("command = %#v, want %#v", command, want)
@@ -97,12 +157,15 @@ func TestBuildCommandUsesFixedBoundedProfile(t *testing.T) {
 func TestBuildCommandRejectsUntrustedTargetsAndTools(t *testing.T) {
 	targets := []string{
 		"https://example.test",
+		"example.test",
 		"example.test;id",
 		"example.test/../../etc/passwd",
 		"127.0.0.1/24",
 		"bad host.test",
 		"bad..host.test",
 		"2001:db8::1",
+		"0.0.0.0",
+		"224.0.0.1",
 	}
 	for _, target := range targets {
 		t.Run(target, func(t *testing.T) {
@@ -111,7 +174,7 @@ func TestBuildCommandRejectsUntrustedTargetsAndTools(t *testing.T) {
 			}
 		})
 	}
-	if _, _, err := buildCommand("agent.supplied.shell", "example.test"); !errors.Is(err, ErrInvalidExecution) {
+	if _, _, err := buildCommand("agent.supplied.shell", "192.0.2.10"); !errors.Is(err, ErrInvalidExecution) {
 		t.Fatalf("arbitrary tool key was not rejected: %v", err)
 	}
 }
@@ -138,7 +201,7 @@ func TestManagerExecuteUsesIsolatedContainerAndCleansUp(t *testing.T) {
 	if !reflect.DeepEqual(engine.created.Command, []string{
 		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3",
 		"--top-ports", "100", "--max-retries", "1",
-		"--host-timeout", "25s", "--reason", "-oX", "-", "example.test",
+		"--host-timeout", "25s", "--reason", "-oX", "-", "192.0.2.10",
 	}) {
 		t.Fatalf("unexpected container command: %#v", engine.created.Command)
 	}
@@ -146,7 +209,7 @@ func TestManagerExecuteUsesIsolatedContainerAndCleansUp(t *testing.T) {
 		engine.created.PidsLimit != 256 || engine.created.Network != "guiche-test-egress" {
 		t.Fatalf("unexpected container restrictions: %#v", engine.created)
 	}
-	if result.Stdout != "<nmaprun />" || result.Target != "example.test" || result.ExitCode != 0 {
+	if result.Stdout != "<nmaprun />" || result.Target != "192.0.2.10" || result.ExitCode != 0 {
 		t.Fatalf("unexpected execution result: %#v", result)
 	}
 }
@@ -154,7 +217,7 @@ func TestManagerExecuteUsesIsolatedContainerAndCleansUp(t *testing.T) {
 func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 	input := validExecutionInput()
 	input.TaskID = "not-a-uuid"
-	if !errors.Is(validateExecution(input), ErrInvalidExecution) {
+	if !errors.Is(validateExecutionRequest(input), ErrInvalidExecution) {
 		t.Fatal("invalid task id must be rejected")
 	}
 }
