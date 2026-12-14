@@ -580,6 +580,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 			result.ExecutionLimits[key] = value
 		}
 	}
+	result.AgentBudget = executionBudgetFromProfile(result.BudgetDefaults)
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT target_type, target_value, normalized_value, constraints, scope_action
