@@ -12,20 +12,20 @@ import (
 
 // Config contains non-secret settings required to start the Guiche API process.
 type Config struct {
-	Environment       string
-	ServiceName       string
-	Version           string
-	BuildID           string
-	HTTPAddr          string
-	DatabaseURL       string
+	Environment         string
+	ServiceName         string
+	Version             string
+	BuildID             string
+	HTTPAddr            string
+	DatabaseURL         string
 	ProjectStorageRoots []string
-	AuthHMACKey       []byte
-	CookieSecure      bool
-	ReadHeaderTimeout time.Duration
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	ShutdownTimeout   time.Duration
+	AuthHMACKey         []byte
+	CookieSecure        bool
+	ReadHeaderTimeout   time.Duration
+	ReadTimeout         time.Duration
+	WriteTimeout        time.Duration
+	IdleTimeout         time.Duration
+	ShutdownTimeout     time.Duration
 }
 
 type lookupEnv func(string) (string, bool)
@@ -38,20 +38,20 @@ func Load() (Config, error) {
 // LoadFromLookup makes environment parsing deterministic and testable.
 func LoadFromLookup(lookup lookupEnv) (Config, error) {
 	cfg := Config{
-		Environment:       valueOr(lookup, "GQ_ENV", "development"),
-		ServiceName:       valueOr(lookup, "GQ_SERVICE_NAME", "guiche-api"),
-		Version:           valueOr(lookup, "GQ_VERSION", "dev"),
-		BuildID:           valueOr(lookup, "GQ_BUILD_ID", "local"),
-		HTTPAddr:          valueOr(lookup, "GQ_HTTP_ADDR", "127.0.0.1:8080"),
-		DatabaseURL:       valueOr(lookup, "GQ_DATABASE_URL", ""),
+		Environment:         valueOr(lookup, "GQ_ENV", "development"),
+		ServiceName:         valueOr(lookup, "GQ_SERVICE_NAME", "guiche-api"),
+		Version:             valueOr(lookup, "GQ_VERSION", "dev"),
+		BuildID:             valueOr(lookup, "GQ_BUILD_ID", "local"),
+		HTTPAddr:            valueOr(lookup, "GQ_HTTP_ADDR", "127.0.0.1:8080"),
+		DatabaseURL:         valueOr(lookup, "GQ_DATABASE_URL", ""),
 		ProjectStorageRoots: filepath.SplitList(valueOr(lookup, "GQ_PROJECT_STORAGE_ROOTS", "./data/projects")),
-		AuthHMACKey:       []byte(valueOr(lookup, "GQ_AUTH_HMAC_KEY", "")),
-		CookieSecure:      cfgCookieSecure(lookup, valueOr(lookup, "GQ_ENV", "development") == "production"),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		ShutdownTimeout:   20 * time.Second,
+		AuthHMACKey:         []byte(valueOr(lookup, "GQ_AUTH_HMAC_KEY", "")),
+		CookieSecure:        cfgCookieSecure(lookup, valueOr(lookup, "GQ_ENV", "development") == "production"),
+		ReadHeaderTimeout:   5 * time.Second,
+		ReadTimeout:         15 * time.Second,
+		WriteTimeout:        30 * time.Second,
+		IdleTimeout:         60 * time.Second,
+		ShutdownTimeout:     20 * time.Second,
 	}
 
 	var err error

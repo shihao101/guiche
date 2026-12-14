@@ -125,9 +125,9 @@ func (h *projectRoutes) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item, err := h.projects.UpdateProject(r.Context(), project.UpdateProjectInput{
-		ProjectID: r.PathValue("projectID"),
-		UserID: session.UserID,
-		Name: input.Name,
+		ProjectID:   r.PathValue("projectID"),
+		UserID:      session.UserID,
+		Name:        input.Name,
 		Description: input.Description,
 	})
 	if err != nil {
@@ -163,11 +163,11 @@ func (h *projectRoutes) createEngagement(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	item, err := h.projects.CreateEngagement(r.Context(), session.UserID, project.CreateEngagementInput{
-		ProjectID: r.PathValue("projectID"),
-		Name: request.Name,
-		Description: request.Description,
+		ProjectID:       r.PathValue("projectID"),
+		Name:            request.Name,
+		Description:     request.Description,
 		AuthorizationID: request.AuthorizationID,
-		Domains: request.Domains,
+		Domains:         request.Domains,
 	})
 	if err != nil {
 		h.writeError(w, r, "create engagement", err)

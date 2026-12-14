@@ -11,9 +11,9 @@ import (
 )
 
 var (
-	ErrForbidden       = errors.New("project operation is not permitted")
-	ErrNotFound        = errors.New("project or workspace not found")
-	ErrInvalidInput    = errors.New("invalid project input")
+	ErrForbidden    = errors.New("project operation is not permitted")
+	ErrNotFound     = errors.New("project or workspace not found")
+	ErrInvalidInput = errors.New("invalid project input")
 )
 
 type Service struct {

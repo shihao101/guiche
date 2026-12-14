@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/shihao101/guiche/internal/auth"
-	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/platform/config"
+	"github.com/shihao101/guiche/internal/project"
 )
 
 type BuildInfo struct {
