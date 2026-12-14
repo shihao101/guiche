@@ -40,11 +40,12 @@ func (r *PostgresRepository) CreateCaptchaChallenge(
 	id string,
 	answerHash []byte,
 	clientBindingHash []byte,
+	imagePNG []byte,
 	ipAddress string,
 	ttl time.Duration,
 	maxAttempts int,
 ) error {
-	if id == "" || len(answerHash) != 32 || len(clientBindingHash) != 32 {
+	if id == "" || len(answerHash) != 32 || len(clientBindingHash) != 32 || len(imagePNG) == 0 || len(imagePNG) > 65536 {
 		return errors.New("invalid CAPTCHA challenge persistence input")
 	}
 	if ttl <= 0 || maxAttempts < 1 || maxAttempts > 10 {
@@ -60,15 +61,41 @@ func (r *PostgresRepository) CreateCaptchaChallenge(
 
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO auth_captcha_challenges (
-			id, answer_hash, client_binding_hash, ip_address,
+			id, answer_hash, client_binding_hash, image_png, ip_address,
 			expires_at, max_attempts
 		)
-		VALUES ($1, $2, $3, $4, NOW() + ($5 * INTERVAL '1 second'), $6)
-	`, id, answerHash, clientBindingHash, ipValue, int64(ttl.Seconds()), maxAttempts)
+		VALUES ($1, $2, $3, $4, $5, NOW() + ($6 * INTERVAL '1 second'), $7)
+	`, id, answerHash, clientBindingHash, imagePNG, ipValue, int64(ttl.Seconds()), maxAttempts)
 	if err != nil {
 		return fmt.Errorf("create CAPTCHA challenge: %w", err)
 	}
 	return nil
+}
+
+// GetCaptchaImage exposes only a pending, unexpired challenge image.
+func (r *PostgresRepository) GetCaptchaImage(ctx context.Context, id string) ([]byte, error) {
+	if id == "" {
+		return nil, errors.New("CAPTCHA challenge ID is required")
+	}
+	var imagePNG []byte
+	err := r.pool.QueryRow(ctx, `
+		SELECT image_png
+		FROM auth_captcha_challenges
+		WHERE id = $1
+		  AND consumed_at IS NULL
+		  AND attempts < max_attempts
+		  AND expires_at > NOW()
+	`, id).Scan(&imagePNG)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load CAPTCHA image: %w", err)
+	}
+	if len(imagePNG) == 0 {
+		return nil, nil
+	}
+	return imagePNG, nil
 }
 
 // ConsumeCaptchaChallenge serializes concurrent attempts with SELECT FOR UPDATE.
