@@ -2,12 +2,13 @@
 
 | 编号 | 问题 | 影响 | 状态 | 处理计划 |
 |---|---|---|---|---|
-| GQ-KNOWN-001 | Workspace / Project 等业务 Repository 和 API 尚未实现 | 业务工作台无法创建和管理项目 | OPEN | 先完成用户与 Workspace/Project 关系查询，再实现项目 API 与资源归属隔离 |
-| GQ-KNOWN-002 | 认证 HTTP 路由已写入，完整闭环尚待实测 | 尚不能宣称浏览器登录已验收 | OPEN | 通过 PostgreSQL 18 集成测试、登录成功/失败、Session 恢复、CSRF 和浏览器 E2E |
-| GQ-KNOWN-003 | Web UI 仅为纵向布局骨架 | 不能执行真实项目和 Agent 操作 | OPEN | 真实 API / SSE 联调 |
-| GQ-KNOWN-004 | npm package-lock.json 尚未提交 | 前端依赖可复现安装仍未完成 | OPEN | Node 26 工作流通过后提交 lockfile |
-| GQ-KNOWN-005 | 当前研发分支尚无绿色 CI 验收结论 | Go / Web / Python / PG18 尚未确认 | OPEN | 已将 work/v1.0-foundation 加入 push CI；读取 Actions jobs/logs 并修复 |
-| GQ-KNOWN-006 | Docker Manager 与 Tool Gateway 尚未实现 | 不开放真实工具执行 | OPEN | P10-P12 安全门禁完整验收 |
-| GQ-KNOWN-007 | go.sum 尚未提交 | Go 依赖校验文件缺失 | OPEN | Go 1.27.5 工作流通过后提交 go.sum |
-| GQ-KNOWN-008 | Migration 尚未在 PostgreSQL 18 真实执行 | DDL 当前只完成静态编写 | OPEN | PostgreSQL 18 integration workflow 通过后再标记 VERIFIED |
-| GQ-KNOWN-009 | 当前容器只有 Go 1.23 / Node 22，无 Docker / psql | 无法在该容器本地完成目标版本全栈构建与数据库验证 | BLOCKED | 使用已配置的 Actions Go 1.27.5 / Node 26 / PostgreSQL 18 环境 |
+| GQ-KNOWN-001 | Workspace / Project / Engagement 的完整浏览器操作链仍未 E2E | 无法确认用户能在真实部署中完成项目全生命周期 | OPEN | 使用真实 PostgreSQL 与浏览器完成创建、修改、暂停、删除和隔离测试 |
+| GQ-KNOWN-002 | 认证 API 已实现但浏览器登录全链路尚未验收 | 不能宣称登录模块 VERIFIED | OPEN | 完成 CAPTCHA、Argon2id 登录、Session 恢复、CSRF 登出和速率限制 E2E |
+| GQ-KNOWN-003 | 三栏 AI 指挥中心、事件流及 SSE 续传仍需完整联调 | 无法确认用户指令、Agent 事件、证据和产物实时可见 | OPEN | 完成真实 API/SSE 浏览器 E2E |
+| GQ-KNOWN-004 | 六大领域主动能力尚不完整 | 不能宣称 Web/API/云/APP/小程序/LLM 全部达到实战主动测试能力 | OPEN | 按领域完成已注册 Capability、Tool、授权策略、Evidence 与 Coverage 验收 |
+| GQ-KNOWN-005 | 当前只有一个受限 Kali TCP Top-100 指纹能力 | 不等于通用 Kali 工具链或可按需安装任意 Tool | OPEN | 实现受控 Tool Manager、工具来源校验、版本锁定、Environment Revision 和更多固定工具适配器 |
+| GQ-KNOWN-006 | 动态 Agent 目前是项目/Run 作用域专业化 Profile，不支持递归子 Agent 委派 | 23 号及 11 号规范中的完整 Agent 生命周期尚未完成 | OPEN | 实现父子 Agent Run 关系、深度/数量/并发预算、消息传递、取消和孤儿回收 |
+| GQ-KNOWN-007 | Docker/Kali 真实主机部署尚未完成独立验收 | GitHub CI 不能代替真实 Docker Engine 与 Kali 镜像执行 | OPEN | 在隔离自有靶场执行并保存镜像摘要、容器配置、工具输出和清理证据 |
+| GQ-KNOWN-008 | 动态预算映射和原子模型调用预留刚加入当前 HEAD | Profile 限额能否在 PG18 并发条件下完整执行尚待本轮 CI/压力测试 | PENDING | 复验模型/工具次数、执行时长、输出大小和并发竞争 |
+| GQ-KNOWN-009 | Draft PR #7 尚未合并；当前 HEAD 的完整流水线尚未结束 | 不可发布或宣称 V1.0 完成 | OPEN | 完成本轮 CI、安全审查与真实环境 E2E，再评审是否合并 |
+| GQ-KNOWN-010 | 代理、直连与容器出站观测的真实 E2E 未完成 | 容器网络连通不等于测试授权；也不能宣称所有脚本内部流量都已强制授权 | OPEN | 完成代理脱敏、网络路径审计和明确能力边界验证 |
