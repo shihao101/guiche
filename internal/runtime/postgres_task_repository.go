@@ -598,9 +598,6 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err != nil {
 		return fmt.Errorf("persist failed Agent Run: %w", err)
 	}
-	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID); err != nil {
-		return err
-	}
 	_, err = tx.Exec(ctx, `
 		UPDATE runtime_runs
 		SET status = 'FAILED', last_error_code = $2,
@@ -609,6 +606,9 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	`, lease.RuntimeRunID, errorCode, errorSummary, lease.ProjectID)
 	if err != nil {
 		return fmt.Errorf("mark Runtime Run failed: %w", err)
+	}
+	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID); err != nil {
+		return err
 	}
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_FAILED", "Agent Task 执行失败，Runtime 已停止继续派发。",
