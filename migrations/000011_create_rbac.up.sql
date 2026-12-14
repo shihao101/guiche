@@ -141,6 +141,24 @@ CREATE TRIGGER trg_builtin_role_identity
 BEFORE UPDATE ON roles
 FOR EACH ROW EXECUTE FUNCTION protect_builtin_role_identity();
 
+CREATE FUNCTION prevent_builtin_role_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $
+BEGIN
+    IF OLD.is_builtin THEN
+        RAISE EXCEPTION 'built-in roles cannot be deleted'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN OLD;
+END;
+$;
+
+CREATE TRIGGER trg_builtin_role_delete
+BEFORE DELETE ON roles
+FOR EACH ROW EXECUTE FUNCTION prevent_builtin_role_delete();
+
+
 -- Seed stable permissions used by built-in roles. Custom permissions remain additive.
 INSERT INTO permissions(id, permission_key, description) VALUES
 ('91000000-0000-4000-8000-000000000001', 'platform.users.read', '查看平台用户'),
@@ -161,6 +179,7 @@ INSERT INTO permissions(id, permission_key, description) VALUES
 ('91000000-0000-4000-8000-000000000016', 'project.manage', '管理 Project 和成员'),
 ('91000000-0000-4000-8000-000000000017', 'project.delete', '删除 Project'),
 ('91000000-0000-4000-8000-000000000018', 'assessment.manage', '管理测试活动与授权'),
+('91000000-0000-4000-8000-000000000026', 'assessment.read', '查看测试活动与任务'),
 ('91000000-0000-4000-8000-000000000019', 'assessment.execute', '发起授权范围内的安全评估'),
 ('91000000-0000-4000-8000-000000000020', 'asset.read', '查看资产'),
 ('91000000-0000-4000-8000-000000000021', 'finding.read', '查看漏洞发现'),
