@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from "react";
 import * as authApi from "./auth-api";
 import type { AuthUser } from "./auth-api";
+import { AuthApiError } from "./auth-api";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated" | "unavailable";
 
@@ -61,7 +62,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    await authApi.logout();
+    try {
+      await authApi.logout();
+    } catch (reason) {
+      if (!(reason instanceof AuthApiError) || reason.status !== 401) {
+        throw reason;
+      }
+    }
     setUser(null);
     setStatus("unauthenticated");
   }, []);
