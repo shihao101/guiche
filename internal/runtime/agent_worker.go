@@ -199,8 +199,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 	planRequest, err := buildAgentPlanRequest(taskContext, model, planRequestID, evidenceItems)
 	if err != nil {
+		_ = w.repository.ReleaseBudget(ctx, planReservation.CallID)
 		_ = w.repository.ReleaseBudget(ctx, planReservation.TokenID)
-		_ = w.repository.ReleaseBudget(ctx, planReservation.TokenID+"-tokens")
 		_ = w.repository.FailTask(context.Background(), lease, "AGENT_PLAN_INPUT_INVALID", err.Error())
 		return err
 	}
@@ -226,6 +226,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 
 	toolResults := make([]agentToolResult, 0, len(plan.CapabilityCalls))
+	toolRunIDs := make([]string, 0, len(plan.CapabilityCalls))
 	evidenceByID := make(map[string]evidence.Record, len(evidenceItems))
 	for _, item := range evidenceItems {
 		evidenceByID[item.ID] = item
@@ -278,6 +279,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs,
 			Status: "COMPLETED", EvidenceID: result.EvidenceID, Output: result.Output,
 		})
+		toolRunIDs = appendUnique(toolRunIDs, result.ToolRunID)
 		if result.EvidenceID != "" {
 			newEvidenceIDs = append(newEvidenceIDs, result.EvidenceID)
 		}
@@ -298,8 +300,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 	analysisRequest, err := buildAgentAnalysisRequest(taskContext, model, analysisRequestID, evidenceItems, toolResults, blocked)
 	if err != nil {
+		_ = w.repository.ReleaseBudget(ctx, analysisReservation.CallID)
 		_ = w.repository.ReleaseBudget(ctx, analysisReservation.TokenID)
-		_ = w.repository.ReleaseBudget(ctx, analysisReservation.TokenID+"-tokens")
 		_ = w.repository.FailTask(ctx, lease, "AGENT_ANALYSIS_INPUT_INVALID", err.Error())
 		return err
 	}
@@ -332,6 +334,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 	output.EvidenceIDs = appendUnique(output.EvidenceIDs, newEvidenceIDs...)
 	output.ModelInvocationIDs = appendUnique(output.ModelInvocationIDs, planResponse.InvocationID, analysisResponse.InvocationID)
+	output.ToolRunIDs = appendUnique(output.ToolRunIDs, toolRunIDs...)
 	if len(blocked) > 0 {
 		if output.Status == "COMPLETED" {
 			output.Status = "PARTIAL"
