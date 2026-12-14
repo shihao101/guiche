@@ -221,7 +221,7 @@ func TestPostgres18ProviderVaultDiscoveryAndModelInvocation(t *testing.T) {
 
 	if _, err := service.CreateModel(ctx, ModelInput{
 		ProviderID: localProvider.ID, Name: "forged-capability-model", DisplayName: "Forged",
-		Capabilities: map[string]bool{"TEXT_INPUT": true, "TEXT_OUTPUT": true},
+		Capabilities:     map[string]bool{"TEXT_INPUT": true, "TEXT_OUTPUT": true},
 		CapabilitySource: "PROBED", RoutingPriority: 1, Enabled: true,
 	}); !errors.Is(err, ErrInvalidModel) {
 		t.Fatalf("administrator supplied PROBED provenance error = %v, want ErrInvalidModel", err)
