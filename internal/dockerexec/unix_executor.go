@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -36,12 +38,20 @@ func NewUnixExecutorServer(socketPath string, runner ExecutionRunner) (*UnixExec
 		return nil, fmt.Errorf("create executor socket directory: %w", err)
 	}
 	info, err := os.Lstat(directory)
-	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return nil, fmt.Errorf("%w: executor socket directory must be a real directory", ErrInvalidConfig)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || info.Mode().Perm()&0022 != 0 {
+		return nil, fmt.Errorf("%w: executor socket directory must be a non-writable-by-others real directory", ErrInvalidConfig)
 	}
 	if existing, statErr := os.Lstat(socketPath); statErr == nil {
 		if existing.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("%w: refusing to replace a non-socket executor path", ErrInvalidConfig)
+		}
+		connection, dialErr := net.DialTimeout("unix", socketPath, 150*time.Millisecond)
+		if dialErr == nil {
+			_ = connection.Close()
+			return nil, errors.New("an executor is already listening on the configured Unix socket")
+		}
+		if !errors.Is(dialErr, syscall.ECONNREFUSED) && !errors.Is(dialErr, os.ErrNotExist) {
+			return nil, fmt.Errorf("check existing executor socket: %w", dialErr)
 		}
 		if err := os.Remove(socketPath); err != nil {
 			return nil, fmt.Errorf("remove stale executor socket: %w", err)
@@ -72,7 +82,8 @@ func NewUnixExecutorServer(socketPath string, runner ExecutionRunner) (*UnixExec
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+		mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if mediaErr != nil || mediaType != "application/json" {
 			http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
 			return
 		}
