@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-type OpenAICompatibleAdapter struct{}
+type OpenAICompatibleAdapter struct{ ClientFactory ClientFactory }
 
-func (OpenAICompatibleAdapter) ListModels(ctx context.Context, provider Provider, apiKey string) ([]ProviderModel, error) {
-	client, base, err := providerHTTPClient(provider)
+func (a OpenAICompatibleAdapter) ListModels(ctx context.Context, provider Provider, apiKey string) ([]ProviderModel, error) {
+	client, base, err := providerHTTPClientWith(provider, a.ClientFactory)
 	if err != nil { return nil, err }
 	var payload struct {
 		Data []struct { ID string "json:\"id\"" } "json:\"data\""
@@ -27,7 +27,7 @@ func (OpenAICompatibleAdapter) ListModels(ctx context.Context, provider Provider
 	return models, nil
 }
 
-func (OpenAICompatibleAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
+func (a OpenAICompatibleAdapter) Generate(ctx context.Context, provider Provider, apiKey, model string, request GenerateRequest) (GenerateResponse, error) {
 	if err := validateGenerateRequest(request); err != nil { return GenerateResponse{}, err }
 	client, base, err := providerHTTPClient(provider)
 	if err != nil { return GenerateResponse{}, err }
