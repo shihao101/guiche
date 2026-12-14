@@ -68,8 +68,8 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 16 {
-		t.Fatalf("applied migrations = %d, want 16", count)
+	if count != 17 {
+		t.Fatalf("applied migrations = %d, want 17", count)
 	}
 
 	insertFixtureRows(t, ctx, pool)
