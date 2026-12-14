@@ -15,7 +15,24 @@ import (
 
 var (
 	uuidPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
-	hostLabelPattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ `)
+	hostLabelPattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?package dockerexec
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	uuidPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
+	hostLabelPattern = )
 )
 
 type Manager struct {
@@ -35,6 +52,9 @@ func NewManager(config Config) (*Manager, error) {
 func NewManagerWithEngine(config Config, engine Engine) (*Manager, error) {
 	if err := config.Validate(); err != nil { return nil, err }
 	if engine == nil { return nil, errors.New("Docker Engine adapter is required") }
+	absoluteWorkRoot, err := filepath.Abs(config.WorkRoot)
+	if err != nil { return nil, fmt.Errorf("resolve Kali work root: %w", err) }
+	config.WorkRoot = absoluteWorkRoot
 	if err := os.MkdirAll(config.WorkRoot, 0700); err != nil { return nil, fmt.Errorf("create Kali work root: %w", err) }
 	info, err := os.Lstat(config.WorkRoot)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
@@ -152,7 +172,7 @@ func buildCommand(toolKey, target string) ([]string, string, error) {
 	if ip := net.ParseIP(target); ip != nil { normalized = ip.String() } else {
 		if normalized == "" || len(normalized) > 253 || strings.ContainsAny(normalized, "/?#@:*") { return nil, "", ErrInvalidExecution }
 		for _, label := range strings.Split(normalized, ".") {
-			if label == "" || len(label) > 63 || !hostLabelPattern.MatchString(label+" ") { return nil, "", ErrInvalidExecution }
+			if label == "" || len(label) > 63 || !hostLabelPattern.MatchString(label) { return nil, "", ErrInvalidExecution }
 		}
 	}
 	command := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "100", "--max-retries", "1", "--host-timeout", "25s", "--reason", "-oX", "-", normalized}
