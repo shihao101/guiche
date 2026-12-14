@@ -2,7 +2,7 @@
 
 鬼車是通用型、实战型 AI 自主渗透测试智能体。AI 负责理解目标、规划测试、选择能力、组织 Agent 和分析证据；Go Runtime 负责执行状态、并发、预算、生命周期和安全控制；所有实际工具执行必须经过 Policy Engine 与 Tool Gateway。
 
-> 当前状态：V1.0 从零工程基线建设中。仓库目前以 23 份正式规范为研发依据；尚未宣称具备完整渗透测试能力。
+> 当前状态：V1.0 尚未发布（NOT READY）。核心代码在 [Draft PR #7](https://github.com/shihao101/guiche/pull/7) 中迭代；当前已接入资产管理、隔离 Kali 执行和一个固定 R1 TCP 指纹能力，并实现 Run 作用域动态 Agent Profile。六大领域完整主动测试、Agent 间 Delegation/Messaging、真实 Docker/Kali 部署与全业务 E2E 尚未完成。
 
 ## 技术基线
 - Go：核心服务、Orchestrator、Agent Runtime、Policy Engine、Worker。
@@ -43,7 +43,7 @@ Migration Runner 使用 advisory lock、逐版本事务、SHA-256 校验和历�
 - GET /health/ready：依赖就绪检查。
 - GET /version：构建版本信息。
 
-在 PostgreSQL、认证、Policy 和核心依赖接通前，服务不会宣称业务就绪。
+服务代码已包含 Orchestrator、Agent Worker、Policy Engine 和 Tool Gateway；Kali Tool 仅在配置摘要固定的镜像后启用。CI 通过不代表真实 Docker/Kali 已部署或 V1.0 业务验收完成。
 
 ## 安全边界
 - 任何目标测试都必须具有明确授权范围。
