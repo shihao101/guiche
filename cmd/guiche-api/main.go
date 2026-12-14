@@ -56,6 +56,9 @@ func run(logger *slog.Logger) error {
 	if len(cfg.AuthHMACKey) < 32 {
 		return errors.New("GQ_AUTH_HMAC_KEY must contain at least 32 bytes")
 	}
+	if len(cfg.ModelEncryptionKey) != 32 {
+		return errors.New("GQ_MODEL_ENCRYPTION_KEY_HEX must decode to exactly 32 bytes")
+	}
 
 	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
