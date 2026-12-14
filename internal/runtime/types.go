@@ -63,16 +63,72 @@ type RunLease struct {
 }
 
 type PlanningContext struct {
-	Run                   RuntimeRun
-	TurnID                string
-	EngagementName        string
-	EngagementDescription string
-	Domains               []string
-	AuthorizationID       string
-	IncludedScopes        []AuthorizationTarget
-	ExcludedScopes        []AuthorizationTarget
+	Run                    RuntimeRun
+	TurnID                 string
+	IsReplan               bool
+	ReplanCount            int64
+	EngagementName         string
+	EngagementDescription  string
+	Domains                []string
+	AuthorizationID        string
+	IncludedScopes         []AuthorizationTarget
+	ExcludedScopes         []AuthorizationTarget
+	PreviousPlans          []PlanHistorySummary
+	PreviousTasks          []TaskPlanningSummary
+	CoverageItems          []CoveragePlanningItem
+	EvidenceSummaries      []EvidencePlanningSummary
+	FindingSummaries       []FindingPlanningSummary
 	AvailableAgentProfiles []AgentProfileDefinition
-	AvailableCapabilities []PlanningCapabilityDefinition
+	AvailableCapabilities  []PlanningCapabilityDefinition
+}
+
+type PlanHistorySummary struct {
+	RevisionNumber  int       `json:"revision_number"`
+	PlanTitle       string    `json:"plan_title"`
+	Objective       string    `json:"objective"`
+	ReasoningSummary string   `json:"reasoning_summary"`
+	ChangeReason    string    `json:"change_reason"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+type TaskPlanningSummary struct {
+	ID            string         `json:"task_id"`
+	Title         string         `json:"title"`
+	Domain        string         `json:"domain"`
+	Status        string         `json:"status"`
+	ResultSummary map[string]any `json:"result_summary"`
+}
+
+type CoveragePlanningItem struct {
+	ID               string `json:"coverage_id"`
+	Domain           string `json:"domain"`
+	TestDimension    string `json:"test_dimension"`
+	TestCaseKey      string `json:"test_case_key"`
+	Description      string `json:"description"`
+	Status           string `json:"status"`
+	BlockerReason    string `json:"blocker_reason,omitempty"`
+	LatestTaskID     string `json:"latest_task_id,omitempty"`
+}
+
+type EvidencePlanningSummary struct {
+	ID             string `json:"evidence_id"`
+	TaskID         string `json:"task_id,omitempty"`
+	SourceType     string `json:"source_type"`
+	Title          string `json:"title"`
+	Summary        string `json:"summary"`
+	ContentHash    string `json:"content_hash"`
+	IntegrityState string `json:"integrity_state"`
+}
+
+type FindingPlanningSummary struct {
+	ID          string `json:"finding_id"`
+	Title       string `json:"title"`
+	Domain      string `json:"domain"`
+	Severity    string `json:"severity"`
+	Confidence  string `json:"confidence"`
+	Status      string `json:"status"`
+	Reasoning   string `json:"reasoning"`
+	EvidenceIDs []string `json:"evidence_ids"`
 }
 
 type AgentProfileDefinition struct {
