@@ -83,6 +83,29 @@ func TestWellKnownResourceHandlerReturnsRobotsMetadataWithoutValues(t *testing.T
 	}
 }
 
+func TestSummarizeWellKnownResourceRedactsSecurityContactAndCountsSitemapLocations(t *testing.T) {
+	security := summarizeWellKnownResource("security.txt", []byte("Contact: security@example.test\nExpires: 2027-01-01T00:00:00Z\nPolicy: https://example.test/security-policy\n"))
+	fields := security["field_names"].([]string)
+	if len(fields) != 3 || security["contact_field_count"] != 1 || security["expires_field_count"] != 1 {
+		t.Fatalf("unexpected security.txt field summary: %#v", security)
+	}
+	encoded, err := json.Marshal(security)
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(encoded), "security@example.test") || strings.Contains(string(encoded), "security-policy") {
+		t.Fatal("security.txt contact/policy values must not be returned")
+	}
+
+	sitemap := summarizeWellKnownResource("sitemap.xml", []byte(`<?xml version="1.0"?><urlset><url><loc>https://example.test/a</loc></url><url><loc>https://example.test/b</loc></url><url><loc>not-a-url</loc></url></urlset>`))
+	if sitemap["location_count"] != 3 || sitemap["absolute_http_url_count"] != 2 || sitemap["invalid_location_count"] != 1 {
+		t.Fatalf("unexpected sitemap structural summary: %#v", sitemap)
+	}
+	encoded, err = json.Marshal(sitemap)
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(encoded), "example.test") || strings.Contains(string(encoded), "/a") {
+		t.Fatal("sitemap URL values must not be returned")
+	}
+}
+
 func TestWellKnownResourceHandlerDoesNotFollowRedirect(t *testing.T) {
 	calls := 0
 	handler := &WebWellKnownResourceHandler{
