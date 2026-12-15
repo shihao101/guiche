@@ -458,10 +458,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 
 
-	// Exercise the persisted collaboration contracts before the parent Agent starts its model loop.
-	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status='RUNNING' WHERE id=$1 AND project_id=$2", secondAgentLease.AgentRunID, createdProject.ID); err != nil {
-		t.Fatalf("mark parent Agent Run active for collaboration integration: %v", err)
-	}
+	// Exercise the persisted collaboration contracts after GetAgentTaskContext has activated the fenced Agent Run.
 	childProfileID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	childRole := "Integration Delegated Evidence Analyst"
