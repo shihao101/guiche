@@ -233,6 +233,13 @@ export function getRuntimeRun(projectID: string, runID: string): Promise<Runtime
   );
 }
 
+export async function listRuntimeRuns(projectID: string): Promise<RuntimeRun[]> {
+  const data = await request<{ items: RuntimeRun[] }>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs",
+  );
+  return data.items;
+}
+
 
 export interface EvidenceRecord {
   id: string;
