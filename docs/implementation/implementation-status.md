@@ -317,3 +317,9 @@
 - 新增 system/developer prompt 信任边界观察项，检查提示是否明确把检索文档、工具结果和用户提供内容视为不可信数据；工具能力命中只是配置级观察，不直接定性为漏洞。
 - 输出的 Prompt 摘录在进入模型上下文前脱敏 API Key、secret/password/token/client secret、Bearer token、URL query 凭据及 PEM 私钥块；同时标记 `UNTRUSTED_CONFIGURATION_DATA`，不将上传 Prompt 作为系统指令。
 - 新增 YAML 工具声明、工具高影响能力、缺少信任边界、HTTP Endpoint 和提示中凭据脱敏回归测试。之前的 Go 失败来自旧提交仍在使用双重转义的脱敏正则；已修正并在最新 HEAD 排队验证。
+
+## 2026-12-16 LLM configuration redaction verification and Cloud IAM action review
+
+- LLM JSON/YAML configuration增强及凭据脱敏正则已在 Actions run `49674401240` 验证通过：Go、Python、PostgreSQL 18 和真实 API/browser E2E 四项均成功。
+- Cloud 静态审查扩展 AWS/GCP/Azure 高影响 IAM Action 观察：PassRole、身份策略附加/修改、Access Key/Login Profile 创建、Role Assume、GCP Service Account/IAM Policy 修改、Azure Role Assignment/Definition 修改；另识别 Secrets Manager/SSM/KMS secret read/decrypt 与 S3/GCS/Azure Blob write/policy 更新。
+- 这些仅是权限动作观察项，必须结合 Effect、Resource、Condition、身份信任关系和实际授权路径分析，不直接视作可利用漏洞。新增合成策略回归测试；最新云动作变更等待统一 Actions。
