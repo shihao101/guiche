@@ -2,7 +2,7 @@
 
 ## 研发分支快照（2026-12-15）
 
-- 当前开发分支：`integration/v1.0-consolidated`，HEAD `38c5a91`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
+- 当前开发分支：`integration/v1.0-consolidated`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
 - 当前分支 CI Run #978（提交 `38c5a91`）：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队、报告快照/Worker/Markdown+HTML Artifact/下载已在 PG18 集成测试中通过。
 - 当前分支包含 30 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
 - V1.0 仍 NOT READY：Agent 多代恢复压力验收、六领域实战、真实 Docker/Kali、浏览器全流程 E2E 未完成。报告当前仅交付 Markdown/HTML。
