@@ -45,13 +45,20 @@ func (s *Service) GetReport(ctx context.Context,projectID,reportID string)(Repor
 
 func (s *Service) Generate(ctx context.Context,projectID,reportID,userID string,input GenerateInput)(GenerationJob,error){
 	if projectID==""||reportID==""||userID==""||len(input.IdempotencyKey)<8||len(input.IdempotencyKey)>128{return GenerationJob{},ErrInvalidInput}
-	if len(input.Formats)==0||len(input.Formats)>2{return GenerationJob{},ErrInvalidInput}
-	seen:=make(map[Format]bool)
-	for _,format:=range input.Formats{
-		if seen[format]{return GenerationJob{},ErrInvalidInput};seen[format]=true
-		switch format{case FormatMarkdown,FormatHTML:default:return GenerationJob{},ErrUnsupportedFormat}
-	}
+	if err:=validateReportFormats(input.Formats);err!=nil{return GenerationJob{},err}
 	return s.repository.CreateGenerationJob(ctx,projectID,reportID,userID,input)
+}
+
+func validateReportFormats(formats []Format) error {
+	if len(formats)==0||len(formats)>2{return ErrInvalidInput}
+	seen:=make(map[Format]bool,len(formats))
+	for _,format:=range formats {
+		if seen[format] { return ErrInvalidInput }
+		seen[format]=true
+		switch format { case FormatMarkdown,FormatHTML: default: return ErrUnsupportedFormat }
+	}
+	return nil
+}
 }
 
 func (s *Service) GetJob(ctx context.Context,projectID,jobID string)(GenerationJob,error){return s.repository.GetGenerationJob(ctx,projectID,jobID)}
