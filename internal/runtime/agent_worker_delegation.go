@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,9 +238,13 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 			continue
 		}
 		correlationID := call.CorrelationID
-		if correlationID == "" {
+		if !validAgentUUID(correlationID) {
 			correlationID, err = identity.NewUUID()
 			if err != nil { blocked = appendUnique(blocked,"Agent message correlation ID could not be created."); continue }
+		}
+		if call.DelegationID != "" && !validAgentUUID(call.DelegationID) {
+			blocked = appendUnique(blocked,"Agent message delegation reference is not a valid identifier.")
+			continue
 		}
 		idempotencyKey := call.IdempotencyKey
 		if idempotencyKey == "" {
@@ -265,4 +270,12 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 		}
 	}
 	return blocked
+}
+
+func validAgentUUID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
+	_, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
+	return err == nil
 }
