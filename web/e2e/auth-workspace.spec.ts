@@ -369,7 +369,9 @@ Use only explicitly authorized Evidence and preserve source references.
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
-  await expect(page.getByText("暂无 Worker 实例记录")).toBeVisible();
+  const workerCards = page.locator(".worker-fleet-panel .worker-instance-card");
+  await expect(workerCards).toHaveCount(4, { timeout: 15_000 });
+  await expect(page.locator(".worker-fleet-panel .worker-state-healthy")).toHaveCount(4, { timeout: 15_000 });
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();

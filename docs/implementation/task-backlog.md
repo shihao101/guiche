@@ -387,3 +387,5 @@
 - [x] Playwright 通过真实 API 登录并提交 Runtime Run，检查 Plan Revision、Agent、api.schema_review Tool、Evidence、Finding Judge 结论与 Coverage。
 - [x] 所有目标数据均为合成 fixture；Ollama 仅 loopback，API Schema Review 仅解析已上传 Evidence，不发起网络扫描。
 - [ ] 由下一轮 GitHub Actions 验证真实 Worker 运行链路；若启动或模型协议失败，按日志修复后继续推送。
+
+- [x] #1294 真实 Runtime E2E Job 已成功启动 Ollama、API 和四类 Worker；Go/Python/PostgreSQL 均通过。浏览器首轮失败仅为导航按钮严格匹配及 Worker 空状态断言与新启动环境不符，已改为校验四个健康 Worker 并使用唯一导航项定位；Runtime 真实浏览器流程等待下一轮 Actions 验收。
