@@ -368,8 +368,23 @@ func containsPublicIdentity(value any) bool {
 }
 
 func containsHighPrivilegeRole(value any) bool {
-	for _, role := range []string{"roles/owner", "roles/editor", "administratoraccess", "poweruseraccess", "cluster-admin", "owner", "contributor"} {
-		if containsToken(value, role) { return true }
+	return containsStringFragment(value, []string{
+		"roles/owner", "roles/editor", "administratoraccess", "poweruseraccess",
+		"cluster-admin", "roles/contributor", "/contributor",
+	})
+}
+
+func containsStringFragment(value any, fragments []string) bool {
+	switch item := value.(type) {
+	case string:
+		lower := strings.ToLower(item)
+		for _, fragment := range fragments { if strings.Contains(lower, fragment) { return true } }
+	case []any:
+		for _, child := range item { if containsStringFragment(child, fragments) { return true } }
+	case map[string]any:
+		for key, child := range item {
+			if containsStringFragment(key, fragments) || containsStringFragment(child, fragments) { return true }
+		}
 	}
 	return false
 }
