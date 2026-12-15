@@ -281,7 +281,10 @@ func scanRuntimeRun(row interface{ Scan(...any) error }) (RuntimeRun, error) {
 	return item, nil
 }
 
-func appendRuntimeEvent(ctx context.Context, tx pgx.Tx, projectID, engagementID, taskID, eventType, summary string, detail map[string]any) error {
+func appendRuntimeEvent(ctx context.Context, tx pgx.Tx, projectID, engagementID, taskID, eventType, summary string, detail map[string]any, references ...string) error {
+	agentRunID, toolRunID := "", ""
+	if len(references) > 0 { agentRunID = references[0] }
+	if len(references) > 1 { toolRunID = references[1] }
 	encoded, err := json.Marshal(detail)
 	if err != nil {
 		return fmt.Errorf("encode runtime activity event: %w", err)
@@ -305,11 +308,12 @@ func appendRuntimeEvent(ctx context.Context, tx pgx.Tx, projectID, engagementID,
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO activity_events (
-			id, project_id, engagement_id, task_id, sequence_no,
-			event_type, severity, summary, detail, occurred_at
+			id, project_id, engagement_id, task_id, agent_run_id, tool_run_id,
+			sequence_no, event_type, severity, summary, detail, occurred_at
 		) VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid,
-		          $5, $6, 'NOTICE', $7, $8, NOW())
-	`, eventID, projectID, engagementID, taskID, sequence, eventType, summary, encoded)
+		          NULLIF($5, '')::uuid, NULLIF($6, '')::uuid,
+		          $7, $8, 'NOTICE', $9, $10, NOW())
+	`, eventID, projectID, engagementID, taskID, agentRunID, toolRunID, sequence, eventType, summary, encoded)
 	if err != nil {
 		return fmt.Errorf("persist runtime activity event: %w", err)
 	}
