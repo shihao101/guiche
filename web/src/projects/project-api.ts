@@ -239,6 +239,46 @@ export function getRuntimeRun(projectID: string, runID: string): Promise<Runtime
   );
 }
 
+export interface RuntimePlanRevisionSnapshot {
+  id: string; revision_number: number; plan_title: string; objective: string;
+  reasoning_summary: string; change_reason: string; validation_status: string; created_at: string;
+}
+export interface RuntimeTaskSnapshot {
+  id: string; plan_revision_id: string; title: string; description: string; domain: string;
+  status: string; priority: number; agent_role: string; target_refs: string[];
+  required_capabilities: string[]; completion_criteria: string[]; attempt_count: number;
+  created_at: string; agent_execution_count: number;
+}
+export interface RuntimeAgentStepSnapshot {
+  step_number: number; step_type: string; status: string; tool_run_id?: string;
+  model_invocation_id?: string; error_code?: string; started_at?: string; completed_at?: string;
+}
+export interface RuntimeCheckpointSnapshot {
+  id: string; checkpoint_number: number; checkpoint_type: string; state_hash: string;
+  current_turn: number; current_step: number; created_at: string;
+}
+export interface RuntimeAgentSnapshot {
+  id: string; task_id: string; task_title: string; profile_name: string; status: string;
+  parent_agent_run_id?: string; resumes_agent_run_id?: string; output_summary: Record<string, unknown>;
+  error_code?: string; error_summary?: string; started_at?: string; completed_at?: string;
+  created_at: string; steps: RuntimeAgentStepSnapshot[]; latest_checkpoint?: RuntimeCheckpointSnapshot;
+}
+export interface RuntimeDelegationSnapshot {
+  id: string; parent_agent_run_id: string; child_agent_run_id?: string; parent_task_id: string;
+  child_task_id?: string; child_role: string; depth: number; status: string; objective: string;
+  result_summary: Record<string, unknown>; created_at: string; completed_at?: string;
+}
+export interface RuntimeExecutionSnapshot {
+  run_id: string; plan_revisions: RuntimePlanRevisionSnapshot[]; tasks: RuntimeTaskSnapshot[];
+  agents: RuntimeAgentSnapshot[]; delegations: RuntimeDelegationSnapshot[];
+}
+export function getRuntimeExecutionSnapshot(projectID: string, runID: string): Promise<RuntimeExecutionSnapshot> {
+  return request<RuntimeExecutionSnapshot>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" +
+      encodeURIComponent(runID) + "/execution",
+  );
+}
+
 export async function listRuntimeRuns(projectID: string): Promise<RuntimeRun[]> {
   const data = await request<{ items: RuntimeRun[] }>(
     "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs",
