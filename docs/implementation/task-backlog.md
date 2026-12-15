@@ -460,3 +460,5 @@
 - [ ] Verify the new route tests through Go GitHub Actions.
 
 - [x] 修复 Agent Message PG18 测试中重复短变量声明；复用同一执行快照变量，避免 integration build 编译失败。后续 Actions 复验。
+
+- [x] 修复 Runtime execution route test 中 snapshot fixture 多余的复合字面量闭合括号；由 Go Actions 暴露，已在下一提交修正。

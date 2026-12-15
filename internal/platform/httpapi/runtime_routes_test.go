@@ -102,7 +102,7 @@ func TestRuntimeExecutionRouteReturnsAgentMessageAndCheckpointHistory(t *testing
 			Content: map[string]any{"summary": "review this evidence"},
 			TrustClassification: map[string]any{"claims": "UNVERIFIED"}, Status: "ACKNOWLEDGED", Attempts: 1, CreatedAt: created, AcknowledgedAt: &created,
 		}},
-	}}}
+	}}
 	mux := newRuntimeRouteTestMux(t, repository, runtimeRouteSession())
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/project-1/runs/run-1/execution", nil)
