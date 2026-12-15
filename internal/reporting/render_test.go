@@ -32,8 +32,8 @@ func TestRenderMarkdownAndHTMLFromSameDocument(t *testing.T) {
 
 func TestRenderRejectsUnimplementedFormats(t *testing.T) {
 	t.Parallel()
-	if _,err:=Render(ReportDocument{},FormatPDF);err==nil{t.Fatal("PDF must not be represented by a placeholder artifact")}
-	if _,err:=Render(ReportDocument{},FormatDOCX);err==nil{t.Fatal("DOCX must not be represented by a placeholder artifact")}
+	if _,err:=Render(ReportDocument{},Format("PDF"));err==nil{t.Fatal("PDF must not be represented by a placeholder artifact")}
+	if _,err:=Render(ReportDocument{},Format("DOCX"));err==nil{t.Fatal("DOCX must not be represented by a placeholder artifact")}
 }
 
 func TestBuildDocumentPreservesCoverageAndFindingBoundaries(t *testing.T) {
