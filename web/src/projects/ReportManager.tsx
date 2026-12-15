@@ -177,7 +177,7 @@ export function ReportManager({ projectID, engagementID }: { projectID: string; 
                   {generating ? "提交中…" : "生成 Markdown + HTML"}
                 </button>
               </div>
-              <p className="report-format-note">PDF 与 DOCX 当前未实现，不会以占位文件冒充已生成格式。</p>
+              <p className="report-format-note">支持格式：Markdown（.md）与 HTML（.html）。</p>
               {job && job.report_id === selectedReport.id && (
                 <div className="report-job-state">
                   <span>任务 {job.status} · {job.stage} · {job.progress}%</span>
