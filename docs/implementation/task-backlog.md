@@ -498,3 +498,6 @@
 - [x] Finding cards now expand the exact referenced Evidence titles, source types, IDs and SHA-256 hashes from the same Run snapshot.
 - [x] Coverage cards resolve their Evidence ID to the same Evidence title/source/hash instead of leaving only opaque identifiers.
 - [x] Extend the real API browser E2E to open Finding Evidence references and verify Coverage Evidence labels; await Actions.
+
+- [x] 将 Agent Message/Checkpoint UI 快照 fixture 移入统一 mockBackend 路由分发，避免测试内新增 route 与全局 API catch-all 的优先级竞争；通过显式 fixture 开关只影响目标测试。
+- [ ] 验证统一 mockBackend 的 Agent snapshot fixture 在浏览器中可加载 Run 和完整执行快照。

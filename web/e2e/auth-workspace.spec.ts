@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 const user = { id: "e2e-user-001", username: "e2e-admin", status: "ACTIVE" };
 const captchaImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='56'%3E%3Crect width='160' height='56' fill='%23e5e7eb'/%3E%3Ctext x='18' y='38' font-size='28' fill='%23111827'%3EE2E2E%3C/text%3E%3C/svg%3E";
 
-async function mockBackend(page: Page, failFirstLogin = false) {
+async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFixture = false) {
   let captchaRequests = 0;
   let loginRequests = 0;
   let projectSkillBindingEnabled = false;
@@ -36,6 +36,36 @@ async function mockBackend(page: Page, failFirstLogin = false) {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
         { id: "50000000-0000-4000-8000-000000000002", workspace_id: "50000000-0000-4000-8000-000000000001", name: "E2E Project" }
       ] } }) });
+      return;
+    }
+    if (runtimeSnapshotFixture && pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/runs" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "60000000-0000-4000-8000-000000000001", project_id: "50000000-0000-4000-8000-000000000002",
+          engagement_id: "50000000-0000-4000-8000-000000000003", owner_user_id: user.id, source_type: "USER_COMMAND",
+          status: "SUCCEEDED", objective: "E2E Agent collaboration snapshot",
+          created_at: "2026-12-15T12:00:00Z", updated_at: "2026-12-15T12:01:00Z" }
+      ] } }) });
+      return;
+    }
+    if (runtimeSnapshotFixture && pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/runs/60000000-0000-4000-8000-000000000001/execution" && request.method() === "GET") {
+      const createdAt = "2026-12-15T12:00:30Z";
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
+        run_id: "60000000-0000-4000-8000-000000000001", plan_revisions: [], tasks: [], delegations: [], tool_runs: [], evidence: [], findings: [], coverage: [],
+        agents: [{ id: "70000000-0000-4000-8000-000000000001", task_id: "80000000-0000-4000-8000-000000000001",
+          task_title: "Review API Evidence", profile_name: "API_SECURITY_SPECIALIST", status: "COMPLETED", output_summary: {}, steps: [],
+          checkpoints: [
+            { id: "90000000-0000-4000-8000-000000000001", checkpoint_number: 1, checkpoint_type: "PRE_TOOL", state_hash: "a".repeat(64), current_turn: 1, current_step: 1, created_at: createdAt },
+            { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
+          ],
+          latest_checkpoint: { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
+        }],
+        messages: [{ id: "a0000000-0000-4000-8000-000000000001", sender_agent_run_id: "70000000-0000-4000-8000-000000000001",
+          sender_profile_name: "API_SECURITY_SPECIALIST", receiver_agent_run_id: "70000000-0000-4000-8000-000000000002",
+          receiver_profile_name: "GENERAL_EVIDENCE_ANALYST", message_type: "RESULT_READY", correlation_id: "b0000000-0000-4000-8000-000000000001",
+          content_schema: "agent_message_v1", content: { summary: "Independent review is ready", evidence_refs: ["evidence-1"] },
+          trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" }, status: "ACKNOWLEDGED",
+          attempts: 1, created_at: createdAt, acknowledged_at: "2026-12-15T12:00:40Z" }]
+      } }) });
       return;
     }
     if (pathname === "/api/v1/admin/projects/50000000-0000-4000-8000-000000000002/skills" && request.method() === "GET") {
@@ -182,43 +212,7 @@ test("project Skill binding is an explicit project-scoped opt-in", async ({ page
   expect(backend.projectSkillBindingUpdates()).toBe(2);
 });
 test("Runtime workspace renders Agent Message provenance and complete checkpoint history", async ({ page }) => {
-  await mockBackend(page);
-  const projectID = "50000000-0000-4000-8000-000000000002";
-  const runID = "60000000-0000-4000-8000-000000000001";
-  await page.route(`**/api/v1/projects/${projectID}/engagements**`, async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
-      { id: "50000000-0000-4000-8000-000000000003", project_id: projectID, name: "E2E Engagement", status: "ACTIVE", domains: ["API"] }
-    ] } }) });
-  });
-  await page.route(`**/api/v1/projects/${projectID}/runs**`, async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
-      { id: runID, project_id: projectID, engagement_id: "50000000-0000-4000-8000-000000000003",
-        owner_user_id: user.id, source_type: "USER_COMMAND", status: "SUCCEEDED",
-        objective: "E2E Agent collaboration snapshot", created_at: "2026-12-15T12:00:00Z", updated_at: "2026-12-15T12:01:00Z" }
-    ] } }) });
-  });
-  await page.route(`**/api/v1/projects/${projectID}/runs/${runID}/execution**`, async (route) => {
-    const createdAt = "2026-12-15T12:00:30Z";
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
-      run_id: runID, plan_revisions: [], tasks: [], delegations: [], tool_runs: [], evidence: [], findings: [], coverage: [],
-      agents: [{ id: "70000000-0000-4000-8000-000000000001", task_id: "80000000-0000-4000-8000-000000000001",
-        task_title: "Review API Evidence", profile_name: "API_SECURITY_SPECIALIST", status: "COMPLETED",
-        output_summary: {}, steps: [],
-        checkpoints: [
-          { id: "90000000-0000-4000-8000-000000000001", checkpoint_number: 1, checkpoint_type: "PRE_TOOL", state_hash: "a".repeat(64), current_turn: 1, current_step: 1, created_at: createdAt },
-          { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
-        ],
-        latest_checkpoint: { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
-      }],
-      messages: [{ id: "a0000000-0000-4000-8000-000000000001", sender_agent_run_id: "70000000-0000-4000-8000-000000000001",
-        sender_profile_name: "API_SECURITY_SPECIALIST", receiver_agent_run_id: "70000000-0000-4000-8000-000000000002",
-        receiver_profile_name: "GENERAL_EVIDENCE_ANALYST", message_type: "RESULT_READY", correlation_id: "b0000000-0000-4000-8000-000000000001",
-        content_schema: "agent_message_v1", content: { summary: "Independent review is ready", evidence_refs: ["evidence-1"] },
-        trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" }, status: "ACKNOWLEDGED",
-        attempts: 1, created_at: createdAt, acknowledged_at: "2026-12-15T12:00:40Z" }]
-    } }) });
-  });
-
+  await mockBackend(page, false, true);
   await page.goto("/");
   await page.getByLabel("用户名").fill("e2e-admin");
   await page.getByLabel("密码").fill("correct-horse-battery");
