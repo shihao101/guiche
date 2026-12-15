@@ -86,7 +86,7 @@ jobs:
       - name: Resolve Go modules
         run: go mod tidy
       - name: Apply all migrations and verify database constraints
-        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/modelgateway ./internal/runtime ./internal/reporting ./internal/skillruntime ./internal/toolgateway ./internal/tooldeployment
+        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/activity ./internal/modelgateway ./internal/runtime ./internal/reporting ./internal/skillruntime ./internal/toolgateway ./internal/tooldeployment
 
   python:
     name: Python protocol tests

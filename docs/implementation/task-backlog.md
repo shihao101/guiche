@@ -334,3 +334,13 @@
 - [x] Finding 关联 Evidence 的 ID 与全局 Evidence 索引保持一致；不在报告中输出 Evidence 原始内容。
 - [x] 报告渲染单测断言两种格式保留来源标识与证据哈希。
 - [ ] AI 辅助叙述、结构化来源引用校验和报告生成模型预算控制仍待实现。
+
+
+## 2026-12-15 Activity Outbox PostgreSQL NOTIFY 实测补强
+
+- [x] 增加 PG18 集成测试，使用独立 schema、真实 Project、监听连接和真实 Outbox Worker。
+- [x] 验证 pg_notify 事务提交后实际收到通知，并断言 channel、event_id、project_id、sequence 和 event_type。
+- [x] 验证 Outbox PUBLISHED 状态、attempts、lease lock 清理。
+- [x] 验证超过一分钟的 PUBLISHING 过期锁可重新领取并成功发布。
+- [x] 将 internal/activity 纳入 PostgreSQL 18 Integration Job。
+- [ ] 浏览器端真实 Outbox/SSE 断线续传完整流程仍需补齐。
