@@ -253,6 +253,12 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		} else {
 			taskContext.AvailableAgentRoles = roles
 		}
+		related, relatedErr := collaboration.ListRelatedAgentRuns(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
+		if relatedErr != nil {
+			w.logger.WarnContext(ctx, "related Agent discovery unavailable", slog.String("task_id", lease.TaskID), slog.Any("error", relatedErr))
+		} else {
+			taskContext.RelatedAgentRuns = related
+		}
 	}
 
 	skillGuidance := ""
@@ -344,6 +350,17 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	iterationLimitReached := false
 
 	for decisionRound := 1; decisionRound <= maxIterations; decisionRound++ {
+		if collaboration, ok := w.repository.(agentDelegationRuntimeRepository); ok {
+			related, relatedErr := collaboration.ListRelatedAgentRuns(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
+			if relatedErr == nil { taskContext.RelatedAgentRuns = related }
+			inbox, inboxErr := w.receiveAgentMessages(ctx, lease, taskContext)
+			if inboxErr != nil {
+				blocked = appendUnique(blocked, "Agent inbox could not be read: "+safeSummary(inboxErr.Error()))
+				taskContext.InboxMessages = nil
+			} else {
+				taskContext.InboxMessages = inbox
+			}
+		}
 		planRequestID, err := identity.NewUUID()
 		if err != nil {
 			return err
@@ -386,6 +403,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_REJECTED", err.Error())
 			return err
 		}
+		blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
+		blocked = appendUnique(blocked, w.sendAgentMessages(ctx, lease, taskContext, plan.MessagesToSend)...)
 		blocked = appendUnique(blocked, plan.BlockedReasons...)
 		delegationIDs, delegationBlocked := w.createAgentDelegations(ctx, lease, taskContext, plan.DelegationRequests)
 		blocked = appendUnique(blocked, delegationBlocked...)
@@ -977,6 +996,33 @@ func validateAgentPlan(task AgentTaskContext, evidenceItems []evidence.Record, p
 			CompletionCriteria: request.CompletionCriteria,
 		}
 		if err := validateAgentDelegationProposal(proposal); err != nil { return err }
+	}
+
+	if len(plan.MessagesToSend) > 8 { return ErrAgentCollaborationInvalid }
+	for _, message := range plan.MessagesToSend {
+		recipientAllowed := false
+		for _, related := range task.RelatedAgentRuns { if related.AgentRunID == message.ReceiverAgentRunID { recipientAllowed = true; break } }
+		if !recipientAllowed || message.Content == nil { return ErrAgentCollaborationInvalid }
+		content, err := json.Marshal(message.Content)
+		if err != nil { return ErrAgentCollaborationInvalid }
+		trust := message.TrustClassification
+		if trust == nil { trust = map[string]any{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"} }
+		trustJSON, err := json.Marshal(trust)
+		if err != nil { return ErrAgentCollaborationInvalid }
+		correlationID := message.CorrelationID
+		if correlationID == "" { correlationID = "validation-correlation-id" }
+		idempotencyKey := message.IdempotencyKey
+		if idempotencyKey == "" { idempotencyKey = "agent-message-validation-key" }
+		contentSchema := message.ContentSchema
+		if contentSchema == "" { contentSchema = "agent_message_v1" }
+		if err := validateAgentMessageInput(AgentMessageInput{
+			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
+			SenderAgentRunID: task.AgentRunID, ReceiverAgentRunID: message.ReceiverAgentRunID,
+			DelegationID: message.DelegationID, MessageType: message.MessageType,
+			CorrelationID: correlationID, ContentSchema: contentSchema,
+			Content: content, TrustClassification: trustJSON,
+			IdempotencyKey: idempotencyKey, ExpiresInSeconds: message.ExpiresInSeconds,
+		}); err != nil { return err }
 	}
 
 	for _, call := range plan.CapabilityCalls {
