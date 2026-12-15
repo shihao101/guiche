@@ -58,7 +58,7 @@ function answer(system, user) {
         delegation_requests: [{
           child_role: "API_EVIDENCE_REVIEWER",
           objective: "Independently review the supplied API schema Evidence and correlate its authentication coverage.",
-          required_capabilities: ["api.schema_review", "evidence.analysis", "coverage.review"],
+          required_capabilities: ["api.schema_review"],
           target_refs: payload.task.target_refs,
           dependency_task_ids: [],
           context_references: [{ type: "EVIDENCE_SET", reference: "engagement-current-evidence" }],
