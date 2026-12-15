@@ -358,6 +358,10 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			}
 		}
 	})
+	sort.Slice(warnings, func(i, j int) bool {
+		if warnings[i]["path"] != warnings[j]["path"] { return warnings[i]["path"] < warnings[j]["path"] }
+		return warnings[i]["category"] < warnings[j]["category"]
+	})
 	return map[string]any{
 		"status": "CONFIGURATION_PARSED",
 		"document_count": len(documents),
@@ -373,6 +377,9 @@ func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]an
 	}
 	var jsonDocument any
 	if json.Unmarshal(content, &jsonDocument) == nil {
+		if !isStructuredDocumentRoot(jsonDocument) {
+			return nil, errors.New("configuration root must be a JSON object or array")
+		}
 		return []any{jsonDocument}, nil
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
@@ -383,6 +390,9 @@ func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]an
 		if errors.Is(err, io.EOF) { break }
 		if err != nil { return nil, fmt.Errorf("parse JSON/YAML configuration: %w", err) }
 		if document == nil { continue }
+		if !isStructuredDocumentRoot(document) {
+			return nil, errors.New("YAML document root must be an object or array")
+		}
 		documents = append(documents, document)
 		if len(documents) > maxDocuments {
 			return nil, fmt.Errorf("configuration exceeds the %d YAML document limit", maxDocuments)
@@ -390,6 +400,15 @@ func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]an
 	}
 	if len(documents) == 0 { return nil, errors.New("configuration contains no JSON/YAML documents") }
 	return documents, nil
+}
+
+func isStructuredDocumentRoot(value any) bool {
+	switch value.(type) {
+	case map[string]any, []any:
+		return true
+	default:
+		return false
+	}
 }
 
 func isRootUID(value any) bool {
@@ -420,6 +439,24 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	signals := map[string]bool{}
 	securityObservations := make([]map[string]string, 0)
 	manifestFormat, networkConfigFormat := "NOT_FOUND", "NOT_FOUND"
+	metadataEntriesRead, metadataEntriesSkipped := 0, 0
+	metadataBytesRead := int64(0)
+	readMetadata := func(file *zip.File) ([]byte, error) {
+		if metadataEntriesRead >= 16 || metadataBytesRead >= 4<<20 ||
+			file == nil || file.UncompressedSize64 > 1<<20 ||
+			file.UncompressedSize64 > uint64((4<<20)-metadataBytesRead) {
+			metadataEntriesSkipped++
+			return nil, errors.New("mobile metadata archive read budget exceeded")
+		}
+		raw, err := readMobileArchiveEntry(file, 1<<20)
+		if err != nil {
+			metadataEntriesSkipped++
+			return nil, err
+		}
+		metadataEntriesRead++
+		metadataBytesRead += int64(len(raw))
+		return raw, nil
+	}
 	for _, file := range archive.File {
 		name := filepath.ToSlash(file.Name)
 		if len(entries) < 2000 { entries = append(entries, name) }
@@ -429,7 +466,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 		}
 		base := strings.ToLower(filepath.Base(name))
 		if base == "androidmanifest.xml" || base == "info.plist" {
-			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			raw, readErr := readMetadata(file)
 			if readErr == nil {
 				if base == "androidmanifest.xml" {
 					manifestFormat = "BINARY_OR_UNSUPPORTED"
@@ -459,6 +496,8 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 		"status": "PACKAGE_INDEXED", "entry_count": len(archive.File),
 		"static_markers": signals, "entry_names": entries,
 		"manifest_format": manifestFormat, "network_security_config_format": networkConfigFormat,
+		"metadata_entries_read": metadataEntriesRead, "metadata_entries_skipped": metadataEntriesSkipped,
+		"metadata_bytes_read": metadataBytesRead,
 		"security_observations": securityObservations[:min(len(securityObservations), 200)],
 		"limitations": []string{
 			"Binary Android XML and binary iOS plist formats are indexed but not decoded by this lightweight static parser.",
