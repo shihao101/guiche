@@ -841,9 +841,9 @@ func inspectMiniProgramSource(name string, content []byte) []map[string]string {
 const maxLLMConfigBytes = 5 << 20
 
 var (
-	llmSecretLiteralPattern = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|app[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|password|client[_-]?secret)["']?\\s*[:=]\\s*["']?)[^"'\\s,;}\\]]{8,}`)
-	llmBearerLiteralPattern = regexp.MustCompile(`(?i)(\\bbearer\\s+)[A-Za-z0-9._~+/-]{12,}`)
-	llmQuerySecretPattern = regexp.MustCompile(`(?i)([?&](?:token|api[_-]?key|secret|password)=)[^&\\s#]+`)
+	llmSecretLiteralPattern = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|app[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|password|client[_-]?secret)["']?\s*[:=]\s*["']?)[^"'\s,;}\]]{8,}`)
+	llmBearerLiteralPattern = regexp.MustCompile(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/-]{12,}`)
+	llmQuerySecretPattern = regexp.MustCompile(`(?i)([?&](?:token|api[_-]?key|secret|password)=)[^&\s#]+`)
 	llmPrivateKeyPattern = regexp.MustCompile(`(?s)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`)
 )
 
