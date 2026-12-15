@@ -272,13 +272,17 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 	if err:=rows.Err();err!=nil{return fmt.Errorf("iterate managed Skills: %w",err)}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for name:=range r.managedNames{delete(r.skills,name)}
+	nextSkills:=make(map[string]Skill,len(r.skills)+len(loaded))
+	for name,skill:=range r.skills {
+		if _,managed:=r.managedNames[name];!managed { nextSkills[name]=skill }
+	}
 	nextManaged:=make(map[string]struct{},len(loaded))
 	for name,skill:=range loaded{
-		if _,exists:=r.skills[name];exists{return fmt.Errorf("managed Skill %q conflicts with a built-in Skill",name)}
-		r.skills[name]=skill
+		if _,exists:=nextSkills[name];exists{return fmt.Errorf("managed Skill %q conflicts with a built-in Skill",name)}
+		nextSkills[name]=skill
 		nextManaged[name]=struct{}{}
 	}
+	r.skills=nextSkills
 	r.managedNames=nextManaged
 	return nil
 }
