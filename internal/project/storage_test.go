@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
 )
 
 func TestStorageManagerCreatesInitializedProjectAndRemovesByIdentity(t *testing.T) {
@@ -108,5 +109,45 @@ func TestStorageManagerRefusesToDeleteReplacedDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(backupPath); err != nil {
 		t.Fatalf("original project directory was removed: %v", err)
+	}
+}
+
+
+func TestStorageManagerWriteReadAndRejectsUnsafeKeys(t *testing.T) {
+	root := t.TempDir()
+	manager, err := NewStorageManager([]string{root})
+	if err != nil { t.Fatal(err) }
+	identity, err := manager.Create("project-report-test", "Report Test", "", "", "2026-12-15T00:00:00Z")
+	if err != nil { t.Fatal(err) }
+	key := "reports/report-1/versions/version-1/report.md"
+	content := []byte("# 鬼車报告\n\n内容已固定。\n")
+	if err := manager.WriteAtomic(identity, key, content); err != nil { t.Fatal(err) }
+	got, err := manager.ReadFile(identity, key, 1024)
+	if err != nil { t.Fatal(err) }
+	if string(got) != string(content) { t.Fatalf("read content = %q, want %q", got, content) }
+	if err := manager.WriteAtomic(identity, key, content); !errors.Is(err, ErrStorageFileExists) {
+		t.Fatalf("duplicate write error = %v, want ErrStorageFileExists", err)
+	}
+	if _, err := manager.ReadFile(identity, key, 2); !errors.Is(err, ErrStorageFileTooLarge) {
+		t.Fatalf("oversized read error = %v, want ErrStorageFileTooLarge", err)
+	}
+	for _, unsafe := range []string{"../escape", "/absolute/path", "reports/../escape", "reports\\..\\escape"} {
+		if err := manager.WriteAtomic(identity, unsafe, content); !errors.Is(err, ErrInvalidStoragePath) {
+			t.Fatalf("unsafe key %q error = %v, want ErrInvalidStoragePath", unsafe, err)
+		}
+	}
+}
+
+func TestStorageManagerRejectsSymlinkedArtifactDirectory(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	manager, err := NewStorageManager([]string{root})
+	if err != nil { t.Fatal(err) }
+	identity, err := manager.Create("project-symlink-test", "Symlink Test", "", "", "2026-12-15T00:00:00Z")
+	if err != nil { t.Fatal(err) }
+	if err := os.Remove(filepath.Join(identity.RootPath, "reports")); err != nil { t.Fatal(err) }
+	if err := os.Symlink(outside, filepath.Join(identity.RootPath, "reports")); err != nil { t.Fatal(err) }
+	if err := manager.WriteAtomic(identity, "reports/report-1/file.md", []byte("no")); !errors.Is(err, ErrInvalidStoragePath) {
+		t.Fatalf("symlinked reports directory error = %v, want ErrInvalidStoragePath", err)
 	}
 }

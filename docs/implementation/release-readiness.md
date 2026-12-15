@@ -2,14 +2,14 @@
 
 **当前结论：NOT READY**
 
-main 提交 `e7b45ab` 的最新 CI Run #49343727407 四个 Job（Go、Python、Web、PostgreSQL 18）全部通过，29 组 Migration 和当前多轮 Agent 集成测试通过。但六大领域实战能力、真实 Docker/Kali、真实模型、Run 级自动 Coverage 重规划、Agent 间协作、实时事件、报告交付、浏览器 E2E 和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
+研发分支 HEAD `8809205` 的 CI Run #815 四个 Job（Go、Python、Web、PostgreSQL 18）全部通过，30 组 Migration、Run 级 Coverage 自动重规划和报告 Markdown/HTML 快照/Worker/Artifact/下载集成测试通过。但六大领域实战能力、真实 Docker/Kali、真实模型、Agent 间协作、实时事件、PDF/DOCX、浏览器 E2E 和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
 
 ## 核心运行与工程
 
 - [x] Go checks：格式化、Vet、Race 单测与构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
 - [x] React + TypeScript：类型检查和生产构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
 - [x] Python Executor 请求协议测试通过 CI #666。
-- [x] PostgreSQL 18：29 组 Migration 及当前 Runtime 多轮 Agent 集成测试在 PostgreSQL 18 CI 空 Schema 通过 [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
+- [x] PostgreSQL 18：30 组 Migration、Runtime 多轮 Agent 与报告生成/交付集成测试在独立 Schema 通过 [Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192)。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
@@ -37,10 +37,11 @@ main 提交 `e7b45ab` 的最新 CI Run #49343727407 四个 Job（Go、Python、W
 ## AI 判断、证据和交付
 
 - [ ] Finding Judge 使用真实模型，对完整性有效且来源可追溯的 Evidence 独立判断；工具输出不能直接成为 CONFIRMED。
-- [ ] Run 级 Orchestrator 在全部 Task 结束后自动评估 Coverage 缺口、扣减 REPLAN_COUNT、重新入队并生成新 Plan，且在预算/时间/授权边界内停止。
+- [x] Run 级 Orchestrator 在全部 Task 结束后自动评估 Coverage 缺口、扣减 REPLAN_COUNT、重新入队并生成新 Plan；PG18 集成测试验证预算台账、BLOCKED 不盲重试和 REPLAN Turn 复用。仍需在真实 Provider/目标环境验证整体停止条件。
 - [ ] Evidence 哈希、完整性、来源、项目隔离、不可变性与文件落盘一致性通过测试。
 - [ ] Coverage 状态必须由真实执行与 Evidence 支撑，未执行项保持 NOT_TESTED/BLOCKED。
-- [ ] Report Snapshot、模板、Markdown/HTML/PDF/DOCX 实际生成、哈希、权限和下载流程通过验证。
+- [x] Report Snapshot、Markdown/HTML 实际生成、哈希、项目权限和下载通过 PG18 集成测试；[Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192)。
+- [ ] PDF/DOCX、AI 辅助报告叙述、取消/重试和浏览器报告 E2E 完成。
 - [ ] SSE/事件 Outbox 顺序、去重、游标、断线恢复与 UI 时间线实时渲染通过测试。
 
 ## 交付门禁

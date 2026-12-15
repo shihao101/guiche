@@ -104,11 +104,12 @@ func (r *PostgresRepository) populatePlanningHistory(ctx context.Context, planni
 		  AND (coverage.latest_task_id IS NULL OR latest_task.runtime_run_id = $3)
 		ORDER BY
 		  CASE coverage.status
-		    WHEN 'PLANNED' THEN 1
-		    WHEN 'NOT_TESTED' THEN 2
-		    WHEN 'NOT_ASSESSED' THEN 3
-		    WHEN 'BLOCKED' THEN 4
-		    ELSE 5
+		    WHEN 'IN_PROGRESS' THEN 1
+		    WHEN 'PLANNED' THEN 2
+		    WHEN 'NOT_TESTED' THEN 3
+		    WHEN 'NOT_ASSESSED' THEN 4
+		    WHEN 'BLOCKED' THEN 5
+		    ELSE 6
 		  END,
 		  coverage.domain, coverage.test_dimension
 		LIMIT 120

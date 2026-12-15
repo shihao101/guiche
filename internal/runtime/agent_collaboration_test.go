@@ -1,0 +1,102 @@
+package runtime
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func validDelegationProposal() AgentDelegationProposal {
+	return AgentDelegationProposal{
+		ProjectID: "project", RuntimeRunID: "run", ParentAgentRunID: "parent-agent",
+		ParentTaskID: "parent-task", ChildRole: "API Evidence Analyst",
+		Objective: "Review the supplied API evidence for authorization gaps.",
+		RequiredCapabilities: []string{"api.schema_review"},
+		TargetRefs: []string{"API_ENDPOINT:https://api.example.test/openapi.json"},
+		ContextReferences: []map[string]any{{"type": "EVIDENCE", "id": "evidence-1"}},
+		ExpectedOutput: map[string]any{"schema": "agent_result_v1"},
+		ProposedBudget: map[string]int64{"max_duration_seconds": 120, "max_iterations": 2, "max_tool_calls": 2, "max_model_calls": 2, "max_retries": 1, "max_concurrency": 1, "max_output_bytes": 65536},
+		CompletionCriteria: []string{"Return evidence-linked observations."},
+	}
+}
+
+func TestValidateAgentDelegationProposalEnforcesBoundedInputs(t *testing.T) {
+	if err := validateAgentDelegationProposal(validDelegationProposal()); err != nil {
+		t.Fatalf("valid proposal rejected: %v", err)
+	}
+	cases := map[string]func(*AgentDelegationProposal){
+		"empty capability": func(p *AgentDelegationProposal) { p.RequiredCapabilities = nil },
+		"duplicate capability": func(p *AgentDelegationProposal) { p.RequiredCapabilities = []string{"api.schema_review", "api.schema_review"} },
+		"unbounded role": func(p *AgentDelegationProposal) { p.ChildRole = strings.Repeat("A", 81) },
+		"empty objective": func(p *AgentDelegationProposal) { p.Objective = "short" },
+		"parent dependency": func(p *AgentDelegationProposal) { p.DependencyTaskIDs = []string{p.ParentTaskID} },
+		"budget escalation": func(p *AgentDelegationProposal) { p.ProposedBudget["max_tool_calls"] = 13 },
+		"unsupported budget": func(p *AgentDelegationProposal) { p.ProposedBudget["docker_privileges"] = 1 },
+		"duplicate target": func(p *AgentDelegationProposal) { p.TargetRefs = append(p.TargetRefs, p.TargetRefs[0]) },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			proposal := validDelegationProposal()
+			mutate(&proposal)
+			if err := validateAgentDelegationProposal(proposal); !errors.Is(err, ErrAgentCollaborationInvalid) && !errors.Is(err, ErrAgentDelegationBudget) {
+				t.Fatalf("validation error = %v, want bounded collaboration error", err)
+			}
+		})
+	}
+}
+
+func TestValidateAgentMessageInputEnforcesTrustAndPayloadLimits(t *testing.T) {
+	valid := AgentMessageInput{
+		ProjectID: "project", RuntimeRunID: "run", SenderAgentRunID: "sender",
+		ReceiverAgentRunID: "receiver", MessageType: AgentMessageResultReady,
+		CorrelationID: "correlation", ContentSchema: "agent_result_v1",
+		Content: json.RawMessage(`{"summary":"evidence-backed result","evidence_refs":["e-1"]}`),
+		TrustClassification: json.RawMessage(`{"summary":"ANALYSIS","evidence_refs":"REFERENCE_ONLY"}`),
+		IdempotencyKey: "message-key-0001",
+	}
+	if err := validateAgentMessageInput(valid); err != nil {
+		t.Fatalf("valid message rejected: %v", err)
+	}
+	invalid := valid
+	invalid.ReceiverAgentRunID = invalid.SenderAgentRunID
+	if err := validateAgentMessageInput(invalid); !errors.Is(err, ErrAgentCollaborationInvalid) {
+		t.Fatalf("self-message error = %v", err)
+	}
+	invalid = valid
+	invalid.Content = json.RawMessage(strings.Repeat("x", maxAgentMessageBytes+1))
+	if err := validateAgentMessageInput(invalid); !errors.Is(err, ErrAgentCollaborationInvalid) {
+		t.Fatalf("oversized message error = %v", err)
+	}
+	invalid = valid
+	invalid.MessageType = "UNTRUSTED_SYSTEM_OVERRIDE"
+	if err := validateAgentMessageInput(invalid); !errors.Is(err, ErrAgentCollaborationInvalid) {
+		t.Fatalf("unknown message type error = %v", err)
+	}
+}
+
+func TestValidateAgentCheckpointInputHashesImmutableState(t *testing.T) {
+	input := AgentCheckpointInput{
+		ProjectID: "project", RuntimeRunID: "run", TaskID: "task", AgentRunID: "agent",
+		WorkerID: "worker", LeaseToken: "opaque-token", LeaseGeneration: 1,
+		CheckpointType: "PRE_TOOL", StateSnapshot: json.RawMessage(`{"turn":2,"step":4,"pending_tool":"tool-run-1"}`),
+		CurrentTurn: 2, CurrentStep: 4, LastEventSequence: 18,
+		PendingInvocationRefs: []string{"tool-run-1"},
+		PendingMessageIDs: []string{"message-1"},
+		BudgetSnapshot: json.RawMessage(`{"model_calls":2}`),
+		ContextReference: json.RawMessage(`{"task_id":"task"}`),
+	}
+	hash, err := validateAgentCheckpointInput(input)
+	if err != nil || len(hash) != 64 {
+		t.Fatalf("checkpoint hash = %q error=%v", hash, err)
+	}
+	input.StateSnapshot = json.RawMessage(`{"turn":2,"step":4,"pending_tool":"tool-run-2"}`)
+	nextHash, err := validateAgentCheckpointInput(input)
+	if err != nil || nextHash == hash {
+		t.Fatalf("different checkpoint state hash = %q error=%v", nextHash, err)
+	}
+	input.CheckpointType = "UNKNOWN"
+	if _, err := validateAgentCheckpointInput(input); !errors.Is(err, ErrAgentCheckpointInvalid) {
+		t.Fatalf("invalid checkpoint type error = %v", err)
+	}
+}

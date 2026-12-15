@@ -6,6 +6,7 @@ import "./project-workspace.css";
 import { AuthorizationPanel } from "./AuthorizationPanel";
 import { ProjectActivityTimeline } from "./ProjectActivityTimeline";
 import { AssetInventory } from "./AssetInventory";
+import { ReportManager } from "./ReportManager";
 
 const domains = [
   ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
@@ -318,6 +319,7 @@ export function ProjectWorkspace() {
           <AssetInventory projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />
           <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
           <ProjectActivityTimeline projectID={selectedProject.id} />
+          <ReportManager projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />
           {engagements.length > 0 && (
             <label className="evidence-engagement-select">
               <span>当前证据归属的测试活动</span>

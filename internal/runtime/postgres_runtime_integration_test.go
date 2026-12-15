@@ -327,6 +327,36 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("run after plan: %+v error=%v", runAfterPlan, err)
 	}
 
+	untestedCoverageID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	untestedCoverageKey := coverageTestCaseKey("API", []string{"API_ENDPOINT:https://api.example.com/openapi.json"}, "Verify an explicitly untested authorization boundary.")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO coverage_items (
+			id, project_id, engagement_id, domain, category,
+			test_dimension, test_case_key, description, priority, status
+		) VALUES ($1, $2, $3, 'API', 'INTEGRATION_REPLAN_GATE',
+		          'AUTHORIZATION_BOUNDARY', $4, 'Verify an explicitly untested authorization boundary.', 95, 'NOT_TESTED')
+	`, untestedCoverageID, createdProject.ID, readyEngagement.ID, untestedCoverageKey); err != nil {
+		t.Fatalf("insert independent NOT_TESTED Coverage item: %v", err)
+	}
+	blockedCoverageID, err := identity.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blockedCoverageKey := coverageTestCaseKey("API", []string{"API_ENDPOINT:https://api.example.com/openapi.json"}, "Manual prerequisite is required before testing.")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO coverage_items (
+			id, project_id, engagement_id, domain, category,
+			test_dimension, test_case_key, description, priority, status, blocker_reason
+		) VALUES ($1, $2, $3, 'API', 'INTEGRATION_REPLAN_GATE',
+		          'MANUAL_PREREQUISITE', $4, 'Manual prerequisite is required before testing.', 90, 'BLOCKED',
+		          'Requires a changed authorization or user-supplied prerequisite.')
+	`, blockedCoverageID, createdProject.ID, readyEngagement.ID, blockedCoverageKey); err != nil {
+		t.Fatalf("insert blocked Coverage item: %v", err)
+	}
+
 	var persistedTargetRefs []byte
 	if err := pool.QueryRow(ctx, "SELECT target_refs FROM tasks WHERE id = $1 AND project_id = $2", tasks[0].ID, createdProject.ID).Scan(&persistedTargetRefs); err != nil {
 		t.Fatalf("load persisted task targets: %v", err)
@@ -387,6 +417,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if firstAgentLease.TaskID != tasks[0].ID || firstAgentLease.Generation != 1 || firstAgentLease.AgentRunID == "" {
 		t.Fatalf("unexpected first Agent Task lease: %+v", firstAgentLease)
 	}
+	priorCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
+		AgentRunID: firstAgentLease.AgentRunID, WorkerID: firstAgentLease.WorkerID, LeaseToken: firstAgentLease.Token, LeaseGeneration: firstAgentLease.Generation, CheckpointType: "PERIODIC",
+		StateSnapshot: json.RawMessage(`{"decision_round":0,"tool_results":[{"capability_key":"api.schema_review","target_refs":[],"status":"COMPLETED","output":{"summary":"restored prior decision"}}],"tool_run_ids":[],"evidence_ids":[],"pending_delegation_ids":[]}`),
+		CurrentTurn: 0, CurrentStep: 1, PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6}`),
+		ContextReference: json.RawMessage(`{"source":"expired-agent-lease"}`),
+	})
+	if err != nil { t.Fatalf("persist checkpoint before lease expiry: %v", err) }
 	if _, err := repository.ClaimNextTask(ctx, "agent-worker-b", 30); err != nil {
 		t.Fatalf("second Agent worker should not claim a live Task lease: %v", err)
 	}
@@ -399,6 +438,18 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	if secondAgentLease.Generation <= firstAgentLease.Generation || secondAgentLease.AgentRunID == firstAgentLease.AgentRunID {
 		t.Fatalf("Agent lease generation or identity was not rotated: old=%+v new=%+v", firstAgentLease, secondAgentLease)
+	}
+	if secondAgentLease.ResumeFromAgentRunID != firstAgentLease.AgentRunID {
+		t.Fatalf("reclaimed Agent Run did not retain checkpoint lineage: %+v", secondAgentLease)
+	}
+	if _, staleErr := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
+		AgentRunID: firstAgentLease.AgentRunID, WorkerID: firstAgentLease.WorkerID,
+		LeaseToken: firstAgentLease.Token, LeaseGeneration: firstAgentLease.Generation,
+		CheckpointType: "POST_TOOL", StateSnapshot: json.RawMessage(`{"stale":true}`),
+		PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+	}); !errors.Is(staleErr, ErrTaskLeaseLost) {
+		t.Fatalf("stale Agent lease checkpoint write error = %v, want ErrTaskLeaseLost", staleErr)
 	}
 	if _, err := repository.HeartbeatTask(ctx, *firstAgentLease, 30); !errors.Is(err, ErrTaskLeaseLost) {
 		t.Fatalf("stale Agent Task heartbeat error = %v, want ErrTaskLeaseLost", err)
@@ -415,6 +466,9 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load authorized Agent task context: %v", err)
 	}
+	if agentContext.ResumeCheckpoint == nil || agentContext.ResumeCheckpoint.ID != priorCheckpoint.ID {
+		t.Fatalf("reclaimed Agent did not restore the prior immutable checkpoint: %+v", agentContext.ResumeCheckpoint)
+	}
 	if agentContext.TurnID == "" ||
 		agentContext.AgentProfileSnapshot.BaseDefinition != "API_SECURITY_SPECIALIST" ||
 		agentContext.AgentProfileSnapshot.ProposedRole != "API Schema Assurance Specialist" ||
@@ -425,6 +479,157 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		agentContext.AgentBudget.MaxIterations < 4 ||
 		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
 		t.Fatalf("Agent Task context lost dynamic Profile snapshot, decision budget, Skills, Turn or authorization scopes: %+v", agentContext)
+	}
+
+
+	// Exercise the persisted collaboration contracts after GetAgentTaskContext has activated the fenced Agent Run.
+	childProfileID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	childRole := "Integration Delegated Evidence Analyst"
+	creationKey := fmt.Sprintf("%064x", 42)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_profiles (
+			id,name,domain,description,version,input_schema,output_schema,allowed_skills,
+			requested_capabilities,budget_defaults,enabled,project_id,created_by_run_id,
+			base_profile_id,creation_key,is_dynamic,dynamic_instructions
+		)
+		SELECT $1,$2,domain,description,version,input_schema,output_schema,allowed_skills,
+		       requested_capabilities,budget_defaults,TRUE,$3,$4,COALESCE(base_profile_id,id),
+		       $5,TRUE,'Integration-only delegated specialist profile.'
+		FROM agent_profiles WHERE id=$6
+	`, childProfileID, childRole, createdProject.ID, run.ID, creationKey, agentContext.AgentProfileID); err != nil {
+		t.Fatalf("create project-scoped delegated Agent Definition: %v", err)
+	}
+	eligibleRoles, err := repository.ListAvailableDelegationProfiles(ctx, createdProject.ID, run.ID, agentContext.Task.Domain, agentContext.AgentAllowedCapabilities)
+	if err != nil { t.Fatalf("list eligible delegated Agent Definitions: %v", err) }
+	if !containsAgentDelegationRole(eligibleRoles, childRole) {
+		t.Fatalf("new project-scoped specialist was not exposed to its parent: %+v", eligibleRoles)
+	}
+	delegation, err := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		ParentAgentRunID: secondAgentLease.AgentRunID, ParentTaskID: secondAgentLease.TaskID,
+		ChildRole: childRole,
+		Objective: "Review API authorization evidence independently and return evidence references.",
+		RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
+		TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
+		ContextReferences: []map[string]any{},
+		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+		ProposedBudget: map[string]int64{
+			"max_duration_seconds": 60, "max_iterations": 1, "max_tool_calls": 1,
+			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 4096,
+		},
+		CompletionCriteria: []string{"Return an evidence-linked specialist summary."},
+	})
+	if err != nil { t.Fatalf("propose bounded specialist delegation: %v", err) }
+	acceptedDelegation, err := repository.AcceptAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID)
+	if err != nil { t.Fatalf("materialize delegated child Task: %v", err) }
+	if acceptedDelegation.Status != "ACCEPTED" || acceptedDelegation.ChildTaskID == "" {
+		t.Fatalf("delegation was not materialized as a child Task: %+v", acceptedDelegation)
+	}
+	var childParentTaskID, childSuggestedRole string
+	var childTargetRefs []byte
+	if err := pool.QueryRow(ctx, `
+		SELECT parent_task_id::text,suggested_agent_role,target_refs
+		FROM tasks WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
+	`, acceptedDelegation.ChildTaskID, createdProject.ID, run.ID).Scan(&childParentTaskID,&childSuggestedRole,&childTargetRefs); err != nil {
+		t.Fatalf("load delegated child Task: %v", err)
+	}
+	if childParentTaskID != secondAgentLease.TaskID || childSuggestedRole != childRole {
+		t.Fatalf("delegated child Task lost its parent or specialist role: parent=%s role=%s", childParentTaskID, childSuggestedRole)
+	}
+	var childBudgetCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_budgets WHERE task_id=$1 AND project_id=$2 AND max_model_calls=1 AND max_tool_calls=1", acceptedDelegation.ChildTaskID, createdProject.ID).Scan(&childBudgetCount); err != nil {
+		t.Fatal(err)
+	}
+	if childBudgetCount != 1 { t.Fatal("delegated child Task did not receive its bounded resource budget") }
+	childLease, err := repository.ClaimNextTask(ctx, "agent-worker-child", 30)
+	if err != nil || childLease == nil || childLease.TaskID != acceptedDelegation.ChildTaskID {
+		t.Fatalf("claim delegated child Task: lease=%+v error=%v", childLease, err)
+	}
+	if childLease.ParentAgentRunID != secondAgentLease.AgentRunID {
+		t.Fatalf("delegated child Agent Run parent = %s, want %s", childLease.ParentAgentRunID, secondAgentLease.AgentRunID)
+	}
+	var persistedParentAgentRunID, persistedChildAgentRunID string
+	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
+	if persistedParentAgentRunID != secondAgentLease.AgentRunID || persistedChildAgentRunID != childLease.AgentRunID {
+		t.Fatalf("delegation lineage was not persisted: parent=%s child=%s", persistedParentAgentRunID, persistedChildAgentRunID)
+	}
+	relatedAgents, err := repository.ListRelatedAgentRuns(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
+	if err != nil || !containsRelatedAgentRun(relatedAgents, childLease.AgentRunID) {
+		t.Fatalf("parent Agent could not discover its delegated child: related=%+v error=%v", relatedAgents, err)
+	}
+
+	correlationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	messageInput := AgentMessageInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		SenderAgentRunID: childLease.AgentRunID, ReceiverAgentRunID: secondAgentLease.AgentRunID,
+		DelegationID: delegation.ID,
+		MessageType: AgentMessageProgressUpdate, CorrelationID: correlationID,
+		ContentSchema: "agent_message_v1",
+		Content: json.RawMessage(`{"summary":"The prior lease observed a schema parsing limitation.","evidence_refs":["integration-evidence-1"]}`),
+		TrustClassification: json.RawMessage(`{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"}`),
+		IdempotencyKey: "runtime-agent-message-idempotency-001",
+	}
+	sentMessage, err := repository.SendAgentMessage(ctx, messageInput)
+	if err != nil { t.Fatalf("persist Agent-to-Agent message: %v", err) }
+	replayedMessage, err := repository.SendAgentMessage(ctx, messageInput)
+	if err != nil || replayedMessage.ID != sentMessage.ID {
+		t.Fatalf("Agent message idempotency failed: first=%+v replay=%+v error=%v", sentMessage, replayedMessage, err)
+	}
+	inbox, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(inbox) != 1 || inbox[0].ID != sentMessage.ID || inbox[0].LeaseGeneration != 1 {
+		t.Fatalf("receive fenced Agent mailbox message: inbox=%+v error=%v", inbox, err)
+	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, sentMessage.ID, secondAgentLease.WorkerID, inbox[0].LeaseGeneration); err != nil {
+		t.Fatalf("acknowledge durably processed Agent message: %v", err)
+	}
+	redeliveryCorrelationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	redeliveryInput := messageInput
+	redeliveryInput.CorrelationID = redeliveryCorrelationID
+	redeliveryInput.IdempotencyKey = "runtime-agent-message-redelivery-001"
+	redeliveryInput.Content = json.RawMessage(`{"summary":"redelivery lease test","evidence_refs":[]}`)
+	redeliveryMessage, err := repository.SendAgentMessage(ctx, redeliveryInput)
+	if err != nil { t.Fatalf("send redelivery test message: %v", err) }
+	firstDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(firstDelivery) != 1 || firstDelivery[0].LeaseGeneration != 1 { t.Fatalf("first message delivery: %+v error=%v", firstDelivery, err) }
+	if _, err := pool.Exec(ctx, "UPDATE agent_messages SET lease_until=NOW()-INTERVAL '1 second' WHERE id=$1", redeliveryMessage.ID); err != nil { t.Fatal(err) }
+	secondDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(secondDelivery) != 1 || secondDelivery[0].LeaseGeneration != 2 || secondDelivery[0].Attempts != 2 {
+		t.Fatalf("expired Agent message was not safely redelivered: %+v error=%v", secondDelivery, err)
+	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, redeliveryMessage.ID, secondAgentLease.WorkerID, secondDelivery[0].LeaseGeneration); err != nil { t.Fatalf("acknowledge redelivered Agent message: %v", err) }
+	inbox, err = repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(inbox) != 0 {
+		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
+	}
+	cleanupTx, err := pool.Begin(ctx)
+	if err != nil { t.Fatal(err) }
+	if err := releaseAgentConcurrencyInTx(ctx, cleanupTx, run.ID, createdProject.ID, childLease.AgentRunID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatalf("release integration child concurrency: %v", err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_runs SET status='CANCELLED',completed_at=NOW() WHERE id=$1 AND project_id=$2", childLease.AgentRunID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", delegation.ID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "DELETE FROM task_leases WHERE task_id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if err := cleanupTx.Commit(ctx); err != nil { t.Fatalf("commit integration child cleanup: %v", err) }
+
+	checkpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: secondAgentLease.TaskID,
+		AgentRunID: secondAgentLease.AgentRunID, WorkerID: secondAgentLease.WorkerID, LeaseToken: secondAgentLease.Token, LeaseGeneration: secondAgentLease.Generation, CheckpointType: "PERIODIC",
+		StateSnapshot: json.RawMessage(`{"decision_round":1,"tool_results":[],"pending_delegation_ids":[]}`),
+		CurrentTurn: 1, CurrentStep: 0, LastEventSequence: 0,
+		PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6}`),
+		ContextReference: json.RawMessage(`{"source":"postgres-runtime-integration"}`),
+	})
+	if err != nil { t.Fatalf("persist immutable Agent checkpoint: %v", err) }
+	latestCheckpoint, err := repository.LatestAgentCheckpoint(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
+	if err != nil || latestCheckpoint.ID != checkpoint.ID || len(latestCheckpoint.StateHash) != 64 {
+		t.Fatalf("verify latest Agent checkpoint: checkpoint=%+v error=%v", latestCheckpoint, err)
+	}
+	if _, immutableErr := pool.Exec(ctx, "UPDATE agent_checkpoints SET state_snapshot='{}'::jsonb WHERE id=$1", checkpoint.ID); immutableErr == nil {
+		t.Fatal("immutable Agent checkpoint accepted an in-place state mutation")
 	}
 
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
@@ -595,14 +800,96 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, run.ID).Scan(&agentCountUsed, &concurrencyReserved); err != nil {
 		t.Fatal(err)
 	}
-	if agentCountUsed != 2 || concurrencyReserved != 0 {
-		t.Fatalf("Agent count/concurrency budget = %d/%d, want 2/0", agentCountUsed, concurrencyReserved)
+	if agentCountUsed != 3 || concurrencyReserved != 0 {
+		t.Fatalf("Agent count/concurrency budget = %d/%d, want 3/0 after one delegated child", agentCountUsed, concurrencyReserved)
 	}
 	runAfterAgents, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
-	if err != nil || runAfterAgents.Status != RunSucceeded {
-		t.Fatalf("Runtime Run after successful Agent Task = %+v, error=%v; want SUCCEEDED", runAfterAgents, err)
+	if err != nil || runAfterAgents.Status != RunQueued {
+		t.Fatalf("Runtime Run after the last Agent Task = %+v, error=%v; want QUEUED for Coverage-driven re-planning", runAfterAgents, err)
+	}
+	var replanBudgetUsed int64
+	if err := pool.QueryRow(ctx, `
+		SELECT used_amount FROM runtime_budget_counters
+		WHERE runtime_run_id = $1 AND project_id = $2 AND resource_type = 'REPLAN_COUNT'
+	`, run.ID, createdProject.ID).Scan(&replanBudgetUsed); err != nil {
+		t.Fatalf("read atomic REPLAN_COUNT usage: %v", err)
+	}
+	if replanBudgetUsed != 1 {
+		t.Fatalf("REPLAN_COUNT used = %d, want exactly 1", replanBudgetUsed)
+	}
+	var committedReplanReservations int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM runtime_budget_reservations
+		WHERE runtime_run_id = $1 AND project_id = $2
+		  AND resource_type = 'REPLAN_COUNT' AND status = 'COMMITTED'
+		  AND reserved_amount = 1 AND actual_amount = 1
+	`, run.ID, createdProject.ID).Scan(&committedReplanReservations); err != nil {
+		t.Fatalf("verify committed re-plan budget ledger: %v", err)
+	}
+	if committedReplanReservations != 1 {
+		t.Fatalf("committed re-plan budget reservations = %d, want 1", committedReplanReservations)
+	}
+
+	replanLease, err := repository.ClaimNextRun(ctx, "replan-worker", 30)
+	if err != nil || replanLease == nil || replanLease.Run.ID != run.ID {
+		t.Fatalf("claim Coverage-driven re-plan Run: lease=%+v error=%v", replanLease, err)
+	}
+	replanning, err := repository.GetPlanningContext(ctx, *replanLease)
+	if err != nil {
+		t.Fatalf("load Coverage-driven re-planning context: %v", err)
+	}
+	if !replanning.IsReplan || replanning.ReplanCount != 1 || replanning.TurnID == "" {
+		t.Fatalf("re-planning context lost re-plan turn/history/budget: IsReplan=%v ReplanCount=%d TurnID=%q",
+			replanning.IsReplan, replanning.ReplanCount, replanning.TurnID)
+	}
+	var foundUntested, foundBlocked bool
+	for _, item := range replanning.CoverageItems {
+		if item.ID == untestedCoverageID && item.Status == "NOT_TESTED" {
+			foundUntested = true
+		}
+		if item.ID == blockedCoverageID && item.Status == "BLOCKED" {
+			foundBlocked = true
+		}
+	}
+	if !foundUntested || !foundBlocked {
+		t.Fatalf("Planner context must retain actionable and blocked Coverage separately: untested=%v blocked=%v items=%+v",
+			foundUntested, foundBlocked, replanning.CoverageItems)
+	}
+	if _, _, err := planner.Plan(ctx, *replanLease); err != nil {
+		t.Fatalf("run LLM Planner for the queued Coverage re-plan: %v", err)
+	}
+	var replanTurnStatus string
+	if err := pool.QueryRow(ctx, `
+		SELECT status FROM runtime_turns WHERE id = $1 AND runtime_run_id = $2
+		  AND turn_type = 'REPLAN'
+	`, replanning.TurnID, run.ID).Scan(&replanTurnStatus); err != nil {
+		t.Fatalf("load persisted re-plan turn after Planner execution: %v", err)
+	}
+	if replanTurnStatus != "COMPLETED" {
+		t.Fatalf("re-plan turn status = %s, want COMPLETED", replanTurnStatus)
+	}
+	var revisionCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM plan_revisions WHERE runtime_run_id = $1", run.ID).Scan(&revisionCount); err != nil {
+		t.Fatalf("count initial and re-planned Plan Revisions: %v", err)
+	}
+	if revisionCount != 2 {
+		t.Fatalf("Plan Revision count = %d, want 2 after one automatic re-plan", revisionCount)
+	}
+	runAfterReplan, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
+	if err != nil || runAfterReplan.Status != RunRunning {
+		t.Fatalf("Runtime Run after Planner persisted re-plan = %+v, error=%v; want RUNNING", runAfterReplan, err)
 	}
 
 }
 
 
+
+func containsAgentDelegationRole(roles []AgentDelegationProfile, name string) bool {
+	for _, role := range roles { if role.Name == name { return true } }
+	return false
+}
+
+func containsRelatedAgentRun(agents []AgentRelatedRun, id string) bool {
+	for _, agent := range agents { if agent.AgentRunID == id { return true } }
+	return false
+}

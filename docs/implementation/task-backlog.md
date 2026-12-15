@@ -1,18 +1,19 @@
 # 鬼車 V1.0 研发任务台账
 
-## 主线整合快照（2026-12-15）
+## 研发分支快照（2026-12-15）
 
-- PR #11 已合并至 main；旧 Draft PR #7/#9 已关闭为 superseded，勿再合并旧 Agent Profile/Migration 版本。
-- main 当前 29 组 Migration；包含稳定 Coverage Key、历史上下文、项目/Run 作用域动态 Agent、不可变 Snapshot 和有界多轮决策。最新 main CI Run #49343727407 的四个 Job 全部通过。Run 级自动 Coverage 再入队仍是 OPEN。
-- V1.0 仍 NOT READY：真实 Docker/Kali、六领域完整实战、Agent 间委派/消息、浏览器 E2E 和报告文件交付未完成。
+- 当前开发分支：`integration/v1.0-consolidated`，HEAD `8809205`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
+- 当前分支 CI Run #815：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队、报告快照/Worker/Markdown+HTML Artifact/下载已在 PG18 集成测试中通过。
+- 当前分支包含 30 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
+- V1.0 仍 NOT READY：Agent 间委派/消息、PDF/DOCX 与 AI 报告叙述、六领域实战、真实 Docker/Kali、浏览器 E2E 未完成。
 
 ## P0：项目工程基线
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
 | GQ-P00-BASE-001 | 建立仓库结构 | IMPLEMENTED | 目录职责清晰，无无意义空目录；待审查 |
-| GQ-P00-BASE-002 | 建立代码规范 | CI_VERIFIED | Go / TS / Python 格式和静态检查通过最新 main CI Run #49343727407 |
-| GQ-P00-BASE-003 | 依赖与版本管理 | CI_VERIFIED | Go 模块、Node 锁文件与 CI 依赖解析通过最新 main CI Run #49343727407 |
+| GQ-P00-BASE-002 | 建立代码规范 | CI_VERIFIED | Go / TS / Python 格式和静态检查通过最新研发分支 CI Run #787 |
+| GQ-P00-BASE-003 | 依赖与版本管理 | CI_VERIFIED | Go 模块、Node 锁文件与 CI 依赖解析通过最新 研发分支 CI Run #787 |
 | GQ-P00-BASE-004 | CI 检查流水线 | CI_VERIFIED | Go、Python、Web、PostgreSQL 18 四个 Job 在最新 main CI Run #49343727407 全部成功 |
 | GQ-P00-BASE-005 | 研发台账与文档追踪 | IMPLEMENTED | 任务、依赖、决策、证据持续维护 |
 
@@ -29,9 +30,9 @@
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
-| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 29 组 Migration 在最新 main CI Run #49343727407 PostgreSQL 18 空 Schema 成功执行 |
+| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 30 组 Migration 在最新 main CI Run #49343727407 PostgreSQL 18 空 Schema 成功执行 |
 | GQ-P02-DATA-002 | 认证、Workspace、Project、Runtime 等 Repository | CI_VERIFIED / IN_PROGRESS | 已有 Repository 与 PG18 集成测试；全生命周期 E2E 仍待验收 |
-| GQ-P02-DATA-003 | 版本化 Migration Runner | CI_VERIFIED | advisory lock、checksum、事务和 29 组 PG18 Migration 集成测试在最新 main CI Run #49343727407 通过 |
+| GQ-P02-DATA-003 | 版本化 Migration Runner | CI_VERIFIED | advisory lock、checksum、事务和 30 组 PG18 Migration 集成测试在最新 main CI Run #49343727407 通过 |
 | GQ-P02-DATA-004 | 活动事件与 Outbox 存储 | IMPLEMENTED | DDL 已建；待真实 Publisher / API |
 | GQ-P02-DATA-005 | 项目不可变路径与删除记录 | IMPLEMENTED | 路径触发器及删除 Job DDL；删除执行流程未接通 |
 
@@ -88,3 +89,41 @@
 - 构建正式 Kali 镜像、记录真实镜像 Digest 并在用户本地 Docker Daemon 启动专用 Executor。
 - 真实 Provider 配置、模型请求、规划/分析/Judge 的端到端测试。
 - 用户本地授权资产的真实网络验证由用户执行并保存证据。
+
+
+## 2026-12-15 追加研发记录：Run 级 Coverage 自动重规划
+
+### 已提交并通过 GitHub Actions Run #787
+- [x] Task 终结后在 PostgreSQL 事务中锁定 Runtime Run 行，串行化“最后一个 Task”判定，避免并发完成导致 Run 永久不收敛。
+- [x] 仅当当前 Run 全部 Task 进入终态时，查询该 Engagement 下当前 Run 范围内的全局 Coverage。
+- [x] IN_PROGRESS / PLANNED / NOT_TESTED / NOT_ASSESSED 作为可继续审查的 Coverage；BLOCKED 保留阻塞原因，不会自动重试。
+- [x] 有可继续项时原子消费 REPLAN_COUNT、写入已提交预算 Reservation、创建 RECEIVED 的 REPLAN Turn、将 Run 重新置为 QUEUED。
+- [x] REPLAN 预算耗尽时 Run 进入 BUDGET_EXHAUSTED，保留 Coverage 缺口并明确记录原因；无可继续项时才成功结束，并保留 BLOCKED 统计。
+- [x] Planner 保存第二版及后续 Plan 时复用待处理 REPLAN Turn，Turn 与 Plan Revision 保持同一 ID，不重复创建 Turn。
+- [x] PG18 集成测试已覆盖 NOT_TESTED 触发重规划、BLOCKED 不触发盲重试、REPLAN_COUNT 台账、重新领取 Run、真实测试 Model Gateway 的 LLM Planner、Plan Revision 递增和 Turn 完成。
+- [x] [GitHub Actions Run #787](https://github.com/shihao101/guiche/actions/runs/49424270298)：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；Commit `3b098a0`。
+
+### 下一批最高优先级
+1. 完成 Agent-to-Agent Parent/Child/Peer Delegation、Messaging、循环检测、深度/预算限制与恢复机制。
+2. 完成 Outbox Publisher、SSE 断线续传与前端活动流 E2E。
+3. 扩展报告 PDF/DOCX、AI 辅助叙述、取消/重试与浏览器 E2E。
+4. 六大领域逐个从静态审阅扩展到真实、可复验的能力与 Evidence。
+
+
+## 2026-12-15 追加研发记录：报告生成与交付链路
+
+### 已提交并通过 GitHub Actions Run #815
+- [x] 新增报告 API：创建/列表/详情/版本/生成任务/Artifact 列表/下载，并复用项目 Session、CSRF 和权限检查。
+- [x] 新增报告 Worker 并接入正式 Worker 进程；支持任务租约领取、快照生成、渲染、文件持久化和任务完成状态。
+- [x] 使用 PostgreSQL REPEATABLE READ 生成项目数据快照，快照行由数据库触发器保护不可变。
+- [x] Markdown 与 HTML 从同一 ReportDocument 渲染；未实现的 PDF/DOCX 明确拒绝，不生成伪文件。
+- [x] Artifact 使用项目固定存储根目录、原子写入、SHA-256 校验、幂等重试和项目级下载授权。
+- [x] 项目工作台新增报告管理 UI：创建、选择、生成进度、版本与 Artifact 下载。
+- [x] 新增 PG18 集成测试，真实验证 Report → Job → Snapshot → Markdown/HTML Artifact → Download 与快照不可变性。
+- [x] [GitHub Actions Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192)：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；当前 HEAD `8809205`。
+
+### 报告模块剩余工作
+- [ ] PDF/DOCX 渲染与格式一致性测试。
+- [ ] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯。
+- [ ] 任务取消、失败重试策略、租约过期恢复与并发竞争测试。
+- [ ] 浏览器端报告管理与下载 E2E。

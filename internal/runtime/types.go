@@ -225,6 +225,10 @@ type PlannedTask struct {
 
 type TaskLease struct {
 	TaskID               string
+	ParentTaskID         string
+	ParentAgentRunID     string
+	ResumeFromAgentRunID string
+	TaskType             string
 	ProjectID            string
 	RuntimeRunID         string
 	EngagementID         string
@@ -296,6 +300,10 @@ type AgentTaskContext struct {
 	ExecutionLimits     map[string]int64
 	BudgetDefaults      map[string]int64
 	AgentBudget         AgentExecutionBudget
+	AvailableAgentRoles []AgentDelegationProfile
+	RelatedAgentRuns []AgentRelatedRun
+	InboxMessages []AgentMessage
+	ResumeCheckpoint *AgentCheckpoint
 }
 
 type TaskExecutionOutput struct {

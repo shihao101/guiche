@@ -23,6 +23,7 @@ import (
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/internal/reporting"
 	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/migrations"
@@ -144,6 +145,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	reportRepository, err := reporting.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	reportService, err := reporting.NewService(reportRepository, projectStorage)
+	if err != nil {
+		return err
+	}
 	knowledgeRepository, err := knowledge.NewPostgresRepository(pool)
 	if err != nil {
 		return err
@@ -173,23 +182,28 @@ func run() error {
 		return fmt.Errorf("load validated built-in Agent Skills: %w", err)
 	}
 	agentWorker.SetSkillRegistry(skillRegistry)
+	reportWorker, err := reporting.NewWorker(reportService, workerID+"-reports", time.Second, logger)
+	if err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	defer cancelWorkers()
-	results := make(chan error, 2)
+	results := make(chan error, 3)
 	go func() { results <- worker.Run(workerCtx) }()
 	go func() { results <- agentWorker.Run(workerCtx) }()
-	logger.Info("Guiche Orchestrator and Agent Workers started", slog.String("worker_id", workerID))
+	go func() { results <- reportWorker.Run(workerCtx) }()
+	logger.Info("Guiche Orchestrator, Agent and Report Workers started", slog.String("worker_id", workerID))
 	firstErr := <-results
 	cancelWorkers()
 	secondErr := <-results
-	if firstErr != nil && !errors.Is(firstErr, context.Canceled) {
-		return firstErr
-	}
-	if secondErr != nil && !errors.Is(secondErr, context.Canceled) {
-		return secondErr
+	thirdErr := <-results
+	for _, workerErr := range []error{firstErr, secondErr, thirdErr} {
+		if workerErr != nil && !errors.Is(workerErr, context.Canceled) {
+			return workerErr
+		}
 	}
 	logger.Info("Guiche Workers stopped", slog.String("worker_id", workerID))
 	return nil

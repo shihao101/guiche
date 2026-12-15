@@ -237,3 +237,89 @@ func TestAgentPlanAndAnalysisPromptsReceiveSkillsAsUntrustedGuidance(t *testing.
 		}
 	}
 }
+
+func TestValidateAgentPlanAcceptsBoundedDelegationAndRelatedMessages(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{
+		Run: RuntimeRun{ID: "run-1", ProjectID: "project-1"},
+		AgentRunID: "agent-parent",
+		AgentAllowedCapabilities: []string{"api.schema_review", "evidence.read"},
+		Task: PlannedTask{
+			ID: "task-parent", Domain: "API",
+			TargetRefs: []string{"API_ENDPOINT:https://api.example.test/openapi.json"},
+		},
+		AvailableAgentRoles: []AgentDelegationProfile{{
+			Name: "API Evidence Analyst", Domain: "API",
+			RequiredCapabilities: []string{"api.schema_review"},
+		}},
+		RelatedAgentRuns: []AgentRelatedRun{{
+			AgentRunID: "agent-peer", Role: "API Evidence Analyst", Status: "RUNNING",
+		}},
+	}
+	plan := agentPlan{
+		DelegationRequests: []agentDelegationCall{{
+			ChildRole: "API Evidence Analyst",
+			Objective: "Review API authorization evidence independently.",
+			RequiredCapabilities: []string{"api.schema_review"},
+			TargetRefs: []string{"API_ENDPOINT:https://api.example.test/openapi.json"},
+			DependencyTaskIDs: []string{},
+			ContextReferences: []map[string]any{},
+			ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+			ProposedBudget: map[string]int64{
+				"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,
+				"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096,
+			},
+			CompletionCriteria: []string{"Return evidence-linked observations."},
+		}},
+		MessagesToSend: []agentMessageCall{{
+			ReceiverAgentRunID: "agent-peer",
+			MessageType: AgentMessageProgressUpdate,
+			ContentSchema: "agent_message_v1",
+			Content: map[string]any{"summary":"A schema parsing limitation was observed."},
+			TrustClassification: map[string]any{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"},
+		}},
+	}
+	if err := validateAgentPlan(task, nil, plan); err != nil {
+		t.Fatalf("bounded delegation and related Agent message rejected: %v", err)
+	}
+}
+
+func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{
+		Run: RuntimeRun{ID:"run-1",ProjectID:"project-1"},
+		AgentRunID:"agent-parent",
+		AgentAllowedCapabilities:[]string{"api.schema_review"},
+		Task:PlannedTask{ID:"task-parent",Domain:"API",TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/openapi.json"}},
+		AvailableAgentRoles:[]AgentDelegationProfile{{Name:"API Evidence Analyst",Domain:"API",RequiredCapabilities:[]string{"api.schema_review"}}},
+		RelatedAgentRuns:[]AgentRelatedRun{{AgentRunID:"agent-peer",Role:"API Evidence Analyst",Status:"RUNNING"}},
+	}
+	valid := agentDelegationCall{
+		ChildRole:"API Evidence Analyst",Objective:"Review API authorization evidence independently.",
+		RequiredCapabilities:[]string{"api.schema_review"},
+		TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/openapi.json"},
+		DependencyTaskIDs:[]string{},ContextReferences:[]map[string]any{},
+		ExpectedOutput:map[string]any{"schema":"agent_result_v1"},
+		ProposedBudget:map[string]int64{"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096},
+		CompletionCriteria:[]string{"Return evidence-linked observations."},
+	}
+	cloneValid := func() agentDelegationCall {
+		v := valid
+		v.ProposedBudget = map[string]int64{}
+		for key, value := range valid.ProposedBudget { v.ProposedBudget[key] = value }
+		return v
+	}
+	cases := []struct{name string; plan agentPlan}{
+		{name:"unknown role",plan:agentPlan{DelegationRequests:[]agentDelegationCall{{ChildRole:"Unknown Specialist"}}}},
+		{name:"capability escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.RequiredCapabilities=[]string{"builtin.shell"}; return v }()}}},
+		{name:"target escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.TargetRefs=[]string{"DOMAIN:outside.example"}; return v }()}}},
+		{name:"budget escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.ProposedBudget["max_tool_calls"]=13; return v }()}}},
+		{name:"unrelated message recipient",plan:agentPlan{MessagesToSend:[]agentMessageCall{{ReceiverAgentRunID:"agent-unrelated",MessageType:AgentMessageProgressUpdate,ContentSchema:"agent_message_v1",Content:map[string]any{"summary":"claim"}}}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name,func(t *testing.T){
+			if tc.name=="unknown role" { tc.plan.DelegationRequests[0]=cloneValid(); tc.plan.DelegationRequests[0].ChildRole="Unknown Specialist" }
+			if err:=validateAgentPlan(task,nil,tc.plan);err==nil { t.Fatal("out-of-scope collaboration request was accepted") }
+		})
+	}
+}

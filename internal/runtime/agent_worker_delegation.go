@@ -1,0 +1,310 @@
+package runtime
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/shihao101/guiche/internal/identity"
+)
+
+type agentDelegationRuntimeRepository interface {
+	ProposeAgentDelegation(context.Context, AgentDelegationProposal) (AgentDelegation, error)
+	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
+	RejectAgentDelegation(context.Context, string, string, string, string) error
+	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
+	ListRelatedAgentRuns(context.Context, string, string, string) ([]AgentRelatedRun, error)
+	ListAgentRunResumeLineage(context.Context, string, string, string) ([]string, error)
+	SendAgentMessage(context.Context, AgentMessageInput) (AgentMessage, error)
+	ReceiveAgentMessages(context.Context, string, string, string, string, int) ([]AgentMessage, error)
+	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
+}
+
+type agentCheckpointState struct {
+	DecisionRound int `json:"decision_round"`
+	ToolResults []agentToolResult `json:"tool_results"`
+	ToolRunIDs []string `json:"tool_run_ids"`
+	EvidenceIDs []string `json:"evidence_ids"`
+	PendingDelegationIDs []string `json:"pending_delegation_ids"`
+}
+
+type agentCheckpointRuntimeRepository interface {
+	SaveAgentCheckpoint(context.Context, AgentCheckpointInput) (AgentCheckpoint, error)
+}
+
+func (w *AgentTaskWorker) createAgentDelegations(
+	ctx context.Context,
+	lease TaskLease,
+	task AgentTaskContext,
+	requests []agentDelegationCall,
+) ([]string, []string) {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok {
+		return nil, []string{"Agent delegation repository is unavailable; the proposed specialist handoff was not executed."}
+	}
+	ids := make([]string, 0, len(requests))
+	blocked := make([]string, 0)
+	for _, request := range requests {
+		proposal := AgentDelegationProposal{
+			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
+			ParentAgentRunID: lease.AgentRunID, ParentTaskID: lease.TaskID,
+			ChildRole: request.ChildRole, Objective: request.Objective,
+			RequiredCapabilities: request.RequiredCapabilities, TargetRefs: request.TargetRefs,
+			DependencyTaskIDs: request.DependencyTaskIDs, ContextReferences: request.ContextReferences,
+			ExpectedOutput: request.ExpectedOutput, ProposedBudget: request.ProposedBudget,
+			CompletionCriteria: request.CompletionCriteria,
+		}
+		delegation, err := repository.ProposeAgentDelegation(ctx, proposal)
+		if err != nil {
+			blocked = appendUnique(blocked, "Specialist delegation rejected: "+safeSummary(err.Error()))
+			continue
+		}
+		delegation, err = repository.AcceptAgentDelegation(ctx, task.Run.ProjectID, task.Run.ID, delegation.ID)
+		if err != nil {
+			_ = repository.RejectAgentDelegation(ctx, task.Run.ProjectID, task.Run.ID, delegation.ID, safeSummary(err.Error()))
+			blocked = appendUnique(blocked, "Specialist delegation could not be materialized: "+safeSummary(err.Error()))
+			continue
+		}
+		ids = appendUnique(ids, delegation.ID)
+	}
+	return ids, blocked
+}
+
+func (w *AgentTaskWorker) waitForAgentDelegations(
+	ctx context.Context,
+	lease TaskLease,
+	task AgentTaskContext,
+	delegationIDs []string,
+	toolResults *[]agentToolResult,
+	blocked *[]string,
+) error {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok {
+		return ErrAgentCollaborationInvalid
+	}
+	wanted := make(map[string]struct{}, len(delegationIDs))
+	for _, id := range delegationIDs { wanted[id] = struct{}{} }
+	for {
+		items, err := repository.ListAgentDelegationsForParent(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
+		if err != nil { return fmt.Errorf("read specialist delegation status: %w", err) }
+		found := make(map[string]AgentDelegation, len(items))
+		pending := false
+		for _, item := range items {
+			if _, ok := wanted[item.ID]; !ok { continue }
+			found[item.ID] = item
+			switch item.Status {
+			case "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "REJECTED":
+			default:
+				pending = true
+			}
+		}
+		if len(found) == len(wanted) && !pending {
+			for _, id := range delegationIDs {
+				appendDelegationResult(toolResults, blocked, found[id])
+			}
+			return nil
+		}
+		if err := ctx.Err(); err != nil { return err }
+
+		// A worker may be running with a single Agent consumer. Process a queued
+		// child inline when possible; otherwise yield briefly for another worker.
+		worked, childErr := w.RunOnce(ctx)
+		if childErr != nil && !errors.Is(childErr, context.Canceled) {
+			w.logger.WarnContext(ctx, "delegated child execution returned an error",
+				"parent_task_id", lease.TaskID, "error", childErr)
+		}
+		if worked { continue }
+		timer := time.NewTimer(250 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (w *AgentTaskWorker) saveAgentCheckpoint(
+	ctx context.Context,
+	lease TaskLease,
+	task AgentTaskContext,
+	checkpointType string,
+	decisionRound int,
+	toolResults []agentToolResult,
+	toolRunIDs, evidenceIDs, pendingDelegationIDs []string,
+) error {
+	repository, ok := w.repository.(agentCheckpointRuntimeRepository)
+	if !ok { return nil }
+	state := map[string]any{
+		"decision_round": decisionRound,
+		"tool_results": toolResults,
+		"tool_run_ids": toolRunIDs,
+		"evidence_ids": evidenceIDs,
+		"pending_delegation_ids": pendingDelegationIDs,
+		"agent_run_id": lease.AgentRunID,
+		"task_id": lease.TaskID,
+	}
+	stateJSON, err := json.Marshal(state)
+	if err != nil { return err }
+	budgetJSON, err := json.Marshal(task.AgentBudget)
+	if err != nil { return err }
+	contextJSON, err := json.Marshal(map[string]any{
+		"runtime_run_id": task.Run.ID,
+		"project_id": task.Run.ProjectID,
+		"task_id": task.Task.ID,
+		"agent_profile_id": task.AgentProfileID,
+		"target_refs": task.Task.TargetRefs,
+	})
+	if err != nil { return err }
+	_, err = repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
+		TaskID: lease.TaskID, AgentRunID: lease.AgentRunID,
+		WorkerID: lease.WorkerID, LeaseToken: lease.Token, LeaseGeneration: lease.Generation,
+		CheckpointType: checkpointType, StateSnapshot: stateJSON,
+		CurrentTurn: decisionRound, CurrentStep: len(toolResults),
+		LastEventSequence: 0, PendingInvocationRefs: []string{},
+		PendingMessageIDs: []string{}, BudgetSnapshot: budgetJSON,
+		ContextReference: contextJSON,
+	})
+	if err != nil {
+		return fmt.Errorf("save Agent checkpoint: %w", err)
+	}
+	return nil
+}
+
+func newAgentCorrelationID() (string, error) {
+	return identity.NewUUID()
+}
+
+func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext) ([]AgentMessage, error) {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok { return nil, nil }
+	lineage, err := repository.ListAgentRunResumeLineage(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
+	if err != nil { return nil, err }
+	messages := make([]AgentMessage,0)
+	seen := make(map[string]struct{})
+	for _, receiverAgentRunID := range lineage {
+		items, receiveErr := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, 20)
+		if receiveErr != nil { return nil, receiveErr }
+		for _, message := range items {
+			if _, exists := seen[message.ID]; exists { continue }
+			seen[message.ID]=struct{}{}
+			messages=append(messages,message)
+		}
+	}
+	return messages,nil
+}
+
+func (w *AgentTaskWorker) acknowledgeAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) []string {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok { return nil }
+	blocked := make([]string,0)
+	for _, message := range messages {
+		if err := repository.AcknowledgeAgentMessage(ctx, task.Run.ProjectID, task.Run.ID,
+			message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration); err != nil {
+			blocked = appendUnique(blocked, "An incoming Agent message could not be acknowledged; it may be redelivered: "+safeSummary(err.Error()))
+		}
+	}
+	return blocked
+}
+
+func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, calls []agentMessageCall) []string {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok && len(calls) > 0 {
+		return []string{"Agent messaging repository is unavailable; proposed messages were not sent."}
+	}
+	if len(calls) == 0 { return nil }
+	blocked := make([]string,0)
+	allowed := make(map[string]struct{},len(task.RelatedAgentRuns))
+	for _, related := range task.RelatedAgentRuns { allowed[related.AgentRunID]=struct{}{} }
+	for _, call := range calls {
+		if _, ok := allowed[call.ReceiverAgentRunID]; !ok {
+			blocked = appendUnique(blocked,"Agent message recipient is not a related Agent Execution.")
+			continue
+		}
+		content, err := json.Marshal(call.Content)
+		if err != nil {
+			blocked = appendUnique(blocked,"Agent message content could not be encoded.")
+			continue
+		}
+		trust := call.TrustClassification
+		if trust == nil {
+			trust = map[string]any{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"}
+		}
+		trustJSON, err := json.Marshal(trust)
+		if err != nil {
+			blocked = appendUnique(blocked,"Agent message trust classification could not be encoded.")
+			continue
+		}
+		correlationID := call.CorrelationID
+		if !validAgentUUID(correlationID) {
+			correlationID, err = identity.NewUUID()
+			if err != nil { blocked = appendUnique(blocked,"Agent message correlation ID could not be created."); continue }
+		}
+		if call.DelegationID != "" && !validAgentUUID(call.DelegationID) {
+			blocked = appendUnique(blocked,"Agent message delegation reference is not a valid identifier.")
+			continue
+		}
+		idempotencyKey := call.IdempotencyKey
+		if idempotencyKey == "" {
+			sum := sha256.Sum256([]byte(lease.AgentRunID+"|"+call.ReceiverAgentRunID+"|"+string(call.MessageType)+"|"+string(content)))
+			idempotencyKey = "agent-msg-"+hex.EncodeToString(sum[:])
+		}
+		contentSchema := call.ContentSchema
+		if contentSchema == "" { contentSchema = "agent_message_v1" }
+		input := AgentMessageInput{
+			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
+			SenderAgentRunID: lease.AgentRunID, ReceiverAgentRunID: call.ReceiverAgentRunID,
+			DelegationID: call.DelegationID, MessageType: call.MessageType,
+			CorrelationID: correlationID, ContentSchema: contentSchema,
+			Content: content, TrustClassification: trustJSON,
+			IdempotencyKey: idempotencyKey, ExpiresInSeconds: call.ExpiresInSeconds,
+		}
+		if err := validateAgentMessageInput(input); err != nil {
+			blocked = appendUnique(blocked,"Agent message was rejected by the message contract: "+safeSummary(err.Error()))
+			continue
+		}
+		if _, err := repository.SendAgentMessage(ctx,input); err != nil {
+			blocked = appendUnique(blocked,"Agent message could not be persisted: "+safeSummary(err.Error()))
+		}
+	}
+	return blocked
+}
+
+func validAgentUUID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
+	_, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
+	return err == nil
+}
+
+func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, item AgentDelegation) {
+	for _, existing := range *toolResults {
+		if existing.DelegationID == item.ID { return }
+	}
+	output, _ := json.Marshal(item.ResultSummary)
+	if item.Status == "COMPLETED" {
+		*toolResults = append(*toolResults, agentToolResult{
+			CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
+			TargetRefs: item.TargetRefs, Status: "COMPLETED", Output: output,
+		})
+		return
+	}
+	reason := fmt.Sprintf("Delegated Agent %s finished with status %s.", item.ChildRole, item.Status)
+	if item.ResultSummary != nil {
+		if summary, ok := item.ResultSummary["summary"].(string); ok && summary != "" {
+			reason += " " + safeSummary(summary)
+		}
+	}
+	*blocked = appendUnique(*blocked, reason)
+	*toolResults = append(*toolResults, agentToolResult{
+		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
+		TargetRefs: item.TargetRefs, Status: "BLOCKED", BlockedReason: reason, Output: output,
+	})
+}
