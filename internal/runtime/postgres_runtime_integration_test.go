@@ -417,10 +417,12 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if firstAgentLease.TaskID != tasks[0].ID || firstAgentLease.Generation != 1 || firstAgentLease.AgentRunID == "" {
 		t.Fatalf("unexpected first Agent Task lease: %+v", firstAgentLease)
 	}
+	checkpointState, err := json.Marshal(map[string]any{"decision_round":0,"tool_results":[]any{map[string]any{"capability_key":"api.schema_review","target_refs":[]string{},"status":"COMPLETED","evidence_id":seedEvidence.ID,"output":map[string]any{"summary":"restored prior decision"}}},"tool_run_ids":[]string{},"evidence_ids":[]string{seedEvidence.ID},"pending_delegation_ids":[]string{}})
+	if err != nil { t.Fatalf("marshal prior Agent checkpoint state: %v", err) }
 	priorCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
 		AgentRunID: firstAgentLease.AgentRunID, WorkerID: firstAgentLease.WorkerID, LeaseToken: firstAgentLease.Token, LeaseGeneration: firstAgentLease.Generation, CheckpointType: "PERIODIC",
-		StateSnapshot: mustJSONRaw(map[string]any{"decision_round":0,"tool_results":[]any{map[string]any{"capability_key":"api.schema_review","target_refs":[]string{},"status":"COMPLETED","evidence_id":seedEvidence.ID,"output":map[string]any{"summary":"restored prior decision"}}},"tool_run_ids":[]string{},"evidence_ids":[]string{seedEvidence.ID},"pending_delegation_ids":[]string{}}),
+		StateSnapshot: checkpointState,
 		CurrentTurn: 0, CurrentStep: 1, PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
 		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6}`),
 		ContextReference: json.RawMessage(`{"source":"expired-agent-lease"}`),
