@@ -679,6 +679,22 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err != nil {
 		return fmt.Errorf("persist completed Agent Run: %w", err)
 	}
+	if lease.TaskType == "AGENT_DELEGATION" {
+		delegationSummary, marshalErr := json.Marshal(map[string]any{
+			"status": "COMPLETED", "summary": output.Summary,
+			"candidate_finding_count": findingCount, "coverage_update_count": coverageCount,
+			"evidence_ids": output.EvidenceIDs,
+		})
+		if marshalErr != nil { return marshalErr }
+		command, updateErr := tx.Exec(ctx, `
+			UPDATE agent_delegations
+			SET status='COMPLETED',result_summary=$1::jsonb,completed_at=NOW(),reserved_budget='{}'::jsonb
+			WHERE child_task_id=$2 AND project_id=$3 AND runtime_run_id=$4
+			  AND status IN ('ACCEPTED','QUEUED','RUNNING')
+		`, delegationSummary, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
+		if updateErr != nil { return fmt.Errorf("complete parent Agent delegation: %w", updateErr) }
+		if command.RowsAffected() != 1 { return ErrAgentMessageUnavailable }
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE control_agent_dispatches
 		SET status = 'COMPLETED', completed_at = NOW()
@@ -776,6 +792,23 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		  AND status IN ('CREATED', 'QUEUED', 'RUNNING')
 	`, lease.AgentRunID, lease.ProjectID); err != nil {
 		return fmt.Errorf("fail Control Agent Dispatch: %w", err)
+	}
+	if lease.TaskType == "AGENT_DELEGATION" {
+		_, err = tx.Exec(ctx, `
+			UPDATE agent_delegations
+			SET status='FAILED',result_summary=jsonb_build_object('status','FAILED','error_code',$1::text,'summary',$2::text),
+			    error_code=$1,error_summary=$2,completed_at=NOW(),reserved_budget='{}'::jsonb
+			WHERE child_task_id=$3 AND project_id=$4 AND runtime_run_id=$5
+			  AND status IN ('ACCEPTED','QUEUED','RUNNING')
+		`, errorCode, errorSummary, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
+		if err != nil { return fmt.Errorf("fail parent Agent delegation: %w", err) }
+		if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.AgentRunID); err != nil { return err }
+		if _, err := tx.Exec(ctx, `DELETE FROM task_leases WHERE task_id=$1 AND project_id=$2 AND worker_id=$3 AND lease_token_hash=$4 AND lease_generation=$5`, lease.TaskID, lease.ProjectID, lease.WorkerID, hash[:], lease.Generation); err != nil { return err }
+		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+			"AGENT_DELEGATION_FAILED", "Delegated specialist Agent failed; the parent Agent may adjust its strategy.",
+			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID, "agent_run_id": lease.AgentRunID, "error_code": errorCode}); err != nil { return err }
+		if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit delegated Agent failure: %w", err) }
+		return nil
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE runtime_runs
