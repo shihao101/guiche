@@ -213,3 +213,9 @@
 - Static Cloud review now recognizes public GCP-style identities, broad privileged role assignments (including AWS role ARN strings), Kubernetes wildcard verbs / cluster-admin bindings, privileged containers and host-network settings.
 - Added deterministic synthetic regression fixtures; these are static observations only and do not query cloud control planes or assert exploitability.
 - Latest code commits are queued behind the active Actions run; status remains IMPLEMENTED / CI_PENDING until the corresponding HEAD jobs finish.
+
+
+## 2026-12-15 Runtime collaboration UI coverage update（待 CI 验证）
+
+- Runtime browser regression fixture now represents a completed Parent/Child delegation and a linked, acknowledged Agent Message, and checks sender/receiver, ACK state/time, attempts, trust classification and delegation relationship in the workspace.
+- This is a deterministic UI presentation fixture. Existing PostgreSQL 18 integration tests exercise real delegation acceptance, sibling Agent discovery, peer message delivery and acknowledgement; a single DB-backed real multi-Agent browser E2E remains outstanding.
