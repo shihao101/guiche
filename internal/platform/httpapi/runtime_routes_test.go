@@ -15,7 +15,7 @@ import (
 	"github.com/shihao101/guiche/internal/runtime"
 )
 
-type runtimeRouteRepositoryStub struct {
+type runtimeSnapshotRouteRepositoryStub struct {
 	runtime.Repository
 	getRunErr error
 	getRunCalls int
@@ -23,13 +23,13 @@ type runtimeRouteRepositoryStub struct {
 	snapshotCalls int
 }
 
-func (s *runtimeRouteRepositoryStub) GetRun(context.Context, string, string, string) (runtime.RuntimeRun, error) {
+func (s *runtimeSnapshotRouteRepositoryStub) GetRun(context.Context, string, string, string) (runtime.RuntimeRun, error) {
 	s.getRunCalls++
 	if s.getRunErr != nil { return runtime.RuntimeRun{}, s.getRunErr }
 	return runtime.RuntimeRun{ID: "run-1", ProjectID: "project-1"}, nil
 }
 
-func (s *runtimeRouteRepositoryStub) GetRunExecutionSnapshot(context.Context, string, string) (runtime.RuntimeExecutionSnapshot, error) {
+func (s *runtimeSnapshotRouteRepositoryStub) GetRunExecutionSnapshot(context.Context, string, string) (runtime.RuntimeExecutionSnapshot, error) {
 	s.snapshotCalls++
 	return s.snapshot, nil
 }
@@ -60,7 +60,7 @@ func runtimeRouteSession() *auth.SessionRecord {
 
 func TestRuntimeExecutionRouteRequiresAuthenticatedRunVisibilityBeforeSnapshot(t *testing.T) {
 	t.Parallel()
-	unauthenticatedRepo := &runtimeRouteRepositoryStub{}
+	unauthenticatedRepo := &runtimeSnapshotRouteRepositoryStub{}
 	unauthenticatedMux := newRuntimeRouteTestMux(t, unauthenticatedRepo, nil)
 	unauthenticatedResponse := httptest.NewRecorder()
 	unauthenticatedRequest := httptest.NewRequest(http.MethodGet, "/api/v1/projects/project-1/runs/run-1/execution", nil)
@@ -72,7 +72,7 @@ func TestRuntimeExecutionRouteRequiresAuthenticatedRunVisibilityBeforeSnapshot(t
 		t.Fatalf("unauthenticated request reached repository: GetRun=%d snapshot=%d", unauthenticatedRepo.getRunCalls, unauthenticatedRepo.snapshotCalls)
 	}
 
-	forbiddenRepo := &runtimeRouteRepositoryStub{getRunErr: runtime.ErrRunNotFound}
+	forbiddenRepo := &runtimeSnapshotRouteRepositoryStub{getRunErr: runtime.ErrRunNotFound}
 	forbiddenMux := newRuntimeRouteTestMux(t, forbiddenRepo, runtimeRouteSession())
 	forbiddenResponse := httptest.NewRecorder()
 	forbiddenRequest := httptest.NewRequest(http.MethodGet, "/api/v1/projects/project-1/runs/run-1/execution", nil)
@@ -89,7 +89,7 @@ func TestRuntimeExecutionRouteRequiresAuthenticatedRunVisibilityBeforeSnapshot(t
 func TestRuntimeExecutionRouteReturnsAgentMessageAndCheckpointHistory(t *testing.T) {
 	t.Parallel()
 	created := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
-	repository := &runtimeRouteRepositoryStub{snapshot: runtime.RuntimeExecutionSnapshot{
+	repository := &runtimeSnapshotRouteRepositoryStub{snapshot: runtime.RuntimeExecutionSnapshot{
 		RunID: "run-1",
 		Agents: []runtime.RuntimeAgentSnapshot{{
 			ID: "agent-1",
