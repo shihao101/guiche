@@ -135,3 +135,25 @@ func TestToolManagerRefusesToRemoveSharedExecutorRuntimeImage(t *testing.T) {
 		t.Fatalf("shared runtime image removal was attempted: %q", engine.removedImage)
 	}
 }
+
+
+func TestBuiltinToolManifestsRequireTheSeededImmutableDigest(t *testing.T) {
+	valid := "registry.example/guiche/kali@" + builtinKaliImageDigest
+	manifests, err := BuiltinToolManifests(valid)
+	if err != nil {
+		t.Fatalf("BuiltinToolManifests() error = %v", err)
+	}
+	if len(manifests) != 1 || manifests[0].ToolKey != builtinKaliToolKey ||
+		manifests[0].Version != builtinKaliToolVersion || !manifests[0].SharedRuntimeImage {
+		t.Fatalf("unexpected built-in Tool manifest: %#v", manifests)
+	}
+	for _, invalid := range []string{
+		"registry.example/guiche/kali:latest",
+		"registry.example/guiche/kali@" + "sha256:" + strings.Repeat("b", 64),
+		" " + valid,
+	} {
+		if _, err := BuiltinToolManifests(invalid); err == nil {
+			t.Fatalf("BuiltinToolManifests(%q) unexpectedly accepted", invalid)
+		}
+	}
+}
