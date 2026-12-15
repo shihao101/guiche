@@ -161,13 +161,23 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					} `json:"tool_results"`
 				}
 				if err := json.Unmarshal([]byte(user), &payload); err != nil || payload.Task.ID == "" ||
-					len(payload.ToolResults) == 0 || payload.ToolResults[0].EvidenceID == "" ||
-					len(payload.CoverageTestCases) < 2 {
-					t.Logf("mock Ollama rejected Evidence analysis context: decode_error=%v task_id=%q tool_results=%d first_evidence=%q coverage=%d", err, payload.Task.ID, len(payload.ToolResults), func() string { if len(payload.ToolResults)>0{return payload.ToolResults[0].EvidenceID};return "" }(), len(payload.CoverageTestCases))
+					len(payload.ToolResults) == 0 || len(payload.CoverageTestCases) < 2 {
+					t.Logf("mock Ollama rejected Evidence analysis envelope: decode_error=%v task_id=%q tool_results=%d coverage=%d", err, payload.Task.ID, len(payload.ToolResults), len(payload.CoverageTestCases))
 					http.Error(w, "Agent analysis context did not contain Tool Evidence", http.StatusBadRequest)
 					return
 				}
-				evidenceID := payload.ToolResults[0].EvidenceID
+				evidenceID := ""
+				for _, result := range payload.ToolResults {
+					if result.Status == "COMPLETED" && result.EvidenceID != "" {
+						evidenceID = result.EvidenceID
+						break
+					}
+				}
+				if evidenceID == "" {
+					t.Logf("mock Ollama rejected Evidence analysis results: no completed result with Evidence among %d Tool Results", len(payload.ToolResults))
+					http.Error(w, "Agent analysis context did not contain completed Tool Evidence", http.StatusBadRequest)
+					return
+				}
 				responseJSON, _ := json.Marshal(map[string]any{
 					"status": "COMPLETED",
 					"summary": "The supplied OpenAPI fixture was parsed. A candidate observation was recorded for independent review.",
