@@ -21,6 +21,8 @@ func registerToolDeploymentRoutes(mux *http.ServeMux, authentication *auth.Servi
 	mux.HandleFunc("GET /api/v1/admin/tool-deployments",h.list)
 	mux.HandleFunc("GET /api/v1/admin/tool-deployments/{deploymentID}/events",h.events)
 	mux.HandleFunc("POST /api/v1/admin/tools/{toolID}/versions/{versionID}/install",h.install)
+	mux.HandleFunc("POST /api/v1/admin/tools/{toolID}/versions/{versionID}/upgrade",h.upgrade)
+	mux.HandleFunc("POST /api/v1/admin/tools/{toolID}/versions/{versionID}/health",h.health)
 	mux.HandleFunc("POST /api/v1/admin/tools/{toolID}/versions/{versionID}/uninstall",h.uninstall)
 }
 
@@ -99,4 +101,13 @@ func (h *toolDeploymentRoutes) uninstall(w http.ResponseWriter,r *http.Request) 
 	default:
 		writeAPIJSON(w,http.StatusOK,map[string]any{"data":item,"meta":requestMeta(r)})
 	}
+}
+
+
+func (h *toolDeploymentRoutes) upgrade(w http.ResponseWriter,r *http.Request) {
+	h.install(w,r)
+}
+
+func (h *toolDeploymentRoutes) health(w http.ResponseWriter,r *http.Request) {
+	h.install(w,r)
 }

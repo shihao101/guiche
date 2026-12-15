@@ -68,9 +68,12 @@ export function ToolCapabilityCatalog() {
   const deploymentFor=(tool:Tool)=>deployments.find(item=>item.tool_version_id===tool.version_id);
   const installTool=async(tool:Tool)=>{
     if(!tool.version_id||deploymentBusy[tool.version_id])return;
+    const currentDeployment=deploymentFor(tool);
+    const previousVersionInstalled=deployments.some(item=>item.tool_id===tool.id&&item.status==="INSTALLED"&&item.tool_version_id!==tool.version_id);
+    const endpoint=currentDeployment?.status==="INSTALLED"?"health":previousVersionInstalled?"upgrade":"install";
     setError(null);setNotice(null);setDeploymentBusy(current=>({...current,[tool.version_id!]:true}));
     try{
-      const response=await adminRequest("/api/v1/admin/tools/"+encodeURIComponent(tool.id)+"/versions/"+encodeURIComponent(tool.version_id)+"/install",{method:"POST",body:JSON.stringify({})});
+      const response=await adminRequest("/api/v1/admin/tools/"+encodeURIComponent(tool.id)+"/versions/"+encodeURIComponent(tool.version_id)+"/"+endpoint,{method:"POST",body:JSON.stringify({})});
       const payload=await response.json().catch(()=>null) as {data?:Deployment;error?:{message?:string}}|null;
       if(!response.ok)throw new Error(payload?.error?.message??"Tool 部署或健康检查失败；请查看部署状态");
       setNotice("Executor 已完成镜像校验和健康检查，部署状态已持久化。");
@@ -151,7 +154,7 @@ export function ToolCapabilityCatalog() {
         <div className="capability-tool-binding"><span>OCI Image</span><small>{tool.image_reference??"未配置镜像引用"}</small><small>{tool.image_digest??"未登记 Digest"}</small></div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void setToolEnabled(tool)}>{tool.enabled?"禁用 Tool":"启用 Tool"}</button>
           {tool.tool_key!=="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&["INSTALLED","FAILED"].includes(deploymentFor(tool)?.status??"")&&<button className="secondary-button" type="button" onClick={()=>void uninstallTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"卸载中…":"卸载 Tool"}</button>}
-          {tool.tool_key==="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&tool.version_status==="ACTIVE"&&<button className="primary-button" type="button" onClick={()=>void installTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"部署与健康检查中…":deploymentFor(tool)?.status==="INSTALLED"?"重新执行健康检查":"安装并健康检查"}</button>}
+          {tool.tool_key==="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&tool.version_status==="ACTIVE"&&<button className="primary-button" type="button" onClick={()=>void installTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"部署与健康检查中…":deploymentFor(tool)?.status==="INSTALLED"?"重新执行健康检查":deployments.some(item=>item.tool_id===tool.id&&item.status==="INSTALLED"&&item.tool_version_id!==tool.version_id)?"升级并健康检查":"安装并健康检查"}</button>}
           {tool.version_id&&<div className="workspace-shortcut-actions">
             {tool.version_status!=="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"ACTIVE")}>激活版本</button>}
             {tool.version_status==="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"DISABLED")}>停用版本</button>}
@@ -159,6 +162,7 @@ export function ToolCapabilityCatalog() {
           </div>}
         </div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadVersionHistory(tool)} disabled={historyLoading[tool.id]}>{historyLoading[tool.id]?"读取版本中…":versionHistory[tool.id]?"收起版本历史":"查看版本历史"}</button></div>
+        {deployments.filter(item=>item.tool_id===tool.id&&item.tool_version_id!==tool.version_id).map(item=><div className="capability-tool-binding" key={item.id}><span>历史版本 v{item.version} 部署状态</span><strong>{item.status}</strong>{item.last_error&&<small role="alert">{item.last_error}</small>}</div>)}
         {deploymentFor(tool)&&<div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadDeploymentEvents(deploymentFor(tool)!)}>{deploymentEvents[deploymentFor(tool)!.id]?"收起部署操作历史":"查看部署操作历史"}</button></div>}
         {deploymentFor(tool)&&deploymentEvents[deploymentFor(tool)!.id]&&<div className="tool-version-history" aria-label={tool.name+" 部署操作历史"}>{deploymentEvents[deploymentFor(tool)!.id].map(event=><div className="tool-version-row" key={event.id}><div><strong>{event.event_type}</strong><span className="worker-state worker-state-restarting">{event.status}</span><small>{new Date(event.created_at).toLocaleString()}</small></div></div>)}</div>}
         {versionHistory[tool.id]&&<div className="tool-version-history" aria-label={tool.name+" 版本历史"}>
