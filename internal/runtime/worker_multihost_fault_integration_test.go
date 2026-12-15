@@ -70,7 +70,7 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	if err:=faultRepository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:faultedID,WorkerType:"AGENT",Hostname:"worker-node-d",ProcessID:505,LeaseSeconds:30});err!=nil{faultPool.Close();t.Fatalf("register isolated host: %v",err)}
 	if err:=faultRepository.SetWorkerInstanceStatus(ctx,faultedID,"HEALTHY","","");err!=nil{faultPool.Close();t.Fatal(err)}
 	faultPool.Close()
-	if _,err:=adminPool.Exec(ctx,"UPDATE worker_instances SET lease_expires_at=NOW()-INTERVAL '2 seconds' WHERE worker_id=$1",faultedID);err!=nil{t.Fatal(err)}
+	if _,err:=pool.Exec(ctx,"UPDATE worker_instances SET lease_expires_at=NOW()-INTERVAL '2 seconds' WHERE worker_id=$1",faultedID);err!=nil{t.Fatal(err)}
 	items,err=repository.ListWorkerInstances(ctx,30);if err!=nil{t.Fatal(err)}
 	foundStale:=false
 	for _,item:=range items{if item.WorkerID==faultedID&&item.Status=="STALE"{foundStale=true}}
