@@ -639,3 +639,11 @@
 - [x] Detect cross-cloud IAM identity mutation/escalation actions, secret/decryption reads and storage policy/write actions.
 - [x] Add synthetic AWS IAM action-family regression coverage and extend Cloud Skill review guidance.
 - [ ] Verify latest Cloud IAM action changes on latest HEAD Actions; local builds/tests were not run by request.
+
+## 2026-12-16 Web well-known passive resource review
+
+- [x] Add a Web Specialist capability for one fixed `security.txt`, `robots.txt` or `sitemap.xml` HTTPS GET per invocation.
+- [x] Deny arbitrary paths, URL/API_ENDPOINT targets, redirects, crawling, credentials, query parameters and target expansion.
+- [x] Retain only bounded metadata, response hash and resource structure counts; omit contact values, robots path values and sitemap URLs.
+- [x] Add reversible Migration 000045, Tool Registry registration, Skill allowlist, PostgreSQL registration assertion and handler tests.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser Actions on latest HEAD; local builds/tests were not run by request.
