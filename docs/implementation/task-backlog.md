@@ -589,3 +589,12 @@
 - [x] Add defense-in-depth rejection in Agent output validation and PostgreSQL result persistence.
 - [x] Update real API E2E model fixture and add parent/child Coverage ownership unit tests.
 - [ ] Verify Go, PostgreSQL 18 and real API/browser E2E on latest HEAD; no local build/tests were run by request.
+
+## 2026-12-15 Engagement Finding deduplication and parent/child evidence merge
+
+- [x] Add reversible Migration 000043 with Engagement-scoped Finding fingerprint and unique index.
+- [x] Canonicalize target asset ordering and finding title whitespace in fingerprint generation.
+- [x] Merge historical duplicate Finding Evidence links into the canonical record and retain auditable DUPLICATE rows with rollback metadata.
+- [x] Upsert concurrent parent/child Agent candidate findings to one canonical Finding while linking all supporting Evidence.
+- [x] Extend PostgreSQL migration integration checks and real API browser E2E to require exactly one Finding card.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E on latest HEAD; local build/tests were not run by request.
