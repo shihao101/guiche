@@ -88,7 +88,7 @@ const server = createServer((request, response) => {
   const isStream = request.url?.includes("/events/stream") ?? false;
   const lastEventID = String(request.headers["last-event-id"] ?? "");
   if (isStream && lastEventID) {
-    state.reconnect_last_event_id = lastEventID;
+    if (!state.reconnect_last_event_id) state.reconnect_last_event_id = lastEventID;
     state.reconnect_count += 1;
     state.reconnect_pending = true;
     // Let the real Workers commit more Activity rows while the browser waits

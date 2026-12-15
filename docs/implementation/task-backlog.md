@@ -449,3 +449,5 @@
 - [x] Agent Message timeline and full Agent checkpoint history are now visible in Runtime detail; structured Agent content remains collapsed and safely rendered as text. PG18 now asserts persisted sender/receiver, correlation, ACK timestamp, structured content and trust classification in the execution snapshot, plus two ordered immutable checkpoints. Browser E2E checks the message and checkpoint sections are present.
 
 - [ ] Verify Agent Message snapshot provenance and full checkpoint history additions in the current GitHub Actions run.
+
+- [x] 修复 Activity SSE 故障代理的 TCP chunk/SSE frame 边界：代理只向浏览器转发第一个完整、带 ID 的 SSE frame 后立即断开，避免同一 TCP chunk 中后续 frame 被提前交付而导致 EventSource 的 Last-Event-ID 大于代理记录值；首次重连 ID 单独保留。下一轮 Actions 复验。
