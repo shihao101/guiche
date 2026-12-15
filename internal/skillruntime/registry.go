@@ -1,6 +1,7 @@
 package skillruntime
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"context"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"unicode/utf8"
@@ -289,4 +289,62 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 	r.managedNames=nextManaged
 	r.disabledNames=disabled
 	return nil
+}
+
+
+// LoadForProjectAgent enforces project-level opt-in for user-managed Skills.
+// Source-controlled built-in Skills remain controlled by the Agent Profile
+// allowlist; managed Skills require both that allowlist and a project binding.
+func (r *Registry) LoadForProjectAgent(ctx context.Context, projectID string, allowedNames []string, domain string, requiredCapabilities []string) (string, error) {
+	if r == nil { return "", errors.New("Skill Registry is unavailable") }
+	if r.pool == nil {
+		// Pure in-memory registries are used only for source-controlled Skills.
+		return r.LoadForAgent(allowedNames, domain, requiredCapabilities)
+	}
+	if !projectIDPattern.MatchString(projectID) { return "", ErrProjectNotFound }
+	var exists bool
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)`, projectID).Scan(&exists); err != nil {
+		return "", fmt.Errorf("verify Project before loading Skills: %w", err)
+	}
+	if !exists { return "", ErrProjectNotFound }
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT s.name
+		FROM project_skill_bindings binding
+		JOIN skills s ON s.id=binding.skill_id
+		JOIN skill_versions v ON v.id=s.current_version_id
+		WHERE binding.project_id=$1 AND binding.enabled=TRUE
+		  AND s.source_type='USER_GLOBAL' AND s.status='ACTIVE'
+		  AND v.validator_status='VALID'
+		ORDER BY s.name
+	`, projectID)
+	if err != nil { return "", fmt.Errorf("load enabled Project Skill bindings: %w", err) }
+	boundManaged := make(map[string]struct{})
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return "", fmt.Errorf("scan Project Skill binding: %w", err)
+		}
+		boundManaged[name] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return "", fmt.Errorf("iterate Project Skill bindings: %w", err)
+	}
+	rows.Close()
+
+	r.mu.RLock()
+	managed := make(map[string]struct{}, len(r.managedNames))
+	for name := range r.managedNames { managed[name] = struct{}{} }
+	r.mu.RUnlock()
+
+	projectAllowed := make([]string, 0, len(allowedNames))
+	for _, name := range allowedNames {
+		if _, isManaged := managed[strings.TrimSpace(name)]; isManaged {
+			if _, bound := boundManaged[strings.TrimSpace(name)]; !bound { continue }
+		}
+		projectAllowed = append(projectAllowed, name)
+	}
+	return r.LoadForAgent(projectAllowed, domain, requiredCapabilities)
 }

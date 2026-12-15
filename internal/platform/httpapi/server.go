@@ -111,7 +111,7 @@ func NewWithDependencies(
 		registerToolDeploymentRoutes(mux, dependencies.Authentication, dependencies.ToolDeployments, logger)
 	}
 	if dependencies.Authentication != nil && (dependencies.SkillAdmin != nil || dependencies.ToolGateway != nil) {
-		registerManagedAdminRoutes(mux, dependencies.Authentication, dependencies.SkillAdmin, dependencies.ToolGateway, logger)
+		registerManagedAdminRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.SkillAdmin, dependencies.ToolGateway, logger)
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.AgentConsole != nil {
 		registerAgentConsoleRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.AgentConsole, logger)

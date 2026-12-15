@@ -24,6 +24,7 @@ type authRepositoryStub struct {
 	challengeImage   []byte
 	challengeBinding []byte
 	session *auth.SessionRecord
+	permissionAllowed bool
 }
 
 func (s *authRepositoryStub) CreateCaptchaChallenge(_ context.Context, id string, _, binding, imagePNG []byte, _ string, _ time.Duration, _ int) error {
@@ -86,7 +87,7 @@ func (s *authRepositoryStub) UpdateLastLogin(context.Context, string) error {
 }
 
 func (s *authRepositoryStub) HasPermission(context.Context, string, string) (bool, error) {
-	return false, nil
+	return s.permissionAllowed, nil
 }
 
 func (s *authRepositoryStub) BootstrapInitialAdmin(context.Context, auth.BootstrapInput) (auth.BootstrapResult, error) {

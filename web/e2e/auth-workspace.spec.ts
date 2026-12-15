@@ -7,11 +7,49 @@ const captchaImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/sv
 async function mockBackend(page: Page, failFirstLogin = false) {
   let captchaRequests = 0;
   let loginRequests = 0;
+  let projectSkillBindingEnabled = false;
+  let projectSkillBindingUpdates = 0;
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     if (pathname === "/api/v1/auth/session") {
       await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "请登录" } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", description: "Project-scoped review guidance.", source_type: "USER_GLOBAL", trust_level: "T3", status: "ACTIVE", version: "1.0.0", validator_status: "VALID", content_hash: "a".repeat(64) }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/agent-profiles") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/workspaces") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "50000000-0000-4000-8000-000000000001", name: "E2E Workspace", status: "ACTIVE" }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/projects") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "50000000-0000-4000-8000-000000000002", workspace_id: "50000000-0000-4000-8000-000000000001", name: "E2E Project" }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/projects/50000000-0000-4000-8000-000000000002/skills" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { skill_id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", global_status: "ACTIVE", version: "1.0.0", content_hash: "a".repeat(64), enabled: projectSkillBindingEnabled },
+        { skill_id: "40000000-0000-4000-8000-000000000003", name: "disabled-custom-skill", domain: "WEB", global_status: "DISABLED", version: "1.0.0", content_hash: "b".repeat(64), enabled: false }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/projects/50000000-0000-4000-8000-000000000002/skills/40000000-0000-4000-8000-000000000001" && request.method() === "PUT") {
+      const input = request.postDataJSON();
+      projectSkillBindingEnabled = input.enabled;
+      projectSkillBindingUpdates++;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { enabled: projectSkillBindingEnabled } }) });
       return;
     }
     if (pathname === "/api/v1/auth/captcha") {
@@ -68,6 +106,7 @@ async function mockBackend(page: Page, failFirstLogin = false) {
   return {
     captchaRequests: () => captchaRequests,
     loginRequests: () => loginRequests,
+    projectSkillBindingUpdates: () => projectSkillBindingUpdates,
   };
 }
 
@@ -115,6 +154,33 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
 });
 
+test("project Skill binding is an explicit project-scoped opt-in", async ({ page }) => {
+  const backend = await mockBackend(page);
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  await expect(page.getByLabel("目标项目")).toContainText("E2E Workspace / E2E Project");
+  await page.getByRole("button", { name: "读取项目绑定" }).click();
+
+  const activeSkill = page.locator(".skill-version-row").filter({ hasText: "custom-project-review" });
+  await expect(activeSkill.getByRole("button", { name: "绑定到项目" })).toBeEnabled();
+  const globallyDisabledSkill = page.locator(".skill-version-row").filter({ hasText: "disabled-custom-skill" });
+  await expect(globallyDisabledSkill.getByRole("button", { name: "绑定到项目" })).toBeDisabled();
+
+  await activeSkill.getByRole("button", { name: "绑定到项目" }).click();
+  await expect(activeSkill.getByRole("button", { name: "解除项目绑定" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Skill 已绑定到当前项目" })).toBeVisible();
+  expect(backend.projectSkillBindingUpdates()).toBe(1);
+
+  await activeSkill.getByRole("button", { name: "解除项目绑定" }).click();
+  await expect(activeSkill.getByRole("button", { name: "绑定到项目" })).toBeVisible();
+  expect(backend.projectSkillBindingUpdates()).toBe(2);
+});
 test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }) => {
   const backend = await mockBackend(page, true);
   await page.goto("/");

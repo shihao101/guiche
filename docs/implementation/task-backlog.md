@@ -348,3 +348,17 @@
 
 - [x] Activity SSE 路由层 HTTP 测试覆盖有效 Session、Last-Event-ID 续传和事件序号单调推进；重连不会回放旧事件。
 - [ ] 端到端浏览器中触发 Outbox 写入、EventSource 断线重连并验证 UI 自动恢复仍待完成。
+
+
+## 2026-12-15 项目级 Skill 绑定与 Runtime 隔离
+
+- [x] 新增 Migration 000038：project_skill_bindings，项目与用户管理 Skill 使用复合主键，项目或 Skill 删除时级联清理。
+- [x] 新增 Project Skill 清单与绑定/解除绑定 Admin API。
+- [x] Project API 读取要求 project.read，写入要求 project.manage；并保留平台 Skill 管理权限与 CSRF 门禁。
+- [x] Admin 数据层再次校验 project.manage，避免仅依赖前端或 API 层权限判断。
+- [x] Agent Worker 对用户管理 Skill 执行全局 ACTIVE、版本 VALID、项目绑定、Profile allowlist、Task Domain/Capability 五重过滤。
+- [x] Skill Manager 从当前用户可访问的 Workspace/Project 列表中选择项目，不再要求手工粘贴 UUID。
+- [x] Go HTTP 权限测试覆盖缺少平台权限与跨项目访问拒绝。
+- [x] PostgreSQL 18 集成测试覆盖未绑定不注入、项目间隔离、Profile 过滤、全局停用优先级。
+- [x] Playwright 覆盖项目选择、绑定、解除绑定，以及全局禁用 Skill 不可绑定。
+- [ ] 仍需 Actions 验收 Migration 000038 与新 Runtime/API/UI 流程；失败项修复后才能标记本阶段验收通过。

@@ -279,8 +279,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		return err
 	}
 	if w.skills != nil {
-		skillGuidance, err = w.skills.LoadForAgent(
-			taskContext.AllowedSkills, taskContext.Task.Domain, taskContext.AgentAllowedCapabilities,
+		skillGuidance, err = w.skills.LoadForProjectAgent(
+			ctx, taskContext.Run.ProjectID, taskContext.AllowedSkills, taskContext.Task.Domain, taskContext.AgentAllowedCapabilities,
 		)
 		if err != nil {
 			_ = w.repository.FailTask(ctx, lease, "AGENT_SKILL_ALLOWLIST_INVALID", err.Error())

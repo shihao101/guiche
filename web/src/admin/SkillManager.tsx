@@ -6,6 +6,12 @@ interface SkillItem {
   id:string; name:string; domain:string; description:string; source_type:string;
   trust_level:string; status:string; version:string; validator_status:string; content_hash:string;
 }
+interface ProjectSkillBinding {
+  skill_id:string; name:string; domain:string; global_status:string; version:string;
+  content_hash:string; enabled:boolean; bound_by?:string; updated_at?:string;
+}
+interface ProjectOption { id:string; name:string; workspace_id:string; workspace_name:string; }
+
 const starter=`---
 name: custom-web-review
 description: Review authorized web assessment evidence and identify missing validation.
@@ -41,6 +47,50 @@ export function SkillManager(){
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
   const [versions,setVersions]=useState<Record<string,SkillVersion[]>>({});
+  const [projectOptions,setProjectOptions]=useState<ProjectOption[]>([]);
+  const [projectID,setProjectID]=useState("");
+  const [projectBindings,setProjectBindings]=useState<ProjectSkillBinding[]>([]);
+  const [loadingProjectBindings,setLoadingProjectBindings]=useState(false);
+  const loadProjectOptions=useCallback(async()=>{
+    const workspaceResponse=await adminRequest("/api/v1/workspaces");
+    const workspacePayload=await workspaceResponse.json() as {data?:{items?:{id:string;name:string}[]};error?:{message?:string}};
+    if(!workspaceResponse.ok)throw new Error(workspacePayload.error?.message??"读取 Workspace 失败");
+    const workspaces=workspacePayload.data?.items??[];
+    const grouped=await Promise.all(workspaces.map(async workspace=>{
+      const response=await adminRequest("/api/v1/projects?workspace_id="+encodeURIComponent(workspace.id));
+      const payload=await response.json() as {data?:{items?:{id:string;name:string;workspace_id:string}[]};error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"读取项目列表失败");
+      return (payload.data?.items??[]).map(project=>({...project,workspace_name:workspace.name}));
+    }));
+    const next=grouped.flat();
+    setProjectOptions(next);
+    setProjectID(current=>next.some(item=>item.id===current)?current:(next[0]?.id??""));
+  },[]);
+  const loadProjectBindings=async()=>{
+    const id=projectID.trim();
+    if(!id){setError("当前账号没有可管理的项目，或尚未选择项目。");return;}
+    setLoadingProjectBindings(true);setError(null);setNotice(null);
+    try{
+      const response=await adminRequest("/api/v1/admin/projects/"+encodeURIComponent(id)+"/skills");
+      const payload=await response.json() as {data?:{items?:ProjectSkillBinding[]};error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"读取项目 Skill 绑定失败");
+      setProjectBindings(payload.data?.items??[]);
+    }catch(reason){setError(reason instanceof Error?reason.message:"读取项目 Skill 绑定失败");setProjectBindings([]);}
+    finally{setLoadingProjectBindings(false);}
+  };
+  const toggleProjectBinding=async(item:ProjectSkillBinding)=>{
+    const enabled=!item.enabled;
+    setError(null);setNotice(null);
+    try{
+      const response=await adminRequest("/api/v1/admin/projects/"+encodeURIComponent(projectID.trim())+"/skills/"+encodeURIComponent(item.skill_id),{
+        method:"PUT",body:JSON.stringify({enabled})
+      });
+      const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
+      if(!response.ok)throw new Error(payload?.error?.message??"更新项目 Skill 绑定失败");
+      await loadProjectBindings();
+      setNotice(enabled?"Skill 已绑定到当前项目。":"Skill 已从当前项目解除绑定。");
+    }catch(reason){setError(reason instanceof Error?reason.message:"更新项目 Skill 绑定失败");}
+  };
   const load=useCallback(async()=>{
     setLoading(true);setError(null);
     try{
@@ -53,9 +103,10 @@ export function SkillManager(){
       setItems(payload.data?.items??[]);
       setProfiles(nextProfiles);
       setProfileDrafts(Object.fromEntries(nextProfiles.map(profile=>[profile.id,profile.allowed_skills.join(", ")])));
+      await loadProjectOptions();
     }catch(reason){setError(reason instanceof Error?reason.message:"读取 Skill Registry 失败");}
     finally{setLoading(false);}
-  },[]);
+  },[loadProjectOptions]);
   useEffect(()=>{void load();},[load]);
   const importSkill=async()=>{
     if(saving||!documentText.trim())return;
@@ -113,6 +164,19 @@ export function SkillManager(){
     <article className="capability-card"><div className="capability-card-heading"><div><strong>导入 SKILL.md</strong><code>严格 Front Matter · UTF-8 · 20 KiB 上限</code></div><span className="worker-state worker-state-restarting">导入后默认禁用</span></div>
       <textarea className="skill-document-editor" aria-label="Skill 文档" value={documentText} onChange={event=>setDocumentText(event.target.value)} rows={15} spellCheck={false}/>
       <div className="model-form-footer"><span>支持 WEB、API、CLOUD、MOBILE_APP、MINI_PROGRAM、LLM、GENERAL。</span><button className="primary-button" type="button" onClick={()=>void importSkill()} disabled={saving||!documentText.trim()}>{saving?"校验并保存中…":"校验并导入版本"}</button></div>
+    </article>
+    <article className="capability-card">
+      <div className="capability-card-heading"><div><strong>项目级 Skill 绑定</strong><code>PROJECT SCOPE · EXPLICIT OPT-IN</code></div><span className="worker-state worker-state-restarting">未绑定默认不注入</span></div>
+      <p>用户导入 Skill 必须先全局启用，再绑定到具体项目；Agent Runtime 还会叠加 Agent Profile 白名单和 Task Domain/Capability 限制。</p>
+      <label className="capability-search-label" htmlFor="project-skill-binding-id">目标项目</label>
+      <div className="model-form-footer"><select id="project-skill-binding-id" className="capability-search-input" value={projectID} onChange={event=>{setProjectID(event.target.value);setProjectBindings([]);}} disabled={projectOptions.length===0}>
+        {projectOptions.length===0?<option value="">没有可访问项目</option>:projectOptions.map(item=><option key={item.id} value={item.id}>{item.workspace_name} / {item.name}</option>)}
+      </select><button className="secondary-button" type="button" onClick={()=>void loadProjectBindings()} disabled={loadingProjectBindings||!projectID}>{loadingProjectBindings?"读取中…":"读取项目绑定"}</button></div>
+      {projectBindings.length>0&&<div className="skill-version-list">{projectBindings.map(item=><div className="skill-version-row" key={item.skill_id}>
+        <div><strong>{item.name}</strong><small>{item.domain} · v{item.version} · 全局 {item.global_status}</small></div>
+        <button className="secondary-button" type="button" onClick={()=>void toggleProjectBinding(item)} disabled={loadingProjectBindings||(!item.enabled&&item.global_status!=="ACTIVE")}>{item.enabled?"解除项目绑定":"绑定到项目"}</button>
+      </div>)}</div>}
+      {projectBindings.length===0&&!loadingProjectBindings&&<p className="workspace-shortcut-copy">选择项目并读取 Skill 清单后，可逐项绑定或解除用户 Skill。</p>}
     </article>
     <div className="model-admin-section-heading"><h3>已登记 Skill</h3><span>{items.length} 项</span></div>
     <div className="model-admin-section-heading"><h3>Agent Profile Skill 白名单</h3><span>{profiles.length} 个基础 Profile</span></div>
