@@ -157,3 +157,16 @@
 - [x] 右侧项目快捷面板替换静态占位；未接入的工具/能力和系统管理入口明确显示待实现。
 - [x] CI Run #978：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；提交 `38c5a91`。
 - [ ] 浏览器端登录到启动 Runtime Run、实时事件、Finding/Coverage 和 Markdown/HTML 报告下载的完整 E2E。
+
+## 2026-12-15 追加研发记录：Runtime 执行可视化
+
+- [x] 新增按 Project + Runtime Run 约束的执行快照 Repository Read Model。
+- [x] 新增授权后的 Run Execution API；先执行 GetRun 项目读取权限检查，再读取计划/任务/Agent 图谱。
+- [x] 展示 Plan Revision、计划推理摘要、Task 状态/目标/Capability/完成标准和 Agent 执行计数。
+- [x] 展示 Agent Run、执行步骤、Model Invocation / Tool Run 引用、错误信息、Resume 父链及最新 Checkpoint。
+- [x] 展示动态 Agent Delegation 父子关系、深度、状态和结果摘要。
+- [x] Runtime Run 详情面板支持按项目活动 SSE 更新已展开的执行图谱。
+- [x] PostgreSQL 18 集成测试覆盖真实 Plan / Task / Agent / Checkpoint 读取，并覆盖无 Checkpoint Agent 的空值处理。
+- [ ] 增加 API 路由层权限与响应结构测试。
+- [ ] 增加浏览器 E2E：启动 Run → Plan → Task → Agent Steps → Delegation / Checkpoint → 实时刷新。
+- [ ] 后续扩展 Agent Message 时间线、Tool Run 详细输出、Evidence / Finding / Coverage 逐项关联视图。
