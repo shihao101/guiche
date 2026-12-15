@@ -113,7 +113,7 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 			return AgentMessage{}, fmt.Errorf("load idempotent Agent message: %w", err)
 		}
 		if existing.ProjectID != input.ProjectID || existing.ReceiverAgentRunID != input.ReceiverAgentRunID ||
-			existing.MessageType != input.MessageType || existing.CorrelationID != input.CorrelationID || existing.ContentSchema != input.ContentSchema ||
+			existing.MessageType != input.MessageType || existing.DelegationID != input.DelegationID || existing.ContentSchema != input.ContentSchema ||
 			string(existing.Content) != string(input.Content) || string(existing.TrustClassification) != string(trust) {
 			return AgentMessage{}, ErrAgentCollaborationInvalid
 		}
