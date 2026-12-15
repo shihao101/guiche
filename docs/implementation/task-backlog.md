@@ -475,3 +475,5 @@
 - [x] Use the persisted Task `max_retries` budget with capped exponential backoff; failed Agent attempts are retained, lease/concurrency reservations are released, and the Runtime Run remains active while a retry is scheduled.
 - [x] Expose the scheduled retry time in Runtime execution details.
 - [x] Add Go unit coverage for the retryable error-code allowlist and PostgreSQL 18 coverage for two retries, Agent resume lineage, event records, delayed scheduling and terminal exhaustion (await Actions).
+
+- [x] 修复 Agent Message/Checkpoint 浏览器 UI fixture 的 JSON 响应对象多余闭合括号；由 #1958 的 Playwright parser 捕获，已在下一提交修正。

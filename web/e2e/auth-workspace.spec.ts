@@ -216,7 +216,7 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
         content_schema: "agent_message_v1", content: { summary: "Independent review is ready", evidence_refs: ["evidence-1"] },
         trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" }, status: "ACKNOWLEDGED",
         attempts: 1, created_at: createdAt, acknowledged_at: "2026-12-15T12:00:40Z" }]
-    } } }) });
+    } }) });
   });
 
   await page.goto("/");
