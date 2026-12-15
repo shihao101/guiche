@@ -154,8 +154,8 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		stepRows.Close()
 		if checkpointID != nil && checkpointType != nil && checkpointHash != nil && checkpointCreatedAt != nil {
 			item.LatestCheckpoint = &RuntimeCheckpointSnapshot{
-				ID:checkpointID, CheckpointNumber:checkpointNumber, CheckpointType:checkpointType,
-				StateHash:checkpointHash, CurrentTurn:checkpointTurn, CurrentStep:checkpointStep,
+				ID:*checkpointID, CheckpointNumber:checkpointNumber, CheckpointType:*checkpointType,
+				StateHash:*checkpointHash, CurrentTurn:checkpointTurn, CurrentStep:checkpointStep,
 				CreatedAt:*checkpointCreatedAt,
 			}
 		}
