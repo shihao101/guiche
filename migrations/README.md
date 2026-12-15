@@ -50,7 +50,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000042 | add_web_tcp_fingerprint_skill | 将受限 TCP Top-100/Top-1000 扫描策略注入 Web Specialist 内置 Skill 指引 |
 | 000043 | add_finding_deduplication_fingerprint | Engagement 范围 Finding 指纹、证据合并与重复记录审计 |
 | 000044 | add_api_safe_endpoint_probe | 为 API Specialist 注册单次、精确授权范围的无凭据 HTTPS GET 动态观察能力 |
-| 000043 | add_finding_deduplication_fingerprint | Engagement 范围 Finding 指纹、证据合并与重复记录审计 |
 
 ## 执行
 
