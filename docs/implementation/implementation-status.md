@@ -272,3 +272,11 @@
 - iOS IPA 中 XML Info.plist 增加 App Transport Security 的 NSAllowsArbitraryLoads / NSAllowsArbitraryLoadsInWebContent 观察项。
 - 仅读取小型元数据归档成员并设置 1 MiB 单成员读取上限；二进制 Android XML/二进制 plist 仍明确标记为不支持解码，不做动态执行或设备测试。
 - 新增 Android/iOS 合成 ZIP 测试；Actions 曾报告一个 Skill 文案断言不匹配，已按实际指导文本修正，等待新 HEAD 统一验证。
+
+## 2026-12-15 Multi-Agent Coverage ownership persistence fix
+
+- 根因：Delegated child Task 是父 Task 的专业执行单元，不会在 Plan persistence 阶段创建独立 Engagement Coverage item；但子 Agent Analysis 曾接收 coverage_test_cases 并尝试提交 CoverageUpdate，导致 `coverage_items` 查询失败并回滚整个 child Task 完成事务。
+- 修复：将 `parent_task_id` 加入 Agent Task context 与分析模型输入；child Agent 不再接收父级 Coverage case（仅收到空列表），系统提示明确 Coverage 由 parent planned Task 唯一持有；child 输出非空 CoverageUpdate 在 Agent 输出校验和 PostgreSQL 持久化边界双重拒绝。
+- E2E deterministic Ollama fixture 对 delegated child 返回空 coverage_updates，parent 仍接收真实 coverage_test_cases 并负责最终状态更新。
+- 新增父/子 Task Coverage ownership 单元测试；保留 Finding/Evidence/模型调用/工具执行结果的子 Agent 独立持久化路径。
+- 之前的真实 API E2E 已复现该事务失败；此修复尚待最新 HEAD 的 Go、PostgreSQL 18、Browser E2E 验证。
