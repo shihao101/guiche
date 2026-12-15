@@ -2,10 +2,10 @@
 
 ## 研发分支快照（2026-12-15）
 
-- 当前开发分支：`integration/v1.0-consolidated`，HEAD `8809205`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
-- 当前分支 CI Run #815：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队、报告快照/Worker/Markdown+HTML Artifact/下载已在 PG18 集成测试中通过。
+- 当前开发分支：`integration/v1.0-consolidated`，HEAD `38c5a91`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
+- 当前分支 CI Run #978（提交 `38c5a91`）：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队、报告快照/Worker/Markdown+HTML Artifact/下载已在 PG18 集成测试中通过。
 - 当前分支包含 30 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
-- V1.0 仍 NOT READY：Agent 间委派/消息的完整恢复验收、六领域实战、真实 Docker/Kali、浏览器 E2E 未完成。报告当前仅交付 Markdown/HTML。
+- V1.0 仍 NOT READY：Agent 多代恢复压力验收、六领域实战、真实 Docker/Kali、浏览器全流程 E2E 未完成。报告当前仅交付 Markdown/HTML。
 
 ## P0：项目工程基线
 
@@ -146,3 +146,14 @@
 2. 增加 Agent 委派的并发、循环、深度预算、取消和长时间故障恢复集成测试。
 3. 验证动态 Agent 子任务在真实多 Worker 调度下执行，并验证父 Agent 能够吸收子 Agent 的 Evidence-linked 结果。
 4. 继续完成六大领域实战能力、真实 Docker/Kali 执行链路和浏览器端到端验收。
+
+## 2026-12-15 追加研发记录：Runtime Run 管理与工作台导航
+
+- [x] 新增项目级 Runtime Run 列表 API，使用与 GetRun 一致的项目读取权限检查，最多返回最近 100 项。
+- [x] PG18 集成测试覆盖项目所有者可读取、非项目成员不可读取。
+- [x] 新增 Runtime Run 管理 UI：列出运行状态和错误摘要，选择 Engagement 后可提交 AI 测试指令。
+- [x] 运行列表从项目活动 SSE 当前游标之后接收更新，并串行合并刷新请求。
+- [x] 工作台导航接通项目、资产、测试运行、Agent 活动、漏洞/证据/覆盖和报告页面。
+- [x] 右侧项目快捷面板替换静态占位；未接入的工具/能力和系统管理入口明确显示待实现。
+- [x] CI Run #978：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；提交 `38c5a91`。
+- [ ] 浏览器端登录到启动 Runtime Run、实时事件、Finding/Coverage 和 Markdown/HTML 报告下载的完整 E2E。
