@@ -446,4 +446,6 @@
 - [ ] Add a deterministic real multi-Agent delegation fixture and assert at least one delivered/acknowledged Agent Message is visible in browser E2E.
 - [x] Extend the execution snapshot with ordered full checkpoint history (while preserving latest_checkpoint compatibility) and display checkpoint number/type, turn/step, state hash and timestamp in the Runtime workspace; PG18 coverage now writes two immutable checkpoints and asserts ordering/latest selection (await CI).
 
-- [x] Agent Message timeline and full Agent checkpoint history are now visible in Runtime detail; structured Agent content remains collapsed and safely rendered as text. The new two-checkpoint PG18 test and browser checkpoint section assertion are pending the next Actions run.
+- [x] Agent Message timeline and full Agent checkpoint history are now visible in Runtime detail; structured Agent content remains collapsed and safely rendered as text. PG18 now asserts persisted sender/receiver, correlation, ACK timestamp, structured content and trust classification in the execution snapshot, plus two ordered immutable checkpoints. Browser E2E checks the message and checkpoint sections are present.
+
+- [ ] Verify Agent Message snapshot provenance and full checkpoint history additions in the current GitHub Actions run.

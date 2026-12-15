@@ -841,6 +841,20 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		peerMessage.ID,peerB.WorkerID,peerInbox[0].LeaseGeneration);err!=nil {
 		t.Fatalf("acknowledge peer Agent message: %v",err)
 	}
+	messageSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil { t.Fatalf("load Agent collaboration message snapshot: %v", err) }
+	var persistedMessage *RuntimeAgentMessageSnapshot
+	for index := range messageSnapshot.Messages {
+		if messageSnapshot.Messages[index].ID == peerMessage.ID { persistedMessage = &messageSnapshot.Messages[index]; break }
+	}
+	if persistedMessage == nil || persistedMessage.Status != "ACKNOWLEDGED" ||
+		persistedMessage.SenderAgentRunID != peerAgentA || persistedMessage.ReceiverAgentRunID != peerAgentB ||
+		persistedMessage.CorrelationID != peerCorrelationID || persistedMessage.AcknowledgedAt == nil ||
+		persistedMessage.Content["summary"] != "Please independently review the evidence references from your sibling task." ||
+		persistedMessage.TrustClassification["claims"] != "UNVERIFIED" {
+		t.Fatalf("Runtime execution snapshot lost Agent message delivery/provenance: %+v", messageSnapshot.Messages)
+	}
+
 	var persistedParentAgentRunID, persistedChildAgentRunID string
 	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
