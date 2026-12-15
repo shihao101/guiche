@@ -871,6 +871,18 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if linkedActivityEventCount != 1 {
 		t.Fatalf("Agent Task completion activity events linked to Agent Run = %d, want 1", linkedActivityEventCount)
 	}
+	for _, eventType := range []string{"FINDING_CANDIDATE_CREATED", "COVERAGE_UPDATED"} {
+		var count int
+		if err := pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM activity_events
+			WHERE project_id=$1 AND task_id=$2 AND agent_run_id=$3 AND event_type=$4
+		`, createdProject.ID, tasks[0].ID, secondAgentLease.AgentRunID, eventType).Scan(&count); err != nil {
+			t.Fatalf("load %s activity events: %v", eventType, err)
+		}
+		if count == 0 {
+			t.Fatalf("Agent Task persistence did not emit %s activity events", eventType)
+		}
+	}
 	if len(executionSnapshot.Findings) == 0 || len(executionSnapshot.Findings[0].EvidenceIDs) == 0 {
 		t.Fatalf("Runtime execution snapshot did not link Finding to Evidence: %+v", executionSnapshot.Findings)
 	}
