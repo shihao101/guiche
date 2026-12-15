@@ -291,3 +291,25 @@ func TestDeploymentServiceReconcilesAbandonedLifecycleOperations(t *testing.T) {
 	if err:=f.pool.QueryRow(ctx,`SELECT event_type FROM tool_deployment_events e JOIN tool_deployments d ON d.id=e.deployment_id WHERE d.tool_version_id=$1`,f.newVersionID).Scan(&healthcheckEvent);err!=nil{t.Fatal(err)}
 	if uninstallEvent!="UNINSTALL_FAILED"||healthcheckEvent!="HEALTHCHECK_FAILED"{t.Fatalf("stale operation events were misclassified: uninstall=%s healthcheck=%s",uninstallEvent,healthcheckEvent)}
 }
+
+
+func TestDeploymentServiceFencesLateCompletionAfterStaleOperationRecovery(t *testing.T) {
+	f:=newDeploymentFixture(t)
+	f.executor.installStarted=make(chan struct{},2)
+	f.executor.installRelease=make(chan struct{})
+	firstDone:=make(chan error,1)
+	go func(){_,err:=f.service.Install(context.Background(),f.toolID,f.oldVersionID,testActorID);firstDone<-err}()
+	select{case <-f.executor.installStarted:case <-time.After(5*time.Second):t.Fatal("first install did not reach Executor")}
+	if _,err:=f.pool.Exec(context.Background(),"UPDATE tool_deployments SET updated_at=NOW()-INTERVAL '10 minutes' WHERE tool_version_id=$1",f.oldVersionID);err!=nil{t.Fatal(err)}
+	if _,err:=f.service.List(context.Background());err!=nil{t.Fatalf("reconcile abandoned install: %v",err)}
+	if f.status(t,f.oldVersionID)!="FAILED"{t.Fatalf("stale install status=%s, want FAILED",f.status(t,f.oldVersionID))}
+	secondDone:=make(chan error,1)
+	go func(){_,err:=f.service.Install(context.Background(),f.toolID,f.oldVersionID,testActorID);secondDone<-err}()
+	select{case <-f.executor.installStarted:case <-time.After(5*time.Second):t.Fatal("replacement install did not reach Executor")}
+	close(f.executor.installRelease)
+	firstErr,secondErr:=<-firstDone,<-secondDone
+	if !errors.Is(firstErr,ErrDeploymentSuperseded){t.Fatalf("late first operation error=%v, want ErrDeploymentSuperseded",firstErr)}
+	if secondErr!=nil{t.Fatalf("replacement operation failed: %v",secondErr)}
+	if got:=f.status(t,f.oldVersionID);got!="INSTALLED"{t.Fatalf("replacement deployment state=%s, want INSTALLED",got)}
+	if got:=f.eventCount(t,f.oldVersionID);got!=4{t.Fatalf("deployment event count=%d, want 4",got)}
+}
