@@ -581,6 +581,25 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		CompletionCriteria: []string{"Return an evidence-linked specialist summary."},
 	})
 	if err != nil { t.Fatalf("propose bounded specialist delegation: %v", err) }
+	replayedDelegation, replayErr := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		ParentAgentRunID: secondAgentLease.AgentRunID, ParentTaskID: secondAgentLease.TaskID,
+		ChildRole: childRole,
+		Objective: "Review API authorization evidence independently and return evidence references.",
+		RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
+		TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
+		ContextReferences: []map[string]any{},
+		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+		ProposedBudget: map[string]int64{
+			"max_duration_seconds": 60, "max_iterations": 1, "max_tool_calls": 1,
+			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 4096,
+		},
+		CompletionCriteria: []string{"Return an evidence-linked specialist summary."},
+	})
+	if replayErr != nil || replayedDelegation.ID != delegation.ID {
+		t.Fatalf("idempotent Agent delegation retry changed its reservation: first=%+v replay=%+v error=%v",
+			delegation, replayedDelegation, replayErr)
+	}
 	overbooked, overbookErr := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
 		ParentAgentRunID: secondAgentLease.AgentRunID, ParentTaskID: secondAgentLease.TaskID,
