@@ -1484,12 +1484,15 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if err != nil || len(secondRunTasks) != 1 {
 		t.Fatalf("plan second Coverage assessment Run: tasks=%+v error=%v", secondRunTasks, err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE tasks SET next_attempt_at=NOW()+INTERVAL '1 hour' WHERE project_id=$1 AND id<>$2 AND status IN ('READY','CREATED','RUNNING')`, createdProject.ID, secondRunTasks[0].ID); err != nil {
+		t.Fatalf("isolate retry-policy task from other queued tasks: %v", err)
+	}
 	if _, err := pool.Exec(ctx, "UPDATE task_budgets SET max_retries=2 WHERE task_id=$1 AND project_id=$2", secondRunTasks[0].ID, createdProject.ID); err != nil {
 		t.Fatalf("configure bounded transient model retry budget: %v", err)
 	}
 	retryLease1, err := repository.ClaimNextTask(ctx, "agent-retry-worker-1", 30)
 	if err != nil || retryLease1 == nil || retryLease1.TaskID != secondRunTasks[0].ID {
-		t.Fatalf("claim first retry-policy Agent attempt: lease=%+v error=%v", retryLease1, err)
+		t.Fatalf("claim first retry-policy Agent attempt: lease=%+v expected_task=%s error=%v", retryLease1, secondRunTasks[0].ID, err)
 	}
 	if err := repository.FailTask(ctx, *retryLease1, "AGENT_MODEL_UNAVAILABLE", "temporary model provider connection failure"); err != nil {
 		t.Fatalf("schedule retry after transient model selection failure: %v", err)

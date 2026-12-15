@@ -477,3 +477,5 @@
 - [x] Add Go unit coverage for the retryable error-code allowlist and PostgreSQL 18 coverage for two retries, Agent resume lineage, event records, delayed scheduling and terminal exhaustion (await Actions).
 
 - [x] 修复 Agent Message/Checkpoint 浏览器 UI fixture 的 JSON 响应对象多余闭合括号；由 #1958 的 Playwright parser 捕获，已在下一提交修正。
+
+- [x] 修复 PostgreSQL Retry Budget 集成测试的任务竞争：测试项目中原有 Run 仍有可领取任务，现将非目标 Run 的排队任务推迟到隔离窗口，确保 claim 验证针对本次 retry fixture。
