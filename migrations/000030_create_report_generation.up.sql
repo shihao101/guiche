@@ -94,6 +94,7 @@ ALTER TABLE reports
     ADD CONSTRAINT fk_reports_current_version
     FOREIGN KEY (current_version_id, project_id)
     REFERENCES report_versions(id, project_id)
+    ON DELETE SET NULL (current_version_id)
     DEFERRABLE INITIALLY DEFERRED;
 
 CREATE TABLE report_generation_jobs (

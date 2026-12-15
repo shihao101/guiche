@@ -24,7 +24,7 @@ func TestRenderMarkdownAndHTMLFromSameDocument(t *testing.T) {
 	md,err:=Render(document,FormatMarkdown);if err!=nil{t.Fatal(err)}
 	htmlArtifact,err:=Render(document,FormatHTML);if err!=nil{t.Fatal(err)}
 	if !strings.Contains(string(md.Content),"BLOCKED")||!strings.Contains(string(md.Content),"NOT_TESTED"){t.Fatal("Markdown omitted unresolved Coverage")}
-	if !strings.Contains(string(md.Content),"这不等同于"){t.Fatal("Markdown must not claim no vulnerabilities from empty results")}
+	if !strings.Contains(string(md.Content),"这不表示目标不存在漏洞"){t.Fatal("Markdown must not claim no vulnerabilities from empty results")}
 	if !strings.Contains(string(htmlArtifact.Content),"&lt;script&gt;"){t.Fatal("HTML title was not escaped")}
 	if strings.Contains(string(htmlArtifact.Content),"<script>alert(1)</script>"){t.Fatal("HTML must not emit untrusted markup")}
 	if md.SHA256==""||htmlArtifact.SHA256==""||md.SHA256==htmlArtifact.SHA256{t.Fatal("formats must have independent content hashes")}
@@ -48,5 +48,10 @@ func TestBuildDocumentPreservesCoverageAndFindingBoundaries(t *testing.T) {
 	})
 	if document.CoverageSummary.Total!=4||document.CoverageSummary.ByStatus["BLOCKED"]!=1{t.Fatalf("Coverage summary incorrect: %+v",document.CoverageSummary)}
 	if document.ConfirmedFindings!=1||document.CandidateFindings!=2{t.Fatalf("finding summary incorrect: %+v",document)}
-	if len(document.Limitations)!=1||!strings.Contains(document.Limitations[0],"NOT_TESTED"){t.Fatalf("limitations omitted NOT_TESTED item: %+v",document.Limitations)}
+	hasNotTested, hasBlocked := false, false
+	for _, item := range document.Limitations {
+		if strings.Contains(item, "NOT_TESTED") { hasNotTested = true }
+		if strings.Contains(item, "BLOCKED") { hasBlocked = true }
+	}
+	if !hasNotTested || !hasBlocked { t.Fatalf("limitations omitted unresolved Coverage states: %+v", document.Limitations) }
 }
