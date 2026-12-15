@@ -12,6 +12,25 @@ const (
 	BuiltinKaliImageDigest  = "sha256:c63d9f4a94a270281234ef736c05fe6eb01190d91ecb452fd6c28823c8168142"
 )
 
+// ToolDeploymentPolicy is the API-visible portion of a reviewed source-controlled
+// Tool Manifest. It contains no registry path or executable command.
+type ToolDeploymentPolicy struct {
+	ToolKey string
+	Version string
+	ImageDigest string
+	SharedRuntimeImage bool
+}
+
+// BuiltinToolDeploymentPolicies is the immutable allowlist shared by API and Executor.
+func BuiltinToolDeploymentPolicies() []ToolDeploymentPolicy {
+	return []ToolDeploymentPolicy{{
+		ToolKey: BuiltinKaliToolKey,
+		Version: BuiltinKaliToolVersion,
+		ImageDigest: BuiltinKaliImageDigest,
+		SharedRuntimeImage: true,
+	}}
+}
+
 // BuiltinToolManifests returns the reviewed, source-controlled Tool catalog.
 // The configured registry/repository may vary, but the immutable digest and
 // executable contract are fixed by the shipped database Tool Version.

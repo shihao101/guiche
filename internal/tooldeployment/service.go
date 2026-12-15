@@ -17,6 +17,7 @@ var (
 	ErrToolNotDeployable = errors.New("Tool Version is not eligible for deployment")
 	ErrDeploymentBusy = errors.New("Tool deployment operation is already in progress")
 	ErrDeploymentNotFound = errors.New("Tool deployment not found")
+	ErrSharedRuntime = errors.New("shared Executor runtime cannot be uninstalled independently")
 	toolIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 )
 
@@ -28,6 +29,7 @@ type Executor interface {
 type Service struct {
 	pool *pgxpool.Pool
 	executor Executor
+	policies map[string]dockerexec.ToolDeploymentPolicy
 }
 
 type Deployment struct {
@@ -55,7 +57,9 @@ type Event struct {
 
 func New(pool *pgxpool.Pool, executor Executor) (*Service, error) {
 	if pool == nil || executor == nil { return nil, errors.New("Tool deployment requires PostgreSQL and an Executor admin client") }
-	return &Service{pool:pool,executor:executor},nil
+	policies:=make(map[string]dockerexec.ToolDeploymentPolicy)
+	for _,policy:=range dockerexec.BuiltinToolDeploymentPolicies(){policies[policy.ToolKey+"@"+policy.Version]=policy}
+	return &Service{pool:pool,executor:executor,policies:policies},nil
 }
 
 func (s *Service) List(ctx context.Context) ([]Deployment,error) {
@@ -63,11 +67,12 @@ func (s *Service) List(ctx context.Context) ([]Deployment,error) {
 		WITH stale AS (
 			UPDATE tool_deployments
 			SET status='FAILED',last_error='deployment operation expired before completion',updated_at=NOW()
-			WHERE status='INSTALLING' AND updated_at < NOW()-INTERVAL '5 minutes'
-			RETURNING id
+			WHERE status IN ('INSTALLING','UNINSTALLING') AND updated_at < NOW()-INTERVAL '5 minutes'
+			RETURNING id,status
 		)
 		INSERT INTO tool_deployment_events(deployment_id,event_type,status,details)
-		SELECT id,'INSTALL_FAILED','FAILED',jsonb_build_object('error','deployment operation expired before completion')
+		SELECT id,CASE WHEN status='UNINSTALLING' THEN 'UNINSTALL_FAILED' ELSE 'INSTALL_FAILED' END,
+		       'FAILED',jsonb_build_object('error','deployment operation expired before completion')
 		FROM stale
 	`);err!=nil{return nil,fmt.Errorf("reconcile stale Tool deployments: %w",err)}
 	rows,err:=s.pool.Query(ctx,`
@@ -118,8 +123,8 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 	`,toolID,versionID).Scan(&toolKey,&toolName,&enabled,&version,&status,&digest)
 	if errors.Is(err,pgx.ErrNoRows){return Deployment{},ErrToolNotDeployable}
 	if err!=nil{return Deployment{},fmt.Errorf("lock Tool Version for deployment: %w",err)}
-	if !enabled||status!="ACTIVE"||toolKey!=dockerexec.BuiltinKaliToolKey||
-		version!=dockerexec.BuiltinKaliToolVersion||digest!=dockerexec.BuiltinKaliImageDigest {
+	policy,policyOK:=s.policies[toolKey+"@"+version]
+	if !enabled||status!="ACTIVE"||!policyOK||digest!=policy.ImageDigest {
 		return Deployment{},ErrToolNotDeployable
 	}
 	var deploymentID string
@@ -161,3 +166,48 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 }
 
 func (s *Service) ExecutorConfigured() bool { return s!=nil&&s.executor!=nil }
+
+
+// Uninstall records a durable transition before asking the isolated Executor
+// to remove the manifest-pinned image. Shared runtime images are never
+// removable through an individual Tool Version.
+func (s *Service) Uninstall(ctx context.Context,toolID,versionID,actorUserID string)(Deployment,error) {
+	if !toolIDPattern.MatchString(toolID)||!toolIDPattern.MatchString(versionID)||!toolIDPattern.MatchString(actorUserID){return Deployment{},ErrToolNotDeployable}
+	tx,err:=s.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return Deployment{},err}
+	defer func(){_ = tx.Rollback(ctx)}()
+	var item Deployment
+	err=tx.QueryRow(ctx,`
+		SELECT t.tool_key,t.name,v.version,v.image_digest,d.id::text,d.status
+		FROM tools t JOIN tool_versions v ON v.tool_id=t.id
+		JOIN tool_deployments d ON d.tool_version_id=v.id
+		WHERE t.id=$1 AND v.id=$2
+		FOR UPDATE OF t,v,d
+	`,toolID,versionID).Scan(&item.ToolKey,&item.ToolName,&item.Version,&item.ImageDigest,&item.ID,&item.Status)
+	if errors.Is(err,pgx.ErrNoRows){return Deployment{},ErrDeploymentNotFound}
+	if err!=nil{return Deployment{},fmt.Errorf("lock Tool deployment for uninstall: %w",err)}
+	policy,ok:=s.policies[item.ToolKey+"@"+item.Version]
+	if !ok||item.ImageDigest!=policy.ImageDigest{return Deployment{},ErrToolNotDeployable}
+	if policy.SharedRuntimeImage{return item,ErrSharedRuntime}
+	if item.Status=="INSTALLING"||item.Status=="UNINSTALLING"{return item,ErrDeploymentBusy}
+	if item.Status!="INSTALLED"&&item.Status!="FAILED"{return item,ErrDeploymentNotFound}
+	item.ToolID=toolID
+	item.ToolVersionID=versionID
+	if _,err:=tx.Exec(ctx,`UPDATE tool_deployments SET status='UNINSTALLING',last_error='',updated_at=NOW() WHERE id=$1`,item.ID);err!=nil{return Deployment{},err}
+	if _,err:=tx.Exec(ctx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,'UNINSTALL_REQUESTED','UNINSTALLING','{}'::jsonb,$2)`,item.ID,actorUserID);err!=nil{return Deployment{},err}
+	if err:=tx.Commit(ctx);err!=nil{return Deployment{},err}
+
+	uninstallErr:=s.executor.Uninstall(ctx,item.ToolKey,item.Version)
+	finalStatus,finalError,eventType:="UNINSTALLED","","UNINSTALL_SUCCEEDED"
+	if uninstallErr!=nil{finalStatus,finalError,eventType="FAILED",uninstallErr.Error(),"UNINSTALL_FAILED";if len(finalError)>1024{finalError=finalError[:1024]}}
+	finishCtx,finishCancel:=context.WithTimeout(context.Background(),15*time.Second)
+	defer finishCancel()
+	finishTx,beginErr:=s.pool.BeginTx(finishCtx,pgx.TxOptions{})
+	if beginErr!=nil{return item,fmt.Errorf("begin Tool uninstall completion update: %w",beginErr)}
+	defer func(){_ = finishTx.Rollback(finishCtx)}()
+	if _,err:=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,updated_at=NOW() WHERE id=$1`,item.ID,finalStatus,finalError);err!=nil{return item,err}
+	if _,err:=finishTx.Exec(finishCtx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4::text),$5)`,item.ID,eventType,finalStatus,finalError,actorUserID);err!=nil{return item,err}
+	if err:=finishTx.Commit(finishCtx);err!=nil{return item,err}
+	item.Status,item.LastError,item.UpdatedAt=finalStatus,finalError,time.Now().UTC()
+	if uninstallErr!=nil{return item,fmt.Errorf("uninstall Tool: %w",uninstallErr)}
+	return item,nil
+}
