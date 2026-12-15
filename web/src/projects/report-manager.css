@@ -1,0 +1,34 @@
+.report-manager { display:flex; flex-direction:column; gap:10px; margin-top:15px; padding-top:14px; border-top:1px solid var(--line); }
+.report-manager-heading,.report-detail-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.report-manager-heading>div,.report-detail-head>div { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.report-manager-heading strong,.report-detail-head strong { color:var(--text); font-size:11px; }
+.report-manager-heading span,.report-detail-head span { color:var(--faint); font-size:8px; }
+.report-manager-heading>span { flex-shrink:0; }
+.report-create-form { display:grid; grid-template-columns:1.2fr 1fr 1.2fr auto; gap:7px; align-items:center; padding:10px; border:1px dashed var(--line-strong); border-radius:9px; background:var(--panel); }
+.report-create-form label { grid-column:1/-1; color:var(--muted); font-size:9px; font-weight:650; }
+.report-create-form input,.report-create-form select { min-width:0; width:100%; min-height:32px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; color:var(--text); background:var(--bg); font:inherit; font-size:9px; }
+.report-create-form button,.report-detail-head button,.report-artifact-row button { min-height:32px; padding:0 10px; border:1px solid var(--line-strong); border-radius:6px; color:var(--text); background:var(--panel-soft); font-size:9px; cursor:pointer; }
+.report-create-form button:disabled,.report-detail-head button:disabled,.report-artifact-row button:disabled { opacity:.45; cursor:not-allowed; }
+.report-manager-error { padding:8px 9px; border:1px solid #9a5b5b; border-radius:7px; color:#e99a9a; background:#622f2f20; font-size:9px; line-height:1.6; }
+.report-manager-empty,.report-artifact-empty { color:var(--faint); font-size:9px; line-height:1.6; }
+.report-manager-body { display:grid; grid-template-columns:minmax(150px,.75fr) minmax(0,1.5fr); gap:9px; }
+.report-list { display:flex; min-width:0; flex-direction:column; gap:5px; }
+.report-list-item { display:flex; min-width:0; flex-direction:column; gap:4px; padding:9px; border:1px solid var(--line); border-radius:7px; color:var(--text); background:var(--panel); text-align:left; cursor:pointer; }
+.report-list-item.selected { border-color:var(--accent); background:var(--panel-soft); }
+.report-list-item strong { overflow:hidden; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.report-list-item span { color:var(--faint); font-size:8px; }
+.report-detail { display:flex; min-width:0; flex-direction:column; gap:9px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+.report-detail-head button { flex-shrink:0; color:var(--accent); }
+.report-format-note { margin:0; color:var(--faint); font-size:8px; line-height:1.6; }
+.report-job-state { display:flex; flex-direction:column; gap:5px; color:var(--muted); font-size:8px; }
+.report-job-state small { color:var(--danger); overflow-wrap:anywhere; }
+.report-progress { height:5px; overflow:hidden; border-radius:5px; background:var(--panel-raised); }
+.report-progress i { display:block; height:100%; background:var(--accent); transition:width .2s ease; }
+.report-version-label { color:var(--muted); font-size:8px; }
+.report-artifact-list { display:flex; flex-direction:column; gap:6px; }
+.report-artifact-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px; border:1px solid var(--line); border-radius:7px; }
+.report-artifact-row>div { display:flex; min-width:0; flex-direction:column; gap:4px; }
+.report-artifact-row strong { overflow:hidden; color:var(--text); font-size:8px; text-overflow:ellipsis; white-space:nowrap; }
+.report-artifact-row span { color:var(--faint); font:7px/1.5 var(--font-mono); overflow-wrap:anywhere; }
+.report-artifact-row button { flex-shrink:0; }
+@media(max-width:720px) { .report-create-form { grid-template-columns:1fr 1fr; } .report-create-form label { grid-column:1/-1; } .report-create-form button { grid-column:1/-1; } .report-manager-body { grid-template-columns:1fr; } .report-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); } .report-detail-head { align-items:flex-start; flex-direction:column; } }
