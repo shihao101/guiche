@@ -161,3 +161,11 @@ Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由
 - [x] API 启动时 Go ServeMux 报告路由冲突已修复；当前 19 个 HTTP API Go 文件的 63 个路由模式静态冲突检查无歧义冲突。
 - [ ] V1.0 总体验收仍 NOT READY：Tool 镜像拉取/签名/安装/回滚、项目级 Skill Binding、真实主机 kill -9 / 网络分区 / PostgreSQL Failover、六领域完整实战能力、最终安全加固尚未完成。
 - Actions：<https://github.com/shihao101/guiche/actions/runs/49489359936>
+
+
+## 2026-12-15 Tool Version 历史管理
+
+- 已新增 Tool Version 历史读取 API 和前端展开视图；可以查看已登记历史版本的状态、OCI Image 引用/Digest、Effect/Risk，并对历史版本执行激活/停用/退役。
+- 新增 PostgreSQL 18 版本历史读取断言与真实 Go API 浏览器 E2E 展开断言。
+- 此功能仍只管理数据库中的 Tool 元数据与版本状态；并未声称完成 OCI 镜像拉取、签名验证、Kali 节点安装、运行态探测或自动回滚。
+- V1.0 总体发布门禁仍为 NOT READY，最终安全加固仍留在最后阶段。
