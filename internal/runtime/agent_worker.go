@@ -325,11 +325,6 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	iterationLimitReached := false
 
 	for decisionRound := 1; decisionRound <= maxIterations; decisionRound++ {
-		if len(toolResults) >= maxToolCalls {
-			blocked = appendUnique(blocked, "The persisted Task max_tool_calls budget was reached; no further tool execution was attempted.")
-			break
-		}
-
 		planRequestID, err := identity.NewUUID()
 		if err != nil {
 			return err
@@ -373,18 +368,29 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			return err
 		}
 		blocked = appendUnique(blocked, plan.BlockedReasons...)
-		if len(plan.CapabilityCalls) == 0 {
-			// An empty call list is the model's explicit decision to stop this Task's execution loop.
+		delegationIDs, delegationBlocked := w.createAgentDelegations(ctx, lease, taskContext, plan.DelegationRequests)
+		blocked = appendUnique(blocked, delegationBlocked...)
+		pendingDelegationIDs = appendUnique(pendingDelegationIDs, delegationIDs...)
+		if len(plan.CapabilityCalls) == 0 && len(delegationIDs) == 0 {
 			break
 		}
-		if decisionRound == maxIterations {
+		if decisionRound == maxIterations && (len(plan.CapabilityCalls) > 0 || len(delegationIDs) > 0) {
 			iterationLimitReached = true
+		}
+		if len(delegationIDs) > 0 {
+			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+				blocked = appendUnique(blocked, "Agent delegation checkpoint could not be persisted: "+safeSummary(err.Error()))
+			}
 		}
 
 		for _, call := range plan.CapabilityCalls {
-			if len(toolResults) >= maxToolCalls {
+			if toolCallCount >= maxToolCalls {
 				blocked = appendUnique(blocked, "The persisted Task max_tool_calls budget was reached; remaining proposed calls were not executed.")
 				break
+			}
+			toolCallCount++
+			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PRE_TOOL", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+				blocked = appendUnique(blocked, "Pre-tool Agent checkpoint could not be persisted: "+safeSummary(err.Error()))
 			}
 			fingerprint, err := agentToolCallFingerprint(call)
 			if err != nil {
@@ -440,6 +446,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 					CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs,
 					Status: "BLOCKED", BlockedReason: blockedReason,
 				})
+				if checkpointErr := w.saveAgentCheckpoint(ctx, lease, taskContext, "POST_TOOL", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); checkpointErr != nil {
+					blocked = appendUnique(blocked, "Post-tool Agent checkpoint could not be persisted: "+safeSummary(checkpointErr.Error()))
+				}
 				continue
 			}
 			toolResults = append(toolResults, agentToolResult{
@@ -459,11 +468,29 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 					}
 				}
 			}
+			if checkpointErr := w.saveAgentCheckpoint(ctx, lease, taskContext, "POST_TOOL", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); checkpointErr != nil {
+				blocked = appendUnique(blocked, "Post-tool Agent checkpoint could not be persisted: "+safeSummary(checkpointErr.Error()))
+			}
+		}
+		if len(delegationIDs) > 0 {
+			if err := w.waitForAgentDelegations(ctx, lease, taskContext, delegationIDs, &toolResults, &blocked); err != nil {
+				if ctx.Err() != nil {
+					_ = w.repository.FailTask(context.Background(), lease, "AGENT_DELEGATION_WAIT_FAILED", err.Error())
+					return err
+				}
+				blocked = appendUnique(blocked, "Delegated Agent results could not be collected: "+safeSummary(err.Error()))
+			}
+			pending := make([]string, 0, len(pendingDelegationIDs))
+			for _, id := range pendingDelegationIDs { if !containsString(delegationIDs, id) { pending = append(pending, id) } }
+			pendingDelegationIDs = pending
+			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+				blocked = appendUnique(blocked, "Delegation result checkpoint could not be persisted: "+safeSummary(err.Error()))
+			}
 		}
 	}
 
-	if len(toolResults) == 0 {
-		blocked = appendUnique(blocked, "The Agent did not execute an approved Capability invocation.")
+	if toolCallCount == 0 {
+		blocked = appendUnique(blocked, "The Agent did not execute an approved Capability invocation; specialist delegation results, if any, remain supporting context only.")
 	}
 	if iterationLimitReached {
 		blocked = appendUnique(blocked, "The configured Agent decision-round limit was reached; remaining coverage must be reviewed before the Task can be treated as complete.")
