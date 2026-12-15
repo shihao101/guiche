@@ -50,6 +50,11 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 	if errors.Is(err, pgx.ErrNoRows) { return AgentCheckpoint{}, ErrAgentCheckpointInvalid }
 	if err != nil { return AgentCheckpoint{}, fmt.Errorf("validate Agent checkpoint owner: %w", err) }
 
+	if input.LastEventSequence == 0 {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(event_sequence,0) FROM projects WHERE id=$1`, input.ProjectID).Scan(&input.LastEventSequence); err != nil {
+			return AgentCheckpoint{}, fmt.Errorf("read checkpoint event sequence: %w", err)
+		}
+	}
 	var checkpointNumber int64
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(checkpoint_number),0)+1
