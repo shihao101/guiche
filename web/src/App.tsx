@@ -59,17 +59,6 @@ function workspaceViewFor(page: string): ProjectWorkspaceView {
   }
 }
 
-function PendingFeaturePage({ title }: { title: string }) {
-  return (
-    <section className="content-section">
-      <div className="section-heading"><div><div className="section-kicker">PLATFORM MODULE</div><h2>{title}</h2></div></div>
-      <div className="timeline-panel">
-        <EmptyState title={title + "模块尚未接入"} detail="此导航入口已明确标记为未完成，不会展示虚假的运行数据或模拟操作。该模块将在 V1.0 研发阶段接通真实 API、权限和业务状态后启用。" />
-      </div>
-    </section>
-  );
-}
-
 function Dashboard() {
   const { user, logout } = useAuth();
   const [theme, setTheme] = useState<"dark" | "light">("dark");
