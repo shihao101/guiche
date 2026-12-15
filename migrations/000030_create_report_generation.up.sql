@@ -137,6 +137,7 @@ CREATE INDEX idx_report_jobs_dispatch
 ALTER TABLE artifacts
     ADD COLUMN report_id UUID,
     ADD COLUMN report_version_id UUID,
+    ADD COLUMN generation_job_id UUID,
     ADD COLUMN snapshot_id UUID,
     ADD COLUMN file_format TEXT
         CHECK (file_format IS NULL OR file_format IN ('MARKDOWN', 'HTML', 'PDF', 'DOCX'));
@@ -148,6 +149,9 @@ ALTER TABLE artifacts
     ADD CONSTRAINT fk_artifacts_report_version
         FOREIGN KEY (report_version_id, project_id)
         REFERENCES report_versions(id, project_id) ON DELETE CASCADE,
+    ADD CONSTRAINT fk_artifacts_generation_job
+        FOREIGN KEY (generation_job_id, project_id)
+        REFERENCES report_generation_jobs(id, project_id) ON DELETE CASCADE,
     ADD CONSTRAINT fk_artifacts_report_snapshot
         FOREIGN KEY (snapshot_id, project_id)
         REFERENCES report_snapshots(id, project_id);
@@ -155,3 +159,18 @@ ALTER TABLE artifacts
 CREATE INDEX idx_artifacts_report_version
     ON artifacts(report_version_id, created_at DESC)
     WHERE report_version_id IS NOT NULL;
+
+CREATE UNIQUE INDEX uq_report_artifact_job_format
+    ON artifacts(generation_job_id, file_format)
+    WHERE generation_job_id IS NOT NULL;
+
+ALTER TABLE artifacts
+    ADD CONSTRAINT ck_report_artifact_references
+    CHECK (
+        generation_job_id IS NULL OR (
+            report_id IS NOT NULL
+            AND report_version_id IS NOT NULL
+            AND snapshot_id IS NOT NULL
+            AND file_format IS NOT NULL
+        )
+    );

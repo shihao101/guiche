@@ -38,14 +38,14 @@ func (r *PostgresRepository) CreateReport(ctx context.Context, projectID, userID
 	if input.EngagementID != nil && strings.TrimSpace(*input.EngagementID) != "" { engagementID = *input.EngagementID }
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO reports (id, project_id, engagement_id, report_type, title, description, language, status, created_by)
-		SELECT $1, p.id, $3, $4, $5, $6, $7, 'ACTIVE', $2
+		SELECT $1, p.id, $4, $5, $6, $7, $8, 'ACTIVE', $3
 		FROM projects p
-		WHERE p.id = $1_project::uuid AND p.status = 'ACTIVE'
-		  AND ($3::uuid IS NULL OR EXISTS (
+		WHERE p.id = $2 AND p.status = 'ACTIVE'
+		  AND ($4::uuid IS NULL OR EXISTS (
 			SELECT 1 FROM engagements e
-			WHERE e.id = $3 AND e.project_id = p.id
+			WHERE e.id = $4 AND e.project_id = p.id
 		  ))
-	`, id, userID, engagementID, input.ReportType, strings.TrimSpace(input.Title), strings.TrimSpace(input.Description), language)
+	`, id, projectID, userID, engagementID, input.ReportType, strings.TrimSpace(input.Title), strings.TrimSpace(input.Description), language)
 	if err != nil { return Report{}, fmt.Errorf("create report: %w", err) }
 	return r.GetReport(ctx, projectID, id)
 }
