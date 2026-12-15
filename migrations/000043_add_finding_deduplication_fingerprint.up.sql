@@ -40,18 +40,12 @@ merged_evidence AS (
 )
 UPDATE findings duplicate
 SET status = 'DUPLICATE',
-    reasoning = (
-        CASE
-            WHEN jsonb_typeof(duplicate.reasoning::jsonb) = 'object'
-                THEN duplicate.reasoning::jsonb
-            ELSE jsonb_build_object('original_reasoning', duplicate.reasoning)
-        END || jsonb_build_object(
-            'deduplication',
-            jsonb_build_object(
-                'duplicate_of', ranked.canonical_id,
-                'previous_status', ranked.previous_status,
-                'method', 'engagement-domain-category-title-assets-v1'
-            )
+    reasoning = jsonb_build_object(
+        'original_reasoning', duplicate.reasoning,
+        'deduplication', jsonb_build_object(
+            'duplicate_of', ranked.canonical_id,
+            'previous_status', ranked.previous_status,
+            'method', 'engagement-domain-category-title-assets-v1'
         )
     )::text,
     updated_at = NOW()
