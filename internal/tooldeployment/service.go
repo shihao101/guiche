@@ -139,7 +139,7 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 		INSERT INTO tool_deployments(tool_id,tool_version_id,status,image_digest,requested_by)
 		VALUES($1,$2,'INSTALLING',$3,$4)
 		ON CONFLICT(tool_version_id) DO UPDATE
-		SET status='INSTALLING',image_digest=EXCLUDED.image_digest,last_error='',requested_by=EXCLUDED.requested_by,updated_at=NOW()
+		SET status='INSTALLING',image_digest=EXCLUDED.image_digest,last_error='',last_healthcheck_at=NULL,requested_by=EXCLUDED.requested_by,updated_at=NOW()
 		WHERE tool_deployments.status NOT IN ('INSTALLING','UNINSTALLING')
 		RETURNING id::text
 	`,toolID,versionID,digest,actorUserID).Scan(&deploymentID)
@@ -212,7 +212,7 @@ func (s *Service) Uninstall(ctx context.Context,toolID,versionID,actorUserID str
 	finishTx,beginErr:=s.pool.BeginTx(finishCtx,pgx.TxOptions{})
 	if beginErr!=nil{return item,fmt.Errorf("begin Tool uninstall completion update: %w",beginErr)}
 	defer func(){_ = finishTx.Rollback(finishCtx)}()
-	if _,err:=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,updated_at=NOW() WHERE id=$1`,item.ID,finalStatus,finalError);err!=nil{return item,err}
+	if _,err:=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=CASE WHEN $2='UNINSTALLED' THEN NULL ELSE last_healthcheck_at END,updated_at=NOW() WHERE id=$1`,item.ID,finalStatus,finalError);err!=nil{return item,err}
 	if _,err:=finishTx.Exec(finishCtx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4::text),$5)`,item.ID,eventType,finalStatus,finalError,actorUserID);err!=nil{return item,err}
 	if err:=finishTx.Commit(finishCtx);err!=nil{return item,err}
 	item.Status,item.LastError,item.UpdatedAt=finalStatus,finalError,time.Now().UTC()
