@@ -31,6 +31,9 @@ async function adminRequest(path:string,init:RequestInit={}):Promise<Response>{
 export function ToolCapabilityCatalog() {
   const [items,setItems]=useState<Capability[]>([]);
   const [tools,setTools]=useState<Tool[]>([]);
+  const [deployments,setDeployments]=useState<Deployment[]>([]);
+  const [deploymentEvents,setDeploymentEvents]=useState<Record<string,DeploymentEvent[]>>({});
+  const [deploymentBusy,setDeploymentBusy]=useState<Record<string,boolean>>({});
   const [filter,setFilter]=useState("");
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState<string|null>(null);
