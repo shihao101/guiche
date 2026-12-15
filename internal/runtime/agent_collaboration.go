@@ -215,8 +215,12 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 	if err := validateUniqueValues(input.CompletionCriteria, 1, 12, 240); err != nil {
 		return fmt.Errorf("%w: completion criteria: %v", ErrAgentCollaborationInvalid, err)
 	}
-	if len(input.ContextReferences) > 20 || len(input.ProposedBudget) == 0 || len(input.ProposedBudget) > 7 {
+	requiredBudgetKeys := []string{"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls", "max_retries", "max_concurrency", "max_output_bytes"}
+	if len(input.ContextReferences) > 20 || len(input.ProposedBudget) != len(requiredBudgetKeys) {
 		return ErrAgentCollaborationInvalid
+	}
+	for _, key := range requiredBudgetKeys {
+		if _, ok := input.ProposedBudget[key]; !ok { return ErrAgentCollaborationInvalid }
 	}
 	for key, value := range input.ProposedBudget {
 		maximum, supported := map[string]int64{
