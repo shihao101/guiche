@@ -839,6 +839,17 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if len(executionSnapshot.Evidence) == 0 {
 		t.Fatal("Runtime execution snapshot did not include Task-linked Evidence")
 	}
+	var linkedActivityEventCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM activity_events
+		WHERE project_id=$1 AND task_id=$2 AND agent_run_id=$3
+		  AND event_type='AGENT_TASK_COMPLETED'
+	`, createdProject.ID, tasks[0].ID, secondAgentLease.AgentRunID).Scan(&linkedActivityEventCount); err != nil {
+		t.Fatalf("load Agent-linked activity event: %v", err)
+	}
+	if linkedActivityEventCount != 1 {
+		t.Fatalf("Agent Task completion activity events linked to Agent Run = %d, want 1", linkedActivityEventCount)
+	}
 	if len(executionSnapshot.Findings) == 0 || len(executionSnapshot.Findings[0].EvidenceIDs) == 0 {
 		t.Fatalf("Runtime execution snapshot did not link Finding to Evidence: %+v", executionSnapshot.Findings)
 	}
