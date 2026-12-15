@@ -49,6 +49,7 @@ CREATE TABLE agent_delegations (
     UNIQUE (id, runtime_run_id, project_id),
     UNIQUE (runtime_run_id, parent_agent_run_id, delegation_key),
     UNIQUE (child_agent_run_id),
+    UNIQUE (child_task_id),
     CHECK (child_agent_run_id IS NULL OR child_agent_run_id <> parent_agent_run_id),
     CHECK (child_task_id IS NULL OR child_task_id <> parent_task_id),
     CHECK (jsonb_typeof(required_capabilities) = 'array'),
