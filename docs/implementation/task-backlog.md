@@ -2,10 +2,10 @@
 
 ## 研发分支快照（2026-12-15）
 
-- 当前开发分支：`integration/v1.0-consolidated`，HEAD `3b098a0`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
-- 当前分支 CI Run #787：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队与 Plan Revision 复用已在 PG18 集成测试中通过。
-- 当前分支仍保留 29 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
-- V1.0 仍 NOT READY：Agent 间委派/消息、报告文件交付、六领域实战、真实 Docker/Kali、浏览器 E2E 未完成。
+- 当前开发分支：`integration/v1.0-consolidated`，HEAD `8809205`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
+- 当前分支 CI Run #815：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队、报告快照/Worker/Markdown+HTML Artifact/下载已在 PG18 集成测试中通过。
+- 当前分支包含 30 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
+- V1.0 仍 NOT READY：Agent 间委派/消息、PDF/DOCX 与 AI 报告叙述、六领域实战、真实 Docker/Kali、浏览器 E2E 未完成。
 
 ## P0：项目工程基线
 
@@ -30,9 +30,9 @@
 
 | 任务编号 | 任务 | 状态 | 验收要点 |
 |---|---|---|---|
-| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 29 组 Migration 在最新 main CI Run #49343727407 PostgreSQL 18 空 Schema 成功执行 |
+| GQ-P02-DATA-001 | 核心领域数据库模型 | CI_VERIFIED | 当前 30 组 Migration 在最新 main CI Run #49343727407 PostgreSQL 18 空 Schema 成功执行 |
 | GQ-P02-DATA-002 | 认证、Workspace、Project、Runtime 等 Repository | CI_VERIFIED / IN_PROGRESS | 已有 Repository 与 PG18 集成测试；全生命周期 E2E 仍待验收 |
-| GQ-P02-DATA-003 | 版本化 Migration Runner | CI_VERIFIED | advisory lock、checksum、事务和 29 组 PG18 Migration 集成测试在最新 main CI Run #49343727407 通过 |
+| GQ-P02-DATA-003 | 版本化 Migration Runner | CI_VERIFIED | advisory lock、checksum、事务和 30 组 PG18 Migration 集成测试在最新 main CI Run #49343727407 通过 |
 | GQ-P02-DATA-004 | 活动事件与 Outbox 存储 | IMPLEMENTED | DDL 已建；待真实 Publisher / API |
 | GQ-P02-DATA-005 | 项目不可变路径与删除记录 | IMPLEMENTED | 路径触发器及删除 Job DDL；删除执行流程未接通 |
 
@@ -104,7 +104,26 @@
 - [x] [GitHub Actions Run #787](https://github.com/shihao101/guiche/actions/runs/49424270298)：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；Commit `3b098a0`。
 
 ### 下一批最高优先级
-1. 实现报告 Snapshot、实际 Markdown/HTML 渲染、Artifact 元数据与受控下载；之后再扩展 PDF/DOCX。
-2. 完成 Agent-to-Agent Parent/Child/Peer Delegation、Messaging、循环检测、深度/预算限制与恢复机制。
-3. 完成 Outbox Publisher、SSE 断线续传与前端活动流 E2E。
+1. 完成 Agent-to-Agent Parent/Child/Peer Delegation、Messaging、循环检测、深度/预算限制与恢复机制。
+2. 完成 Outbox Publisher、SSE 断线续传与前端活动流 E2E。
+3. 扩展报告 PDF/DOCX、AI 辅助叙述、取消/重试与浏览器 E2E。
 4. 六大领域逐个从静态审阅扩展到真实、可复验的能力与 Evidence。
+
+
+## 2026-12-15 追加研发记录：报告生成与交付链路
+
+### 已提交并通过 GitHub Actions Run #815
+- [x] 新增报告 API：创建/列表/详情/版本/生成任务/Artifact 列表/下载，并复用项目 Session、CSRF 和权限检查。
+- [x] 新增报告 Worker 并接入正式 Worker 进程；支持任务租约领取、快照生成、渲染、文件持久化和任务完成状态。
+- [x] 使用 PostgreSQL REPEATABLE READ 生成项目数据快照，快照行由数据库触发器保护不可变。
+- [x] Markdown 与 HTML 从同一 ReportDocument 渲染；未实现的 PDF/DOCX 明确拒绝，不生成伪文件。
+- [x] Artifact 使用项目固定存储根目录、原子写入、SHA-256 校验、幂等重试和项目级下载授权。
+- [x] 项目工作台新增报告管理 UI：创建、选择、生成进度、版本与 Artifact 下载。
+- [x] 新增 PG18 集成测试，真实验证 Report → Job → Snapshot → Markdown/HTML Artifact → Download 与快照不可变性。
+- [x] [GitHub Actions Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192)：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；当前 HEAD `8809205`。
+
+### 报告模块剩余工作
+- [ ] PDF/DOCX 渲染与格式一致性测试。
+- [ ] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯。
+- [ ] 任务取消、失败重试策略、租约过期恢复与并发竞争测试。
+- [ ] 浏览器端报告管理与下载 E2E。
