@@ -237,7 +237,7 @@ subjects:
 }
 
 func TestDecodeStructuredDocumentsRejectsScalarAndNullRoots(t *testing.T) {
-	for _, input := range [][]byte{[]byte("null"), []byte("true"), []byte("name: scalar")} {
+	for _, input := range [][]byte{[]byte("null"), []byte("true"), []byte("scalar")} {
 		if _,err:=decodeStructuredDocuments(input,10,1024);err==nil { t.Errorf("scalar root accepted: %q",input) }
 	}
 }
