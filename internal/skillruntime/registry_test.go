@@ -41,7 +41,7 @@ func TestAPISafeEndpointProbeSkillDefinesSingleAuthorizedGET(t *testing.T) {
 		[]string{"api.safe_endpoint_probe"},
 	)
 	if err != nil { t.Fatalf("LoadForAgent: %v",err) }
-	for _, phrase := range []string{"One HTTPS GET only","No credentials","No redirects","No route discovery","exact API_ENDPOINT"} {
+	for _, phrase := range []string{"One HTTPS GET only","No credentials","redirect following","route discovery","exact API_ENDPOINT"} {
 		if !strings.Contains(strings.ToLower(guidance),strings.ToLower(phrase)) {
 			t.Errorf("API probe Skill missing %q",phrase)
 		}
