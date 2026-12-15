@@ -44,6 +44,68 @@ function answer(system, user) {
     const completed = (payload.prior_tool_results ?? []).some(
       item => item.status === "COMPLETED" && item.evidence_id
     );
+    if (payload.task.agent_role === "API_SECURITY_SPECIALIST" && payload.decision_round === 1) {
+      const eligible = (payload.available_agent_roles ?? []).some(role => role.name === "API_EVIDENCE_REVIEWER");
+      if (!eligible) throw new Error("API_EVIDENCE_REVIEWER is not available to the parent Agent");
+      return {
+        reasoning_summary: "The parent Agent will independently review the schema and delegate a second bounded review to an API specialist.",
+        capability_calls: [{
+          capability_key: "api.schema_review",
+          target_refs: payload.task.target_refs,
+          evidence_ids: [payload.existing_evidence[0].evidence_id],
+          parameters: {}
+        }],
+        delegation_requests: [{
+          child_role: "API_EVIDENCE_REVIEWER",
+          objective: "Independently review the supplied API schema Evidence and correlate its authentication coverage.",
+          required_capabilities: ["api.schema_review", "evidence.analysis", "coverage.review"],
+          target_refs: payload.task.target_refs,
+          dependency_task_ids: [],
+          context_references: [{ type: "EVIDENCE_SET", reference: "engagement-current-evidence" }],
+          expected_output: { summary: "Independent API schema review with Evidence-linked observations.", evidence_refs: "Evidence IDs only." },
+          proposed_budget: {
+            max_duration_seconds: 180, max_iterations: 3, max_tool_calls: 2,
+            max_model_calls: 4, max_retries: 1, max_concurrency: 1, max_output_bytes: 262144
+          },
+          completion_criteria: [
+            "Independently parse the supplied API schema and cite the resulting Tool Evidence.",
+            "Identify authentication coverage limitations without claiming runtime behavior."
+          ]
+        }],
+        blocked_reasons: []
+      };
+    }
+    if (payload.task.agent_role === "API_EVIDENCE_REVIEWER") {
+      if (completed) {
+        const parent = (payload.related_agent_runs ?? []).find(item => item.agent_run_id);
+        if (!parent) throw new Error("Delegated API reviewer cannot discover its related parent Agent");
+        const result = (payload.prior_tool_results ?? []).find(item => item.status === "COMPLETED" && item.evidence_id);
+        return {
+          reasoning_summary: "The independent schema review is complete; send its Evidence reference to the parent for correlation.",
+          capability_calls: [],
+          messages_to_send: [{
+            receiver_agent_run_id: parent.agent_run_id,
+            message_type: "RESULT_READY",
+            content_schema: "agent_message_v1",
+            content: { summary: "Independent API schema review completed.", evidence_refs: [result.evidence_id] },
+            trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" },
+            idempotency_key: "e2e-api-review-result-" + payload.task.id,
+            expires_in_seconds: 3600
+          }],
+          blocked_reasons: []
+        };
+      }
+      return {
+        reasoning_summary: "The delegated API reviewer independently invokes the approved read-only schema review on supplied Evidence.",
+        capability_calls: [{
+          capability_key: "api.schema_review",
+          target_refs: payload.task.target_refs,
+          evidence_ids: [payload.existing_evidence[0].evidence_id],
+          parameters: {}
+        }],
+        blocked_reasons: []
+      };
+    }
     if (completed) {
       return {
         reasoning_summary: "The new Tool Evidence answers the assigned schema-review question; no additional approved Capability call is useful for this Task.",
@@ -65,13 +127,12 @@ function answer(system, user) {
 
   if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.")) {
     const payload = JSON.parse(user);
-    if (!payload.task?.id || !payload.tool_results?.length ||
-        (payload.coverage_test_cases ?? []).length < 2) {
-      throw new Error("Evidence Analyst context lacks completed Tool Evidence or Coverage cases");
+    if (!payload.task?.id || (payload.coverage_test_cases ?? []).length < 2) {
+      throw new Error("Evidence Analyst context lacks Task or Coverage cases");
     }
-    const completed = payload.tool_results.find(
-      item => item.status === "COMPLETED" && item.evidence_id
-    );
+    const toolResults = payload.tool_results ?? [];
+    if (!toolResults.length) throw new Error("Evidence Analyst context lacks completed Tool Evidence");
+    const completed = toolResults.find(item => item.status === "COMPLETED" && item.evidence_id);
     if (!completed) throw new Error("Evidence Analyst has no completed Tool Evidence");
     const evidenceID = completed.evidence_id;
     return {
