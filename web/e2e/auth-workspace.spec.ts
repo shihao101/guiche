@@ -81,7 +81,7 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await page.getByRole("button", { name: /查看项目工作区/ }).click();
   await expect(page.getByRole("heading", { name: "项目工作区快捷入口" })).toBeVisible();
   await page.getByRole("button", { name: "工具与能力" }).click();
-  await expect(page.getByRole("heading", { name: "工具与能力目录" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "工具与能力管理" })).toBeVisible();
   await expect(page.getByText("API Schema Review")).toBeVisible();
   await expect(page.getByText("当前 API 实例无执行 Handler")).toBeVisible();
   await page.getByLabel("搜索 Capability / Tool").fill("api.schema_review");
