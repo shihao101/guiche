@@ -62,8 +62,8 @@ func New(pool *pgxpool.Pool, executor Executor) (*Service, error) {
 	return &Service{pool:pool,executor:executor,policies:policies},nil
 }
 
-func (s *Service) List(ctx context.Context) ([]Deployment,error) {
-	if _,err:=s.pool.Exec(ctx,`
+func (s *Service) reconcileStale(ctx context.Context) error {
+	_,err:=s.pool.Exec(ctx,`
 		WITH stale AS (
 			UPDATE tool_deployments
 			SET status='FAILED',last_error='deployment operation expired before completion',updated_at=NOW()
@@ -74,7 +74,13 @@ func (s *Service) List(ctx context.Context) ([]Deployment,error) {
 		SELECT id,CASE WHEN status='UNINSTALLING' THEN 'UNINSTALL_FAILED' ELSE 'INSTALL_FAILED' END,
 		       'FAILED',jsonb_build_object('error','deployment operation expired before completion')
 		FROM stale
-	`);err!=nil{return nil,fmt.Errorf("reconcile stale Tool deployments: %w",err)}
+	`)
+	if err!=nil{return fmt.Errorf("reconcile stale Tool deployments: %w",err)}
+	return nil
+}
+
+func (s *Service) List(ctx context.Context) ([]Deployment,error) {
+	if err:=s.reconcileStale(ctx);err!=nil{return nil,err}
 	rows,err:=s.pool.Query(ctx,`
 		SELECT d.id::text,t.id::text,t.tool_key,t.name,v.id::text,v.version,d.status,d.image_digest,
 		       d.last_healthcheck_at,d.last_error,d.updated_at
@@ -112,6 +118,7 @@ func (s *Service) Events(ctx context.Context,deploymentID string)([]Event,error)
 // source-controlled manifest and rejects unknown Tool keys or versions.
 func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID string)(Deployment,error) {
 	if !toolIDPattern.MatchString(toolID)||!toolIDPattern.MatchString(versionID)||!toolIDPattern.MatchString(actorUserID){return Deployment{},ErrToolNotDeployable}
+	if err:=s.reconcileStale(ctx);err!=nil{return Deployment{},err}
 	tx,err:=s.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return Deployment{},err}
 	defer func(){_ = tx.Rollback(ctx)}()
 	var toolKey,toolName,version,status,digest string
@@ -133,7 +140,7 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 		VALUES($1,$2,'INSTALLING',$3,$4)
 		ON CONFLICT(tool_version_id) DO UPDATE
 		SET status='INSTALLING',image_digest=EXCLUDED.image_digest,last_error='',requested_by=EXCLUDED.requested_by,updated_at=NOW()
-		WHERE tool_deployments.status<>'INSTALLING'
+		WHERE tool_deployments.status NOT IN ('INSTALLING','UNINSTALLING')
 		RETURNING id::text
 	`,toolID,versionID,digest,actorUserID).Scan(&deploymentID)
 	if errors.Is(err,pgx.ErrNoRows){return Deployment{},ErrDeploymentBusy}
@@ -173,6 +180,7 @@ func (s *Service) ExecutorConfigured() bool { return s!=nil&&s.executor!=nil }
 // removable through an individual Tool Version.
 func (s *Service) Uninstall(ctx context.Context,toolID,versionID,actorUserID string)(Deployment,error) {
 	if !toolIDPattern.MatchString(toolID)||!toolIDPattern.MatchString(versionID)||!toolIDPattern.MatchString(actorUserID){return Deployment{},ErrToolNotDeployable}
+	if err:=s.reconcileStale(ctx);err!=nil{return Deployment{},err}
 	tx,err:=s.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return Deployment{},err}
 	defer func(){_ = tx.Rollback(ctx)}()
 	var item Deployment
