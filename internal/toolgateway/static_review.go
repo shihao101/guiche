@@ -19,6 +19,7 @@ import (
 
 	"github.com/shihao101/guiche/internal/evidence"
 	"howett.net/plist"
+	"github.com/shogo82148/androidbinary"
 )
 
 var miniProgramSourceRules = []struct {
@@ -549,6 +550,9 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 					if observations, ok := inspectAndroidManifestXML(raw); ok {
 						manifestFormat = "XML"
 						securityObservations = append(securityObservations, observations...)
+					} else if observations, ok := inspectAndroidBinaryManifest(raw); ok {
+						manifestFormat = "BINARY_XML"
+						securityObservations = append(securityObservations, observations...)
 					}
 				} else {
 					observations, format, ok := inspectIOSPropertyList(raw, false)
@@ -591,7 +595,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 		"metadata_bytes_read": metadataBytesRead,
 		"security_observations": securityObservations[:min(len(securityObservations), 200)],
 		"limitations": []string{
-			"Binary Android XML remains indexed but is not decoded; XML and binary iOS property lists are parsed within the metadata read budget.",
+			"Android binary XML is decoded through a bounded parser; XML and binary iOS property lists are parsed within the metadata read budget.",
 			"Mobile archive metadata extraction is capped at 16 matching entries and 4 MiB aggregate uncompressed bytes; any skipped metadata remains unreviewed.",
 			"Only bounded Android XML manifest/network metadata and iOS Info.plist/Entitlements property-list metadata are inspected.",
 			"No device/emulator execution, dynamic instrumentation, certificate pinning bypass or runtime network testing was performed.",
@@ -647,6 +651,29 @@ func inspectAndroidManifestXML(raw []byte) ([]map[string]string, bool) {
 		}
 	}
 	return observations, parsedRoot
+}
+
+func inspectAndroidBinaryManifest(raw []byte) (observations []map[string]string, ok bool) {
+	// The third-party binary XML parser consumes attacker-controlled archive
+	// bytes. Recover any parser panic and fail closed as an unsupported format.
+	defer func() {
+		if recover() != nil {
+			observations = nil
+			ok = false
+		}
+	}()
+	if len(raw) == 0 || len(raw) > 1<<20 {
+		return nil, false
+	}
+	file, err := androidbinary.NewXMLFile(bytes.NewReader(raw))
+	if err != nil || file == nil {
+		return nil, false
+	}
+	decoded, err := io.ReadAll(io.LimitReader(file.Reader(), (1<<20)+1))
+	if err != nil || len(decoded) == 0 || len(decoded) > 1<<20 {
+		return nil, false
+	}
+	return inspectAndroidManifestXML(decoded)
 }
 
 func inspectAndroidNetworkSecurityConfigXML(raw []byte) ([]map[string]string, bool) {
