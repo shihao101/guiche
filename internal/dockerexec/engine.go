@@ -264,3 +264,30 @@ func (e *HTTPDockerEngine) RemoveContainer(ctx context.Context,id string)error{
 func (e *HTTPDockerEngine) apiEndpoint(parts ...string)string{
 	return path.Join(append([]string{"/"+e.apiVersion},parts...)...)
 }
+
+
+// RemoveImage removes only the exact digest-pinned image supplied by a
+// reviewed Tool Manifest. It deliberately never forces removal: containers
+// or other workloads still referencing the image must prevent uninstall.
+func (e *HTTPDockerEngine) RemoveImage(ctx context.Context, reference string) error {
+	if strings.TrimSpace(reference) != reference || !digestPattern.MatchString(reference) {
+		return ErrInvalidConfig
+	}
+	endpoint := "/images/" + url.PathEscape(reference) + "?force=false&noprune=false"
+	response, err := e.request(ctx, http.MethodDelete, endpoint, nil, "")
+	if err != nil {
+		return fmt.Errorf("remove digest-pinned tool image: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("remove digest-pinned tool image: %w", decodeAPIError(response))
+	}
+	_, err = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("read Docker image removal response: %w", err)
+	}
+	return nil
+}
