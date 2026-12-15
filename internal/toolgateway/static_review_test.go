@@ -46,6 +46,50 @@ func TestReviewAPISchemaSelfGeneratedDataset(t *testing.T) {
 	}
 }
 
+func TestReviewAPISchemaReportsSecuritySchemeAndTransportObservations(t *testing.T) {
+	input := []byte(`{
+		"openapi":"3.1.0",
+		"info":{"title":"Synthetic Security API","version":"1"},
+		"servers":[{"url":"http://api.example.test"}],
+		"security":[{"MissingAuth":[]}],
+		"components":{"securitySchemes":{
+			"QueryKey":{"type":"apiKey","in":"query","name":"api_key"},
+			"BasicAuth":{"type":"http","scheme":"basic"},
+			"OAuth":{"type":"oauth2","flows":{"implicit":{"authorizationUrl":"https://auth.example.test","scopes":{}}}}
+		}},
+		"paths":{"/profile":{"get":{"security":[{"QueryKey":[]}]}}}
+	}`)
+	result,err:=reviewAPISchema(input)
+	if err!=nil { t.Fatalf("reviewAPISchema: %v",err) }
+	if result["security_scheme_count"]!=3 { t.Fatalf("security scheme count = %#v",result["security_scheme_count"]) }
+	observations,ok:=result["security_observations"].([]map[string]string)
+	if !ok { t.Fatalf("unexpected API security observations type: %T",result["security_observations"]) }
+	codes:=make(map[string]bool)
+	for _,item:=range observations { codes[item["code"]]=true }
+	for _,code:=range []string{"API_KEY_IN_QUERY_STRING","HTTP_BASIC_AUTH_SCHEME","OAUTH_IMPLICIT_GRANT","SECURITY_SCHEME_REFERENCE_UNDEFINED","INSECURE_HTTP_SERVER_URL"} {
+		if !codes[code] { t.Errorf("expected API security observation %s, got %v",code,codes) }
+	}
+}
+
+func TestReviewSwaggerTwoSecurityDefinitionsAndHTTPTransport(t *testing.T) {
+	input:=[]byte(`{
+		"swagger":"2.0",
+		"info":{"title":"Legacy API","version":"1"},
+		"schemes":["https","http"],
+		"securityDefinitions":{"LegacyKey":{"type":"apiKey","in":"query","name":"key"}},
+		"paths":{"/items":{"get":{"security":[{"LegacyKey":[]}]}}}
+	}`)
+	result,err:=reviewAPISchema(input)
+	if err!=nil { t.Fatalf("reviewAPISchema: %v",err) }
+	if result["security_scheme_count"]!=1 { t.Fatalf("Swagger 2 security definitions not counted: %#v",result) }
+	observations:=result["security_observations"].([]map[string]string)
+	codes:=make(map[string]bool)
+	for _,item:=range observations { codes[item["code"]]=true }
+	if !codes["API_KEY_IN_QUERY_STRING"] || !codes["INSECURE_HTTP_SERVER_SCHEME"] {
+		t.Fatalf("expected Swagger 2 security observations, got %v",codes)
+	}
+}
+
 func TestReviewCloudConfigurationSelfGeneratedDataset(t *testing.T) {
 	input := []byte(`{
 		"policy":{
