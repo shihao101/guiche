@@ -1,0 +1,88 @@
+import { expect, test } from "@playwright/test";
+
+const user = { id: "e2e-user-001", username: "e2e-admin", status: "ACTIVE" };
+const captchaImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='56'%3E%3Crect width='160' height='56' fill='%23e5e7eb'/%3E%3Ctext x='18' y='38' font-size='28' fill='%23111827'%3EE2E2E%3C/text%3E%3C/svg%3E";
+
+async function mockBackend(page: Parameters<typeof test>[0] extends never ? never : any, failFirstLogin = false) {
+  let captchaRequests = 0;
+  let loginRequests = 0;
+  await page.route("**/api/v1/**", async (route: any) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === "/api/v1/auth/session") {
+      await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "请登录" } }) });
+      return;
+    }
+    if (pathname === "/api/v1/auth/captcha") {
+      captchaRequests++;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { captcha_id: `captcha-${captchaRequests}`, image_url: captchaImage, expires_at: new Date(Date.now() + 300_000).toISOString() } }) });
+      return;
+    }
+    if (pathname === "/api/v1/auth/login") {
+      loginRequests++;
+      if (failFirstLogin && loginRequests === 1) {
+        await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "INVALID_CREDENTIALS", message: "账号或验证码错误" } }) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "set-cookie": "gq_csrf=e2e-csrf-token; Path=/; SameSite=Lax" },
+        body: JSON.stringify({ data: { user } }),
+      });
+      return;
+    }
+    if (pathname === "/api/v1/auth/logout") {
+      await route.fulfill({ status: 204, headers: { "set-cookie": "gq_csrf=; Path=/; Max-Age=0; SameSite=Lax" } });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
+  });
+  return {
+    captchaRequests: () => captchaRequests,
+    loginRequests: () => loginRequests,
+  };
+}
+
+test("login, AI command-center navigation, workspace drawer, theme and logout", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /登录/ })).toBeDisabled();
+
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+  await page.getByRole("button", { name: "AI 对话控制台" }).click();
+  await expect(page.getByText("AI 对话控制台").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "切换到浅色主题" }).click();
+  await expect(page.getByRole("button", { name: "切换到深色主题" })).toBeVisible();
+
+  await page.getByRole("button", { name: /查看项目工作区/ }).click();
+  await expect(page.getByRole("heading", { name: "项目工作区快捷入口" })).toBeVisible();
+  await page.getByRole("button", { name: "关闭项目工作区" }).click();
+
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+});
+
+test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }) => {
+  const backend = await mockBackend(page, true);
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("incorrect-password");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await expect(page.getByRole("alert")).toContainText("账号或验证码错误");
+  await expect.poll(backend.captchaRequests).toBe(2);
+  await expect(page.getByLabel("图形验证码")).toHaveValue("");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+});
