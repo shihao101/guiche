@@ -2,20 +2,20 @@
 
 **当前结论：NOT READY**
 
-当前研发分支 HEAD `cbc7bffe50c7cdf01aa2198ecd3f6e7324003ea1`。Agent 协作控制阶段的代码提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已通过 CI Run #1077 的 Go、Python、Web、PostgreSQL 18 四个 Job；该阶段覆盖单个委派取消 API/UI、消息 NACK 指数退避和 12 Worker / 24 消息并发邮箱测试。最新 HEAD 的文档记录提交不改变代码，文档提交触发的 Actions 正在执行。六大领域实战能力、真实 Docker/Kali、真实模型、跨主机 Agent 协作压力、浏览器 E2E 和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
+Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由 Run #1077 全部通过。Worker 生命周期、Worker Registry、系统管理页和第一轮 Playwright Chromium UI E2E 所在提交 `1f91f18c961a573d0904b5bd15d4ec5fb70d59a7` 已由 Run #1079 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部通过。后续新增 Capability Catalog 数据库集成断言并修复 LATERAL 查询版本字段引用，修复提交 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df` 及其后续 HEAD 的 Actions 尚待完成。Playwright 当前通过 route mock 验证前端流程，不等于真实 API + PostgreSQL + 授权数据的端到端系统验收。六大领域完整实战能力、真实 Docker/Kali、真实模型、多主机长时压力/故障注入和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
 
 ## 核心运行与工程
 
-- [x] Go checks：格式化、Vet、Race 单测与构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
-- [x] React + TypeScript：类型检查和生产构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
-- [x] Python Executor 请求协议测试通过 CI #666。
-- [x] PostgreSQL 18：30 组 Migration、Runtime 多轮 Agent 与报告生成/交付集成测试在独立 Schema 通过 [Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192)。
+- [x] Go checks：格式化、Vet、Race 单测与构建通过研发分支 Run #1079。
+- [x] React + TypeScript：类型检查和生产构建通过研发分支 Run #1079。
+- [x] Python Executor 请求协议测试通过研发分支 Run #1079。
+- [x] PostgreSQL 18：33 组 Migration、Runtime 多轮 Agent、Worker Registry 生命周期与报告生成/交付集成测试在独立 Schema 通过研发分支 Run #1079。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
 ## 产品与业务
 
-- [ ] 用户名 + 密码（最低 8 位）+ 图形验证码的完整浏览器流程通过 E2E。
+- [x] Playwright Chromium UI E2E：登录表单、图形验证码失败刷新、登录后导航、主题切换、Capability 目录搜索、Worker 状态展示和退出登录（API 使用 mock），Run #1079。\n- [ ] 浏览器通过真实 API + PostgreSQL + 持久化用户/授权数据的完整端到端流程通过 E2E。
 - [ ] Workspace / Project / Engagement / Authorization / Asset / Task 从 UI 到数据库的全生命周期通过 E2E。
 - [ ] 六大领域（Web、API、Cloud、APP、小程序、LLM）分别具备实测能力、覆盖矩阵、证据和报告验收；当前仅有局部能力，不能打勾。
 - [ ] Orchestrator 使用真实模型完成动态计划、任务依赖、执行反馈、有界多轮决策、Agent 单 Task 内的 Evidence-driven 多轮决策和停止条件；Run 级全局 Coverage 自动触发新 Plan 尚未完成。
@@ -119,3 +119,17 @@
 - [x] Run #1077：Go、Python、Web、PostgreSQL 18 全部通过。
 - [ ] 浏览器端真实交互 E2E、跨主机多实例长时压力测试、故障注入仍未完成。
 - 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 Worker 生命周期与业务管理模块阶段
+
+- [x] Migration 000033 Worker Registry：主机/PID、类型、状态、心跳租约、重启计数、错误记录。
+- [x] 四类 Worker（Orchestrator / Agent / Report / Activity Outbox）接入 Supervisor、异常重启退避、panic 恢复、心跳丢失失败和优雅停止。
+- [x] PG18 多实例登记、租约过期 STALE 识别、心跳恢复、RESTARTING 计数和 STOPPED 状态测试。
+- [x] Worker Registry 管理 API 与系统管理 UI；10 秒自动刷新。
+- [x] Capability Catalog API / UI：持久化能力、工具版本、效果/风险、映射和 Handler 注册状态；支持搜索。
+- [x] Run #1079：Go、Python、Web（含 Playwright Chromium UI E2E）、PostgreSQL 18 四个 Job 成功。
+- [ ] Capability Catalog 最新 SQL 查询修复及 PG18 集成断言（提交 b24e139）在最新 HEAD 全量 Actions 验证。
+- [ ] 多主机长时间压力、真实进程强杀、网络分区、PostgreSQL failover 和自动恢复验收。
+- [ ] 浏览器真实 API / DB / 用户授权端到端验收；当前 Playwright API 使用 mock。
+- 发布状态仍为 NOT READY；最终系统安全加固继续留在最后阶段。
