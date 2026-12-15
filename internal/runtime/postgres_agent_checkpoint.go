@@ -24,6 +24,8 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 	if len(budget) == 0 { budget = json.RawMessage("{}") }
 	contextRef := input.ContextReference
 	if len(contextRef) == 0 { contextRef = json.RawMessage("{}") }
+	if input.PendingInvocationRefs == nil { input.PendingInvocationRefs = []string{} }
+	if input.PendingMessageIDs == nil { input.PendingMessageIDs = []string{} }
 	invocationsJSON, _ := json.Marshal(input.PendingInvocationRefs)
 	messagesJSON, _ := json.Marshal(input.PendingMessageIDs)
 	checkpointID, err := identity.NewUUID()
@@ -40,8 +42,8 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
 		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
 		WHERE agent.id=$1 AND agent.project_id=$2 AND agent.runtime_run_id=$3
-		  AND task.id=$4 AND agent.status IN ('RUNNING','WAITING_PARENT','WAITING_APPROVAL')
-		  AND task.status IN ('RUNNING','WAITING_PARENT','WAITING_APPROVAL')
+		  AND task.id=$4 AND agent.status IN ('RUNNING','WAITING_APPROVAL','PAUSED')
+		  AND task.status IN ('RUNNING','WAITING_APPROVAL','PAUSED')
 		  AND run.status='RUNNING'
 		FOR UPDATE OF agent,task,run
 	`, input.AgentRunID, input.ProjectID, input.RuntimeRunID, input.TaskID).Scan(&engagementID)
