@@ -49,7 +49,7 @@ func TestReviewAPISchemaSelfGeneratedDataset(t *testing.T) {
 func TestReviewCloudConfigurationSelfGeneratedDataset(t *testing.T) {
 	input := []byte(`{
 		"policy":{
-			"Action":["*"],
+			"Action":["s3:*"],
 			"Resource":"*",
 			"Principal":"*"
 		},
