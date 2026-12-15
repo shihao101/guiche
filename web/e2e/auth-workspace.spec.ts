@@ -150,6 +150,15 @@ Use only explicitly authorized Evidence and preserve source references.
   await expect(skillCard.getByText("已启用")).toBeVisible();
   await skillCard.getByRole("button", { name: "停用 Skill" }).click();
   await expect(skillCard.getByText("已禁用")).toBeVisible();
+  const upgradedSkill = skillDocument.replace("version: 1.0.0", "version: 1.0.1").replace("# Browser E2E Skill", "# Browser E2E Skill v1.0.1");
+  await page.getByLabel("Skill 文档").fill(upgradedSkill);
+  await page.getByRole("button", { name: "校验并导入版本" }).click();
+  await expect(page.getByRole("status")).toContainText("不可变版本");
+  await skillCard.getByRole("button", { name: "查看版本历史" }).click();
+  await expect(skillCard.getByText("v1.0.0")).toBeVisible();
+  await expect(skillCard.getByText("v1.0.1")).toBeVisible();
+  await skillCard.getByRole("button", { name: "回滚到此版本" }).click();
+  await expect(page.getByRole("status")).toContainText("已切换到 v1.0.0");
 
   await page.getByRole("button", { name: "工具与能力" }).click();
   await expect(page.getByRole("heading", { name: "工具与能力管理" })).toBeVisible();
