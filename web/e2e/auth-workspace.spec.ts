@@ -127,6 +127,26 @@ test("real PostgreSQL-backed Go API login, Skill lifecycle and Tool catalog", as
   await page.getByRole("button", { name: /登录/ }).click();
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
 
+  // The browser session must not be able to mutate Skill administration
+  // without the session-bound CSRF token, even when authenticated.
+  const csrfBypassStatus = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/skills", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ document: "invalid" }),
+    });
+    return response.status;
+  });
+  expect(csrfBypassStatus).toBe(403);
+
+  const toolInventoryResponse = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(toolInventoryResponse.status).toBe(200);
+  expect(toolInventoryResponse.payload.data.items.length).toBeGreaterThan(0);
+
   await page.getByRole("button", { name: "技能管理" }).click();
   await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
   const invalidSkillDocument = `---
@@ -199,12 +219,11 @@ Use only explicitly authorized Evidence and preserve source references.
 
   // Exercise the persisted Tool Version lifecycle through the real Go API.
   const stopVersion = toolCard.getByRole("button", { name: "停用版本" });
-  if (await stopVersion.count()) {
-    await stopVersion.click();
-    await expect(toolCard.getByText("DISABLED", { exact: true })).toBeVisible();
-    await toolCard.getByRole("button", { name: "激活版本" }).click();
-    await expect(toolCard.getByText("ACTIVE", { exact: true })).toBeVisible();
-  }
+  await expect(stopVersion).toBeVisible();
+  await stopVersion.click();
+  await expect(toolCard.getByText("DISABLED", { exact: true })).toBeVisible();
+  await toolCard.getByRole("button", { name: "激活版本" }).click();
+  await expect(toolCard.getByText("ACTIVE", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
