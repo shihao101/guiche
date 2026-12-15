@@ -523,3 +523,11 @@
 - [x] Extend static cloud configuration review beyond generic IAM wildcard and public-network checks to identify GCP-style `allUsers` / `allAuthenticatedUsers`, broad privileged roles, AWS AdministratorAccess/PowerUserAccess role ARNs, Kubernetes wildcard verbs and cluster-admin bindings, privileged containers and host-network settings.
 - [x] Add synthetic self-generated regression fixtures for public identities, privileged cloud role assignments and Kubernetes container/RBAC settings.
 - [ ] Verify Go checks and PostgreSQL 18 / Web jobs on the latest branch HEAD.
+
+
+## 2026-12-15 Runtime collaboration UI regression coverage
+
+- [x] Expand the Runtime workspace browser fixture from an isolated Agent Message into a completed Parent/Child delegation with explicit parent/child Agent Run and Task references.
+- [x] Link the persisted-message fixture to that delegation and assert sender/receiver profiles, ACKNOWLEDGED status, delivery attempts, acknowledgement timestamp, trust classification and delegation association are rendered.
+- [x] Assert the completed delegation objective and result summary are visible in the same Runtime execution detail.
+- [ ] Keep the DB-backed multi-Agent worker/delegation-to-browser E2E as a separate acceptance item; the UI fixture is deterministic presentation coverage, not proof of live browser-to-database orchestration.
