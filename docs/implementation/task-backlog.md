@@ -531,3 +531,10 @@
 - [x] Link the persisted-message fixture to that delegation and assert sender/receiver profiles, ACKNOWLEDGED status, delivery attempts, acknowledgement timestamp, trust classification and delegation association are rendered.
 - [x] Assert the completed delegation objective and result summary are visible in the same Runtime execution detail.
 - [ ] Keep the DB-backed multi-Agent worker/delegation-to-browser E2E as a separate acceptance item; the UI fixture is deterministic presentation coverage, not proof of live browser-to-database orchestration.
+
+
+## 2026-12-15 Azure cloud configuration review coverage
+
+- [x] Recognize Azure built-in Owner, Contributor and User Access Administrator role-definition IDs in static role-assignment review.
+- [x] Add a synthetic Azure Owner role assignment regression fixture; retain the existing AWS IAM and GCP public-principal checks.
+- [ ] Verify Go checks and the full PostgreSQL 18 / Web Actions matrix on the latest code HEAD.
