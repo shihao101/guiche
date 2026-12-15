@@ -210,8 +210,14 @@ export interface RuntimeRun {
   status: "QUEUED" | "INITIALIZING" | "PLANNING" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_USER" | "PAUSED" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "BUDGET_EXHAUSTED";
   objective: string;
   current_plan_revision_id?: string;
+  budget_policy?: Record<string, number>;
+  usage_summary?: Record<string, number>;
   created_at: string;
   updated_at: string;
+  started_at?: string;
+  completed_at?: string;
+  last_error_code?: string;
+  last_error_summary?: string;
 }
 
 export function startRuntimeRun(projectID: string, engagementID: string, objective: string): Promise<RuntimeRun> {
