@@ -168,7 +168,8 @@ func persistTaskAgentResults(
 				md5(jsonb_build_array(
 					lower(btrim($6)), lower(btrim($7)),
 					lower(regexp_replace(btrim($4), '\s+', ' ', 'g')),
-					$11::jsonb
+					(SELECT COALESCE(jsonb_agg(asset ORDER BY asset COLLATE "C"), '[]'::jsonb)
+					 FROM (SELECT DISTINCT jsonb_array_elements_text($11::jsonb) AS asset) AS assets)
 				)::text),
 				$4, $5, $6, $7, $8, $9, $10,
 				$11, $12::text, $13, $14, NULLIF($15, '')::uuid,
