@@ -18,6 +18,7 @@ var (
 	ErrDeploymentBusy = errors.New("Tool deployment operation is already in progress")
 	ErrDeploymentNotFound = errors.New("Tool deployment not found")
 	ErrSharedRuntime = errors.New("shared Executor runtime cannot be uninstalled independently")
+	ErrUpgradeNotAvailable = errors.New("no previously installed Tool Version is available to upgrade from")
 	toolIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 )
 
@@ -218,4 +219,26 @@ func (s *Service) Uninstall(ctx context.Context,toolID,versionID,actorUserID str
 	item.Status,item.LastError,item.UpdatedAt=finalStatus,finalError,time.Now().UTC()
 	if uninstallErr!=nil{return item,fmt.Errorf("uninstall Tool: %w",uninstallErr)}
 	return item,nil
+}
+
+
+// Upgrade requires an installed prior version before deploying the active
+// Tool Version. The active version still passes the same manifest/digest
+// checks and serialized install transition as a first-time deployment.
+func (s *Service) Upgrade(ctx context.Context,toolID,versionID,actorUserID string)(Deployment,error) {
+	if !toolIDPattern.MatchString(toolID)||!toolIDPattern.MatchString(versionID)||!toolIDPattern.MatchString(actorUserID){return Deployment{},ErrToolNotDeployable}
+	if err:=s.reconcileStale(ctx);err!=nil{return Deployment{},err}
+	var previousInstalled bool
+	err:=s.pool.QueryRow(ctx,`
+		SELECT EXISTS(
+			SELECT 1
+			FROM tool_versions active
+			JOIN tool_deployments previous ON previous.tool_id=active.tool_id
+			WHERE active.id=$2 AND active.tool_id=$1 AND active.status='ACTIVE'
+			  AND previous.tool_version_id<>active.id AND previous.status='INSTALLED'
+		)
+	`,toolID,versionID).Scan(&previousInstalled)
+	if err!=nil{return Deployment{},fmt.Errorf("check previous Tool deployment before upgrade: %w",err)}
+	if !previousInstalled{return Deployment{},ErrUpgradeNotAvailable}
+	return s.Install(ctx,toolID,versionID,actorUserID)
 }
