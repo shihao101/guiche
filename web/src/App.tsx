@@ -48,7 +48,7 @@ function EmptyState({ title, detail }: { title: string; detail: string }) {
 function workspaceViewFor(page: string): ProjectWorkspaceView {
   switch (page) {
     case "资产中心": return "assets";
-    case "测试任务": return "engagements";
+    case "测试任务": return "runs";
     case "Agent 运行": return "activity";
     case "漏洞与证据":
     case "测试覆盖": return "assessment";
