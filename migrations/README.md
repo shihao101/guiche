@@ -49,6 +49,7 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000041 | add_api_evidence_reviewer_profile | API Evidence 独立审查动态 Agent Profile，能力受父 Task allowlist 限制 |
 | 000042 | add_web_tcp_fingerprint_skill | 将受限 TCP Top-100/Top-1000 扫描策略注入 Web Specialist 内置 Skill 指引 |
 | 000043 | add_finding_deduplication_fingerprint | Engagement 范围 Finding 指纹、证据合并与重复记录审计 |
+| 000044 | add_api_safe_endpoint_probe | 为 API Specialist 注册单次、精确授权范围的无凭据 HTTPS GET 动态观察能力 |
 | 000043 | add_finding_deduplication_fingerprint | Engagement 范围 Finding 指纹、证据合并与重复记录审计 |
 
 ## 执行
@@ -69,6 +70,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 43 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 44 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
