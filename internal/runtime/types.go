@@ -41,6 +41,97 @@ type RuntimeRun struct {
 	LastErrorSummary      string           `json:"last_error_summary,omitempty"`
 }
 
+
+type RuntimePlanRevisionSnapshot struct {
+	ID string `json:"id"`
+	RevisionNumber int `json:"revision_number"`
+	PlanTitle string `json:"plan_title"`
+	Objective string `json:"objective"`
+	ReasoningSummary string `json:"reasoning_summary"`
+	ChangeReason string `json:"change_reason"`
+	ValidationStatus string `json:"validation_status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type RuntimeTaskSnapshot struct {
+	ID string `json:"id"`
+	PlanRevisionID string `json:"plan_revision_id"`
+	Title string `json:"title"`
+	Description string `json:"description"`
+	Domain string `json:"domain"`
+	Status string `json:"status"`
+	Priority int `json:"priority"`
+	AgentRole string `json:"agent_role"`
+	TargetRefs []string `json:"target_refs"`
+	RequiredCapabilities []string `json:"required_capabilities"`
+	CompletionCriteria []string `json:"completion_criteria"`
+	AttemptCount int `json:"attempt_count"`
+	CreatedAt time.Time `json:"created_at"`
+	AgentExecutionCount int `json:"agent_execution_count"`
+}
+
+type RuntimeAgentStepSnapshot struct {
+	StepNumber int `json:"step_number"`
+	StepType string `json:"step_type"`
+	Status string `json:"status"`
+	ToolRunID string `json:"tool_run_id,omitempty"`
+	ModelInvocationID string `json:"model_invocation_id,omitempty"`
+	ErrorCode string `json:"error_code,omitempty"`
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+}
+
+type RuntimeCheckpointSnapshot struct {
+	ID string `json:"id"`
+	CheckpointNumber int64 `json:"checkpoint_number"`
+	CheckpointType string `json:"checkpoint_type"`
+	StateHash string `json:"state_hash"`
+	CurrentTurn int `json:"current_turn"`
+	CurrentStep int `json:"current_step"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type RuntimeAgentSnapshot struct {
+	ID string `json:"id"`
+	TaskID string `json:"task_id"`
+	TaskTitle string `json:"task_title"`
+	ProfileName string `json:"profile_name"`
+	Status string `json:"status"`
+	ParentAgentRunID string `json:"parent_agent_run_id,omitempty"`
+	ResumesAgentRunID string `json:"resumes_agent_run_id,omitempty"`
+	OutputSummary map[string]any `json:"output_summary"`
+	ErrorCode string `json:"error_code,omitempty"`
+	ErrorSummary string `json:"error_summary,omitempty"`
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Steps []RuntimeAgentStepSnapshot `json:"steps"`
+	LatestCheckpoint *RuntimeCheckpointSnapshot `json:"latest_checkpoint,omitempty"`
+}
+
+type RuntimeDelegationSnapshot struct {
+	ID string `json:"id"`
+	ParentAgentRunID string `json:"parent_agent_run_id"`
+	ChildAgentRunID string `json:"child_agent_run_id,omitempty"`
+	ParentTaskID string `json:"parent_task_id"`
+	ChildTaskID string `json:"child_task_id,omitempty"`
+	ChildRole string `json:"child_role"`
+	Depth int `json:"depth"`
+	Status string `json:"status"`
+	Objective string `json:"objective"`
+	ResultSummary map[string]any `json:"result_summary"`
+	CreatedAt time.Time `json:"created_at"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+}
+
+type RuntimeExecutionSnapshot struct {
+	RunID string `json:"run_id"`
+	PlanRevisions []RuntimePlanRevisionSnapshot `json:"plan_revisions"`
+	Tasks []RuntimeTaskSnapshot `json:"tasks"`
+	Agents []RuntimeAgentSnapshot `json:"agents"`
+	Delegations []RuntimeDelegationSnapshot `json:"delegations"`
+}
+
 type StartRunInput struct {
 	ProjectID      string
 	EngagementID   string
