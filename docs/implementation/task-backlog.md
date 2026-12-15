@@ -127,3 +127,22 @@
 - [ ] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯。
 - [ ] 任务取消、失败重试策略、租约过期恢复与并发竞争测试。
 - [ ] 浏览器端报告管理与下载 E2E。
+
+
+## 2026-12-15 追加研发记录：Agent Resume Recovery 与报告格式收敛
+
+### 本轮实现与验证
+- [x] Agent Task 租约过期后创建新 Agent Run，并通过 `resumes_agent_run_id` 保留不可变前序谱系。
+- [x] Agent Checkpoint 保存要求绑定当前 Worker / Lease Token / Lease Generation；旧租约写入被拒绝。
+- [x] Agent Worker 恢复时重载 Checkpoint 中的 Evidence 引用、工具结果、工具运行 ID 和待处理委派 ID。
+- [x] Agent 邮箱恢复支持读取前序 Agent Run 的消息，并以消息自身 Receiver Agent Run ID 完成 ACK。
+- [x] 消息租约过期后可重新投递；Checkpoint 保持不可变。
+- [x] 增加 PostgreSQL 18 集成断言，验证过期租约恢复和 Checkpoint 恢复。
+- [x] 报告正式范围收敛为 Markdown / HTML：Go Renderer、Service 校验、PostgreSQL 格式约束、React 类型和 UI 提示统一；PDF / DOCX 请求被拒绝。
+- [x] 报告格式数据库约束测试验证 PDF 不可写入 Job Formats 和 Artifact File Format。
+
+### 后续必须完成
+1. 验证多代 Agent Resume Lineage 下的 Parent / Child / Peer 发现、委派接受和消息发送/接收。
+2. 增加 Agent 委派的并发、循环、深度预算、取消和长时间故障恢复集成测试。
+3. 验证动态 Agent 子任务在真实多 Worker 调度下执行，并验证父 Agent 能够吸收子 Agent 的 Evidence-linked 结果。
+4. 继续完成六大领域实战能力、真实 Docker/Kali 执行链路和浏览器端到端验收。
