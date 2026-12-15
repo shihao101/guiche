@@ -68,8 +68,8 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 43 {
-		t.Fatalf("applied migrations = %d, want 43", count)
+	if count != 44 {
+		t.Fatalf("applied migrations = %d, want 44", count)
 	}
 
 	var pinnedBindingColumns int
@@ -112,6 +112,7 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	}
 
 	assertFindingDeduplicationSchema(t, ctx, pool)
+	assertAPISafeEndpointProbeRegistration(t, ctx, pool)
 	insertFixtureRows(t, ctx, pool)
 	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
@@ -252,5 +253,38 @@ func assertFindingDeduplicationSchema(t *testing.T, ctx context.Context, pool *p
 	}
 	if !fingerprintColumn || !uniqueIndex {
 		t.Fatalf("Finding deduplication schema incomplete: fingerprint=%v unique_index=%v", fingerprintColumn, uniqueIndex)
+	}
+}
+
+func assertAPISafeEndpointProbeRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT enabled FROM capabilities WHERE capability_key='api.safe_endpoint_probe'
+	`).Scan(&capabilityEnabled); err != nil {
+		t.Fatalf("read API safe probe capability: %v",err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'api.safe_endpoint_probe',
+		       allowed_skills ? 'api-safe-endpoint-probe'
+		FROM agent_profiles WHERE name='API_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&profileCapability,&profileSkill); err != nil {
+		t.Fatalf("read API specialist probe contract: %v",err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM capability_tools mapping
+			JOIN capabilities capability ON capability.id=mapping.capability_id
+			JOIN tool_versions version ON version.id=mapping.tool_version_id AND version.status='ACTIVE'
+			JOIN tools tool ON tool.id=version.tool_id AND tool.enabled=TRUE
+			WHERE capability.capability_key='api.safe_endpoint_probe'
+			  AND tool.tool_key='builtin.api.safe_endpoint_probe'
+		)
+	`).Scan(&mappingEnabled); err != nil {
+		t.Fatalf("read API safe probe tool mapping: %v",err)
+	}
+	if !capabilityEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("API safe probe registration incomplete: capability=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled,profileCapability,profileSkill,mappingEnabled)
 	}
 }
