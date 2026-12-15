@@ -225,6 +225,25 @@ func TestManagerExecuteUsesIsolatedContainerAndCleansUp(t *testing.T) {
 	}
 }
 
+func TestManagerExecuteAppliesSelectedTCPProfile(t *testing.T) {
+	engine := &fakeEngine{stdout: []byte("<nmaprun />")}
+	manager, err := NewManagerWithEngine(testConfig(t), engine)
+	if err != nil { t.Fatalf("NewManagerWithEngine: %v", err) }
+	input := validExecutionInput()
+	input.Profile = "tcp-top1000"
+	result, err := manager.Execute(context.Background(), input)
+	if err != nil { t.Fatalf("Execute: %v", err) }
+	if result.Profile != "tcp-top1000" {
+		t.Fatalf("result profile = %q", result.Profile)
+	}
+	if engine.created == nil || !reflect.DeepEqual(engine.created.Command, []string{
+		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "1000",
+		"--max-retries", "1", "--host-timeout", "60s", "--reason", "-oX", "-", "192.0.2.10",
+	}) {
+		t.Fatalf("unexpected selected profile command: %#v", engine.created)
+	}
+}
+
 func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 	input := validExecutionInput()
 	input.TaskID = "not-a-uuid"
