@@ -217,13 +217,13 @@ func TestPostgres18WorkerOSProcessKillExpiresLease(t *testing.T) {
 		defer stop()
 		_, _ = adminPool.Exec(cleanup, "DROP SCHEMA "+quoted+" CASCADE")
 	}()
-	if err := migrate.Run(ctx, adminPool, migrations.Files); err != nil { t.Fatal(err) }
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil { t.Fatal(err) }
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil { t.Fatal(err) }
 	defer pool.Close()
+	if err := migrate.Run(ctx, pool, migrations.Files); err != nil { t.Fatal(err) }
 	repository, err := NewPostgresRepository(pool)
 	if err != nil { t.Fatal(err) }
 	crashedID, err := identity.NewUUID()
