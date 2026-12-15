@@ -129,3 +129,10 @@
 - 修复委派预算把初次 Task 执行错误计入 Retry 消耗的问题；attempt_count=1 对应已使用 0 次重试，只有 attempt_count>1 才扣减 retry allowance。
 - 多代委派测试以 max_retries=0 验证首次 Child Agent 仍可提出受限 Grandchild 委派。
 - 等待最新 PostgreSQL 18 Actions。
+
+
+## 2026-12-15 多代委派集成测试校正
+
+- 上一版多代测试通过 GetAgentTaskContext 激活专用测试动态 Profile 时，被动态 Profile 输入要求校验拒绝；该测试 Profile 是通过 SQL 克隆创建的，不具备动态工厂的完整已验证输入元数据。
+- 测试现改为调用同包内的 markAgentRunRunning，保留租约校验和真实 Agent Run 状态迁移；将测试重点限定为深度 2 的委派谱系、父委派关系与预算验证。
+- 等待最新 PostgreSQL 18 CI。

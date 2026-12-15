@@ -228,3 +228,7 @@
 
 - [x] 多代委派测试继续暴露 Retry Budget 语义问题：task.attempt_count 包含首次执行，不应将首次执行算作一次 Retry。剩余重试额度现按 max(0, attempt_count - 1) 扣减；深层 Agent 在 max_retries=0 且首次尝试时仍可合法委派，但真实重试会扣减额度。
 - [ ] 最新 HEAD PostgreSQL 18 集成验证多代委派、幂等重放与 Retry Budget 边界。
+
+
+- [x] 多代委派集成测试改为通过带租约校验的 markAgentRunRunning 激活 Child Agent，再验证第二代委派；测试不再依赖该专用测试动态 Profile 的额外动态输入元数据解析，因为本测试目标是持久化谱系与预算合同，而非动态 Profile 构造流程。
+- [ ] 最新 PostgreSQL 18 集成测试验证修复后的多代委派链路。

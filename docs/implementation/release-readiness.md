@@ -90,3 +90,10 @@
 - [x] 修复初次执行不消耗 Retry Budget 的计数规则。
 - [ ] 多代 Agent 委派 PostgreSQL 18 测试通过。
 - 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 多代委派测试修复
+
+- 多代委派测试改为使用真实租约激活生命周期入口，避免把不完整的测试动态 Profile 元数据当成被测对象。
+- [ ] 最新 PostgreSQL 18 Actions 验证。
+- 发布状态仍为 NOT READY。
