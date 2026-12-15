@@ -32,7 +32,8 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	var profileVersion string
 	var targetsJSON, capabilitiesJSON, agentCapabilitiesJSON, profileSnapshotJSON, profileBudgetJSON []byte
 	err = tx.QueryRow(ctx, `
-		SELECT task.id::text, task.project_id::text, task.runtime_run_id::text,
+		SELECT task.id::text, COALESCE(task.parent_task_id::text,''), COALESCE(parent_agent.id::text,''),
+		       task.task_type, task.project_id::text, task.runtime_run_id::text,
 		       task.engagement_id::text, COALESCE(run.source_control_turn_id::text, ''), run.owner_user_id::text,
 		       task.title, COALESCE(task.domain, ''), COALESCE(task.suggested_agent_role, ''),
 		       task.target_refs, task.required_capabilities,
@@ -90,6 +91,16 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		LEFT JOIN agent_profiles base_profile ON base_profile.id = profile.base_profile_id
 			AND base_profile.project_id IS NULL AND base_profile.is_dynamic = FALSE
 		LEFT JOIN task_budgets budget ON budget.task_id = task.id AND budget.project_id = task.project_id
+		LEFT JOIN LATERAL (
+			SELECT parent_agent.id
+			FROM agent_runs parent_agent
+			WHERE parent_agent.task_id=task.parent_task_id
+			  AND parent_agent.project_id=task.project_id
+			  AND parent_agent.runtime_run_id=task.runtime_run_id
+			  AND parent_agent.status IN ('RUNNING','WAITING_MODEL','WAITING_TOOL')
+			ORDER BY parent_agent.created_at DESC
+			LIMIT 1
+		) parent_agent ON TRUE
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
 		  AND (
@@ -122,7 +133,8 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		LIMIT 1
 		FOR UPDATE OF task SKIP LOCKED
 	`).Scan(
-		&lease.TaskID, &lease.ProjectID, &lease.RuntimeRunID, &lease.EngagementID,
+		&lease.TaskID, &lease.ParentTaskID, &lease.ParentAgentRunID, &lease.TaskType,
+		&lease.ProjectID, &lease.RuntimeRunID, &lease.EngagementID,
 		&lease.ControlTurnID, &lease.OwnerUserID, &lease.TaskTitle, &lease.TaskDomain, &lease.TaskRole,
 		&targetsJSON, &capabilitiesJSON, &agentCapabilitiesJSON, &lease.AgentProfileID, &profileVersion,
 		&profileSnapshotJSON, &profileBudgetJSON,
@@ -206,22 +218,33 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	})
 	_, err = tx.Exec(ctx, `
 		INSERT INTO agent_runs (
-			id, project_id, engagement_id, task_id, agent_profile_id,
+			id, project_id, engagement_id, task_id, parent_agent_run_id, agent_profile_id,
 			status, input_snapshot, prompt_version, runtime_run_id,
 			definition_version, profile_snapshot, capability_snapshot, budget_snapshot,
 			lease_generation, started_at
 		) VALUES (
-			$1, $2, $3, $4, $5, 'INITIALIZING', $6, $7, $8,
-			$7, $9::jsonb, $10::jsonb, $11::jsonb, $12, NOW()
+			$1, $2, $3, $4, NULLIF($5,'')::uuid, $6, 'INITIALIZING', $7, $8, $9,
+			$8, $10::jsonb, $11::jsonb, $12::jsonb, $13, NOW()
 		)
 	`, agentRunID, lease.ProjectID, lease.EngagementID, lease.TaskID,
-		lease.AgentProfileID, inputSnapshot, profileVersion, lease.RuntimeRunID,
+		lease.ParentAgentRunID, lease.AgentProfileID, inputSnapshot, profileVersion, lease.RuntimeRunID,
 		profileSnapshotJSON, agentCapabilitiesJSON, profileBudgetJSON, lease.Generation)
 	if err != nil {
 		return nil, fmt.Errorf("create Agent Run: %w", err)
 	}
 	if err := reserveAgentBudgetsInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID, agentRunID); err != nil {
 		return nil, err
+	}
+	if lease.TaskType == "AGENT_DELEGATION" {
+		if lease.ParentAgentRunID == "" {
+			return nil, ErrAgentMessageUnavailable
+		}
+		command, err := tx.Exec(ctx, `
+			UPDATE agent_delegations SET child_agent_run_id=$1,status='RUNNING'
+			WHERE child_task_id=$2 AND project_id=$3 AND runtime_run_id=$4 AND status='ACCEPTED'
+		`, agentRunID, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
+		if err != nil { return nil, fmt.Errorf("bind delegated child Agent Run: %w", err) }
+		if command.RowsAffected() != 1 { return nil, ErrAgentMessageUnavailable }
 	}
 	if lease.ControlTurnID != "" {
 		dispatchID, err := identity.NewUUID()
