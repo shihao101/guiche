@@ -598,3 +598,12 @@
 - [x] Upsert concurrent parent/child Agent candidate findings to one canonical Finding while linking all supporting Evidence.
 - [x] Extend PostgreSQL migration integration checks and real API browser E2E to require exactly one Finding card.
 - [ ] Verify Go, PostgreSQL 18 and real API/browser E2E on latest HEAD; local build/tests were not run by request.
+
+## 2026-12-15 API / Mini-program / LLM static review depth expansion
+
+- [x] Inspect OpenAPI 3 and Swagger 2 security definitions, query-string API keys, Basic auth, legacy OAuth grants, undefined security references and plaintext HTTP server declarations.
+- [x] Merge mini-program app.json, project.config.json and project.private.config.json; inspect URL validation, debug/isolation settings and privacy-sensitive permission declarations.
+- [x] Bound mini-program ZIP JSON members and preserve the limitation that production platform-side domain allowlists are not present in uploaded project files.
+- [x] Detect partial wildcard tool permissions in LLM configuration.
+- [x] Add deterministic tests for Swagger/OpenAPI, mini-program archive config and partial wildcard permissions.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E Actions on latest HEAD; local build/tests were not run by request.
