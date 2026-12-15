@@ -46,10 +46,23 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
 
   useEffect(() => {
     if (!projectID) return;
-    const source = new EventSource(api.projectActivityStreamURL(projectID, 0));
-    const refresh = () => { void load(); };
-    source.addEventListener("activity", refresh as EventListener);
-    return () => source.close();
+    let active = true;
+    let source: EventSource | null = null;
+    let refreshing = false;
+    api.listProjectActivityEvents(projectID, 0).then((result) => {
+      if (!active) return;
+      source = new EventSource(api.projectActivityStreamURL(projectID, result.next_sequence));
+      const refresh = () => {
+        if (refreshing) return;
+        refreshing = true;
+        void load().finally(() => { refreshing = false; });
+      };
+      source.addEventListener("activity", refresh as EventListener);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      source?.close();
+    };
   }, [projectID, load]);
 
   const start = async (event: FormEvent<HTMLFormElement>) => {
