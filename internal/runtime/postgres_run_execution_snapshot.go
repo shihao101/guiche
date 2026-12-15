@@ -314,7 +314,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		JOIN evidence ON evidence.id=relation.evidence_id AND evidence.project_id=relation.project_id
 		JOIN tasks task ON task.id=evidence.task_id AND task.project_id=evidence.project_id
 		WHERE task.runtime_run_id=$1 AND finding.project_id=$2
-		ORDER BY finding.created_at, finding.id
+		ORDER BY finding.created_at, finding.id::text
 		LIMIT 500
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Findings: %w",err) }
