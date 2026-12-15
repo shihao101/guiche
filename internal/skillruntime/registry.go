@@ -296,37 +296,62 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 // Source-controlled built-in Skills remain controlled by the Agent Profile
 // allowlist; managed Skills require both that allowlist and a project binding.
 func (r *Registry) LoadForProjectAgent(ctx context.Context, projectID string, allowedNames []string, domain string, requiredCapabilities []string) (string, error) {
-	if r == nil { return "", errors.New("Skill Registry is unavailable") }
+	if r == nil {
+		return "", errors.New("Skill Registry is unavailable")
+	}
 	if r.pool == nil {
-		// Pure in-memory registries are used only for source-controlled Skills.
 		return r.LoadForAgent(allowedNames, domain, requiredCapabilities)
 	}
-	if !projectIDPattern.MatchString(projectID) { return "", ErrProjectNotFound }
+	if !projectIDPattern.MatchString(projectID) {
+		return "", ErrProjectNotFound
+	}
 	var exists bool
-	if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)`, projectID).Scan(&exists); err != nil {
+	if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)", projectID).Scan(&exists); err != nil {
 		return "", fmt.Errorf("verify Project before loading Skills: %w", err)
 	}
-	if !exists { return "", ErrProjectNotFound }
+	if !exists {
+		return "", ErrProjectNotFound
+	}
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT s.name
+		SELECT s.name, s.domain, bound_version.version, bound_version.content
 		FROM project_skill_bindings binding
 		JOIN skills s ON s.id=binding.skill_id
-		JOIN skill_versions v ON v.id=s.current_version_id
-		WHERE binding.project_id=$1 AND binding.enabled=TRUE
-		  AND s.source_type='USER_GLOBAL' AND s.status='ACTIVE'
-		  AND v.validator_status='VALID'
+		JOIN skill_versions bound_version
+		  ON bound_version.id=binding.skill_version_id
+		 AND bound_version.skill_id=s.id
+		JOIN skill_versions current_version
+		  ON current_version.id=s.current_version_id
+		 AND current_version.skill_id=s.id
+		WHERE binding.project_id=$1
+		  AND binding.enabled=TRUE
+		  AND s.source_type='USER_GLOBAL'
+		  AND s.status='ACTIVE'
+		  AND bound_version.validator_status='VALID'
+		  AND current_version.validator_status='VALID'
 		ORDER BY s.name
 	`, projectID)
-	if err != nil { return "", fmt.Errorf("load enabled Project Skill bindings: %w", err) }
-	boundManaged := make(map[string]struct{})
+	if err != nil {
+		return "", fmt.Errorf("load enabled Project Skill bindings: %w", err)
+	}
+	boundManaged := make(map[string]Skill)
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var name, storedDomain, storedVersion string
+		var content []byte
+		if err := rows.Scan(&name, &storedDomain, &storedVersion, &content); err != nil {
 			rows.Close()
 			return "", fmt.Errorf("scan Project Skill binding: %w", err)
 		}
-		boundManaged[name] = struct{}{}
+		skill, err := parseSkill("postgres://project-skill/"+name, content)
+		if err != nil {
+			rows.Close()
+			return "", fmt.Errorf("validate pinned Project Skill %q: %w", name, err)
+		}
+		if skill.Name != name || skill.Domain != strings.ToUpper(storedDomain) || skill.Version != storedVersion {
+			rows.Close()
+			return "", fmt.Errorf("pinned Project Skill %q metadata does not match its immutable version", name)
+		}
+		boundManaged[name] = skill
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -335,16 +360,33 @@ func (r *Registry) LoadForProjectAgent(ctx context.Context, projectID string, al
 	rows.Close()
 
 	r.mu.RLock()
-	managed := make(map[string]struct{}, len(r.managedNames))
-	for name := range r.managedNames { managed[name] = struct{}{} }
+	scoped := &Registry{
+		skills: make(map[string]Skill, len(r.skills)),
+		managedNames: make(map[string]struct{}, len(r.managedNames)),
+		disabledNames: make(map[string]struct{}, len(r.disabledNames)+len(r.managedNames)),
+	}
+	for name, skill := range r.skills {
+		scoped.skills[name] = skill
+	}
+	for name := range r.managedNames {
+		scoped.managedNames[name] = struct{}{}
+	}
+	for name := range r.disabledNames {
+		scoped.disabledNames[name] = struct{}{}
+	}
 	r.mu.RUnlock()
 
-	projectAllowed := make([]string, 0, len(allowedNames))
-	for _, name := range allowedNames {
-		if _, isManaged := managed[strings.TrimSpace(name)]; isManaged {
-			if _, bound := boundManaged[strings.TrimSpace(name)]; !bound { continue }
+	// Replace the globally current content with the immutable version pinned
+	// by this Project. An unbound managed Skill is hidden rather than treated
+	// as an invalid Profile reference; the Profile allowlist remains mandatory.
+	for name := range scoped.managedNames {
+		if pinned, bound := boundManaged[name]; bound {
+			scoped.skills[name] = pinned
+			delete(scoped.disabledNames, name)
+			continue
 		}
-		projectAllowed = append(projectAllowed, name)
+		delete(scoped.skills, name)
+		scoped.disabledNames[name] = struct{}{}
 	}
-	return r.LoadForAgent(projectAllowed, domain, requiredCapabilities)
+	return scoped.LoadForAgent(allowedNames, domain, requiredCapabilities)
 }

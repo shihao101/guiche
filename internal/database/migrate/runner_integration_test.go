@@ -71,6 +71,20 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if count != 38 {
 		t.Fatalf("applied migrations = %d, want 38", count)
 	}
+
+	var pinnedBindingColumns int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM information_schema.columns
+		WHERE table_schema=current_schema()
+		  AND table_name='project_skill_bindings'
+		  AND column_name IN ('skill_version_id','binding_type','bound_by')
+	`).Scan(&pinnedBindingColumns); err != nil {
+		t.Fatalf("inspect Project Skill binding schema: %v", err)
+	}
+	if pinnedBindingColumns != 3 {
+		t.Fatalf("Project Skill binding columns present=%d, want 3 (version pin, binding type and actor)", pinnedBindingColumns)
+	}
 	var skillProfileCount int
 	if err := pool.QueryRow(ctx, `
 		SELECT COUNT(*) FROM agent_profiles

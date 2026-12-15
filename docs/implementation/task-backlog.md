@@ -352,11 +352,12 @@
 
 ## 2026-12-15 项目级 Skill 绑定与 Runtime 隔离
 
-- [x] 新增 Migration 000038：project_skill_bindings，项目与用户管理 Skill 使用复合主键，项目或 Skill 删除时级联清理。
+- [x] 复用 Migration 000005 已存在的 project_skill_bindings 表；Migration 000038 只增加 bound_by（user_accounts FK），不重复创建或删除既有表。
 - [x] 新增 Project Skill 清单与绑定/解除绑定 Admin API。
 - [x] Project API 读取要求 project.read，写入要求 project.manage；并保留平台 Skill 管理权限与 CSRF 门禁。
 - [x] Admin 数据层再次校验 project.manage，避免仅依赖前端或 API 层权限判断。
-- [x] Agent Worker 对用户管理 Skill 执行全局 ACTIVE、版本 VALID、项目绑定、Profile allowlist、Task Domain/Capability 五重过滤。
+- [x] Agent Worker 对用户管理 Skill 执行全局 ACTIVE、当前版本 VALID、项目绑定版本 VALID、Profile allowlist、Task Domain/Capability 五重过滤。
+- [x] Project Binding 固定 skill_version_id；全局导入新版本不会静默改变已批准项目的指导文本，只有显式重新绑定才升级项目版本。
 - [x] Skill Manager 从当前用户可访问的 Workspace/Project 列表中选择项目，不再要求手工粘贴 UUID。
 - [x] Go HTTP 权限测试覆盖缺少平台权限与跨项目访问拒绝。
 - [x] PostgreSQL 18 集成测试覆盖未绑定不注入、项目间隔离、Profile 过滤、全局停用优先级。
@@ -371,6 +372,7 @@
 - [x] Seed a real PostgreSQL Project and globally ACTIVE user Skill for browser verification.
 - [x] Add real API Playwright coverage for loading project Skill bindings and binding/unbinding a Skill through the browser.
 - [ ] Verify repaired Go source with GitHub Actions; prior #1289 failed before dependent jobs due malformed source.
-- [ ] Verify PostgreSQL 18 project binding isolation and real API browser binding in the new Actions run before accepting this slice.
+- [ ] Verify PostgreSQL 18 project binding isolation, immutable version pinning and real API browser binding in the next Actions run before accepting this slice.
+- [x] Corrected migration 000038 after PostgreSQL exposed the pre-existing project_skill_bindings table from migration 000005; up/down now add/remove only the binding actor column.
 
 - [x] Fix direct-handler route test to populate the Go 1.22+ PathValue used by the project-scoped handler; verify through the next Go Actions run.

@@ -119,6 +119,49 @@ func TestPostgres18ProjectSkillBindingsScopeManagedGuidance(t *testing.T) {
 		t.Fatal("second Project lost its allowed source-controlled built-in Skill")
 	}
 
+	// Project bindings pin an immutable Skill Version. A global version upgrade
+	// must not silently change guidance already approved for this Project.
+	documentV2 := []byte(strings.Replace(string(document),
+		"version: 1.0.0", "version: 2.0.0", 1))
+	documentV2 = []byte(strings.Replace(string(documentV2),
+		"CUSTOM PROJECT REVIEW GUIDANCE", "CUSTOM PROJECT REVIEW GUIDANCE V2", 1))
+	if _, err := admin.Import(ctx, documentV2); err != nil {
+		t.Fatalf("import Skill version 2: %v", err)
+	}
+	if err := admin.SetEnabled(ctx, item.ID, true); err != nil {
+		t.Fatalf("activate Skill version 2: %v", err)
+	}
+	if err := registry.RefreshManagedSkills(ctx); err != nil {
+		t.Fatalf("refresh Skill version 2: %v", err)
+	}
+	pinnedGuidance, err := registry.LoadForProjectAgent(ctx, firstProject.ID, allowed, "WEB", capabilities)
+	if err != nil {
+		t.Fatalf("load Project-pinned Skill version 1: %v", err)
+	}
+	if !strings.Contains(pinnedGuidance, "CUSTOM PROJECT REVIEW GUIDANCE") ||
+		strings.Contains(pinnedGuidance, "CUSTOM PROJECT REVIEW GUIDANCE V2") {
+		t.Fatal("global Skill upgrade silently changed the immutable Project-pinned version")
+	}
+	bindings, err = admin.ListProjectBindings(ctx, firstProject.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, binding := range bindings {
+		if binding.SkillID == item.ID && binding.Version != "1.0.0" {
+			t.Fatalf("Project binding version=%q, want pinned 1.0.0", binding.Version)
+		}
+	}
+	if err := admin.SetProjectBinding(ctx, firstProject.ID, item.ID, administrator.User.ID, true); err != nil {
+		t.Fatalf("explicitly approve updated Skill version for Project: %v", err)
+	}
+	pinnedGuidance, err = registry.LoadForProjectAgent(ctx, firstProject.ID, allowed, "WEB", capabilities)
+	if err != nil {
+		t.Fatalf("load newly approved Project Skill version: %v", err)
+	}
+	if !strings.Contains(pinnedGuidance, "CUSTOM PROJECT REVIEW GUIDANCE V2") {
+		t.Fatal("explicit Project rebind did not move the immutable Skill version pin")
+	}
+
 	profileFiltered, err := registry.LoadForProjectAgent(ctx, firstProject.ID, []string{"web-passive-surface-review"}, "WEB", capabilities)
 	if err != nil { t.Fatalf("load Profile-filtered Project guidance: %v", err) }
 	if strings.Contains(profileFiltered, "CUSTOM PROJECT REVIEW GUIDANCE") {

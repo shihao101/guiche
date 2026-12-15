@@ -51,7 +51,7 @@ func main() {
  if err == nil {
   userID,workspaceID = bootstrap.User.ID,bootstrap.WorkspaceID
  } else if errors.Is(err,auth.ErrBootstrapAlreadyInitialized) {
-  if err := pool.QueryRow(ctx,"SELECT id::text FROM users WHERE username=$1",username).Scan(&userID); err != nil { panic(fmt.Errorf("load E2E administrator: %w",err)) }
+  if err := pool.QueryRow(ctx,"SELECT id::text FROM user_accounts WHERE username=$1",username).Scan(&userID); err != nil { panic(fmt.Errorf("load E2E administrator: %w",err)) }
   if err := pool.QueryRow(ctx,"SELECT workspace_id::text FROM workspace_members WHERE user_id=$1 LIMIT 1",userID).Scan(&workspaceID); err != nil { panic(fmt.Errorf("load E2E workspace: %w",err)) }
  } else { panic(fmt.Errorf("bootstrap E2E administrator: %w",err)) }
 
