@@ -1010,12 +1010,37 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("initialize Activity Outbox Worker: %v", err)
 	}
+	listener, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire PostgreSQL activity notification listener: %v", err)
+	}
+	defer listener.Release()
+	if _, err := listener.Exec(ctx, "LISTEN "+activity.NotificationChannel); err != nil {
+		t.Fatalf("subscribe to PostgreSQL activity notifications: %v", err)
+	}
 	publishedEvents, err := outboxWorker.RunOnce(ctx)
 	if err != nil {
 		t.Fatalf("publish committed Activity Outbox events: %v", err)
 	}
 	if publishedEvents == 0 {
 		t.Fatal("Activity Outbox Worker did not publish any committed activity events")
+	}
+	notification, err := listener.Conn().WaitForNotification(ctx)
+	if err != nil {
+		t.Fatalf("receive PostgreSQL activity notification: %v", err)
+	}
+	var notificationPayload struct {
+		EventID string `json:"event_id"`
+		ProjectID string `json:"project_id"`
+		Sequence int64 `json:"sequence"`
+		EventType string `json:"event_type"`
+	}
+	if notification.Channel != activity.NotificationChannel ||
+		json.Unmarshal([]byte(notification.Payload), &notificationPayload) != nil ||
+		notificationPayload.ProjectID != createdProject.ID ||
+		notificationPayload.EventID == "" || notificationPayload.Sequence <= 0 || notificationPayload.EventType == "" {
+		t.Fatalf("Activity Outbox emitted invalid PostgreSQL notification: channel=%q payload=%q",
+			notification.Channel, notification.Payload)
 	}
 	var publishedOutboxCount int
 	if err := pool.QueryRow(ctx, `
