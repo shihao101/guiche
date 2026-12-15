@@ -3,9 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"errors"
 
-	"github.com/jackc/pgx/v5"
 )
 
 // ListAgentDelegationsForParent returns the bounded delegation tree for one
@@ -30,7 +28,7 @@ func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, 
 		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate Agent delegations: %w", err)
 	}
 	return items, nil
