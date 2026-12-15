@@ -41,7 +41,7 @@ func TestWebTCPFingerprintSkillProvidesOnlyReviewedProfileGuidance(t *testing.T)
 		[]string{"web.tcp_service_fingerprint"},
 	)
 	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
-	for _, phrase := range []string{"tcp-top100", "tcp-top1000", "No UDP scanning", "never grant authorization"} {
+	for _, phrase := range []string{"tcp-top100", "tcp-top1000", "No UDP scanning", "cannot grant authorization"} {
 		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
 			t.Errorf("TCP fingerprint Skill guidance missing %q", phrase)
 		}
