@@ -174,6 +174,10 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                         <span>任务 <strong>{detail.tasks.length}</strong></span>
                         <span>Agent 执行 <strong>{detail.agents.length}</strong></span>
                         <span>Agent 委派 <strong>{detail.delegations.length}</strong></span>
+                        <span>工具执行 <strong>{detail.tool_runs.length}</strong></span>
+                        <span>Evidence <strong>{detail.evidence.length}</strong></span>
+                        <span>Finding <strong>{detail.findings.length}</strong></span>
+                        <span>Coverage <strong>{detail.coverage.length}</strong></span>
                       </div>
                       <section className="runtime-run-detail-section">
                         <strong>AI 计划修订</strong>

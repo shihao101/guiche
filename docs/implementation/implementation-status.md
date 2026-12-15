@@ -82,3 +82,11 @@
 - Web Runtime Run 详情从原先仅显示状态和预算，扩展为计划修订、任务队列、Agent 步骤谱系、Tool Run / Model Invocation 引用、Checkpoint 和动态 Agent 委派视图；项目活动 SSE 触发时刷新已展开详情。
 - PostgreSQL 18 集成测试新增真实 Plan → Task → Agent Run → Checkpoint 快照断言，覆盖同时存在“有 Checkpoint”和“尚无 Checkpoint”的 Agent。
 - 本次代码已推送到 `integration/v1.0-consolidated`；CI 对最新提交的最终结果待确认。该视图属于真实执行记录可视化，不代表 Docker/Kali、六领域实战或完整 V1.0 已验收。
+
+
+## 2026-12-15 Runtime 执行可视化扩展（待阶段 CI 验证）
+
+- Runtime Execution Snapshot 已扩展 Tool Run、Task Evidence、Evidence-backed Finding 和 Task-linked Coverage 四类执行产物。
+- 工作台可核对工具执行元数据与输出哈希，并从 Finding 追溯支撑 Evidence；原始证据内容仍通过独立授权下载端点访问。
+- 新增 PostgreSQL 18 集成断言，覆盖工具执行记录、证据、漏洞判断和覆盖矩阵关联。
+- 此项代码已提交，尚未执行本阶段统一 GitHub Actions 验证；不据此宣称 CI_VERIFIED。

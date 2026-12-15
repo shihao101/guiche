@@ -170,3 +170,14 @@
 - [ ] 增加 API 路由层权限与响应结构测试。
 - [ ] 增加浏览器 E2E：启动 Run → Plan → Task → Agent Steps → Delegation / Checkpoint → 实时刷新。
 - [ ] 后续扩展 Agent Message 时间线、Tool Run 详细输出、Evidence / Finding / Coverage 逐项关联视图。
+
+
+## 2026-12-15 追加研发记录：Runtime 执行产物关联视图
+
+- [x] Runtime Execution Snapshot 增加 Run 范围内 Tool Run 详情：工具名称/版本、Capability、目标、输入摘要、执行环境、状态、退出码、输出引用/哈希、耗时和时间戳。
+- [x] 增加 Task-linked Evidence 快照，呈现来源、摘要、内容哈希、完整性和脱敏状态；不在执行图谱 API 中暴露 Evidence 原始文件内容。
+- [x] 增加由本 Run Task Evidence 支撑的 Finding 快照及 Evidence ID 关系。
+- [x] 增加 latest_task_id 指向本 Run Task 的 Coverage 快照，呈现状态、维度、阻塞原因和关联 Evidence。
+- [x] 工作台新增工具执行、Evidence、Finding、Coverage 关联区及数量摘要。
+- [x] PostgreSQL 18 集成测试扩展：验证真实 Tool Run 记录、Evidence、Finding-Evidence 关系和 Task Coverage 能从同一 Runtime Run 快照读取。
+- [ ] 浏览器 E2E：验证上述关联区在真实登录、运行、SSE 刷新后正确更新。
