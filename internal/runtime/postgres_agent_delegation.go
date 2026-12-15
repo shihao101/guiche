@@ -135,6 +135,22 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if depth > maxAgentDelegationDepth {
 		return AgentDelegation{}, ErrAgentDelegationDepth
 	}
+	if input.ParentDelegationID == "" && parentDelegationID != "" {
+		input.ParentDelegationID = parentDelegationID
+	}
+	// Replay the original reservation before validating remaining budgets.
+	// Otherwise an identical retry can reject itself after consuming the last
+	// concurrency slot during the first attempt.
+	existing, existingErr := getAgentDelegationTx(ctx, tx, input.ProjectID, input.RuntimeRunID, input.ParentAgentRunID, delegationKey)
+	if existingErr == nil {
+		if err := tx.Commit(ctx); err != nil {
+			return AgentDelegation{}, fmt.Errorf("commit idempotent Agent delegation replay: %w", err)
+		}
+		return existing, nil
+	}
+	if !errors.Is(existingErr, ErrTaskNotFound) {
+		return AgentDelegation{}, fmt.Errorf("check idempotent Agent delegation: %w", existingErr)
+	}
 
 	var maxDuration, maxIterations, maxToolCalls, maxModelCalls int64
 	var maxRetries, maxConcurrency int64
@@ -209,22 +225,6 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		}
 	}
 
-	if input.ParentDelegationID == "" && parentDelegationID != "" {
-		input.ParentDelegationID = parentDelegationID
-	}
-	// An identical retry must return its original reservation before checking
-	// remaining budgets. Otherwise the first proposal can consume the final
-	// concurrency slot and make its own retry fail as "budget exceeded".
-	existing, existingErr := getAgentDelegationTx(ctx, tx, input.ProjectID, input.RuntimeRunID, input.ParentAgentRunID, delegationKey)
-	if existingErr == nil {
-		if err := tx.Commit(ctx); err != nil {
-			return AgentDelegation{}, fmt.Errorf("commit idempotent Agent delegation replay: %w", err)
-		}
-		return existing, nil
-	}
-	if !errors.Is(existingErr, ErrTaskNotFound) {
-		return AgentDelegation{}, fmt.Errorf("check idempotent Agent delegation: %w", existingErr)
-	}
 	delegationID, err := identity.NewUUID()
 	if err != nil {
 		return AgentDelegation{}, err
