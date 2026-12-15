@@ -181,6 +181,70 @@ test("project Skill binding is an explicit project-scoped opt-in", async ({ page
   await expect(activeSkill.getByRole("button", { name: "绑定到项目" })).toBeVisible();
   expect(backend.projectSkillBindingUpdates()).toBe(2);
 });
+test("Runtime workspace renders Agent Message provenance and complete checkpoint history", async ({ page }) => {
+  await mockBackend(page);
+  const projectID = "50000000-0000-4000-8000-000000000002";
+  const runID = "60000000-0000-4000-8000-000000000001";
+  await page.route(`**/api/v1/projects/${projectID}/engagements`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+      { id: "50000000-0000-4000-8000-000000000003", project_id: projectID, name: "E2E Engagement", status: "ACTIVE", domains: ["API"] }
+    ] } }) });
+  });
+  await page.route(`**/api/v1/projects/${projectID}/runs`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+      { id: runID, project_id: projectID, engagement_id: "50000000-0000-4000-8000-000000000003",
+        owner_user_id: user.id, source_type: "USER_COMMAND", status: "SUCCEEDED",
+        objective: "E2E Agent collaboration snapshot", created_at: "2026-12-15T12:00:00Z", updated_at: "2026-12-15T12:01:00Z" }
+    ] } }) });
+  });
+  await page.route(`**/api/v1/projects/${projectID}/runs/${runID}/execution`, async (route) => {
+    const createdAt = "2026-12-15T12:00:30Z";
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
+      run_id: runID, plan_revisions: [], tasks: [], delegations: [], tool_runs: [], evidence: [], findings: [], coverage: [],
+      agents: [{ id: "70000000-0000-4000-8000-000000000001", task_id: "80000000-0000-4000-8000-000000000001",
+        task_title: "Review API Evidence", profile_name: "API_SECURITY_SPECIALIST", status: "COMPLETED",
+        output_summary: {}, steps: [],
+        checkpoints: [
+          { id: "90000000-0000-4000-8000-000000000001", checkpoint_number: 1, checkpoint_type: "PRE_TOOL", state_hash: "a".repeat(64), current_turn: 1, current_step: 1, created_at: createdAt },
+          { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
+        ],
+        latest_checkpoint: { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
+      }],
+      messages: [{ id: "a0000000-0000-4000-8000-000000000001", sender_agent_run_id: "70000000-0000-4000-8000-000000000001",
+        sender_profile_name: "API_SECURITY_SPECIALIST", receiver_agent_run_id: "70000000-0000-4000-8000-000000000002",
+        receiver_profile_name: "GENERAL_EVIDENCE_ANALYST", message_type: "RESULT_READY", correlation_id: "b0000000-0000-4000-8000-000000000001",
+        content_schema: "agent_message_v1", content: { summary: "Independent review is ready", evidence_refs: ["evidence-1"] },
+        trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" }, status: "ACKNOWLEDGED",
+        attempts: 1, created_at: createdAt, acknowledged_at: "2026-12-15T12:00:40Z" }]
+    } } }) });
+  });
+
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+  await page.getByRole("button", { name: "Agent 运行" }).click();
+  const projectCard = page.locator(".project-child-card").filter({ hasText: "E2E Project" });
+  await expect(projectCard).toBeVisible();
+  await projectCard.click();
+  await expect(page.getByLabel("启动测试任务所用的测试活动")).toContainText("E2E Engagement");
+  const run = page.locator(".runtime-run-row").filter({ hasText: "E2E Agent collaboration snapshot" });
+  await expect(run).toBeVisible();
+  await run.getByRole("button", { name: "运行详情" }).click();
+  const messages = run.locator('section[aria-label="Agent 消息协作时间线"]');
+  await expect(messages).toContainText("API_SECURITY_SPECIALIST");
+  await expect(messages).toContainText("RESULT_READY");
+  await messages.getByText("查看结构化消息与信任分类").click();
+  await expect(messages).toContainText("Independent review is ready");
+  await expect(messages).toContainText("UNVERIFIED");
+  const checkpoints = run.locator(".runtime-run-checkpoint-history");
+  await expect(checkpoints).toContainText("检查点历史（2）");
+  await expect(checkpoints).toContainText("PRE_TOOL");
+  await expect(checkpoints).toContainText("POST_TOOL");
+});
+
 test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }) => {
   const backend = await mockBackend(page, true);
   await page.goto("/");

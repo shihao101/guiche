@@ -464,3 +464,5 @@
 - [x] 修复 Runtime execution route test 中 snapshot fixture 多余的复合字面量闭合括号；由 Go Actions 暴露，已在下一提交修正。
 
 - [x] 复用现有 auth_routes_test.go 已有的 Runtime 路由 stub 时发现名称冲突；新增 snapshot 专用 stub 已改为唯一类型名，避免测试包重复声明。后续 Actions 复验。
+
+- [x] 增加 Runtime Agent collaboration UI E2E fixture：浏览器登录、选择项目、加载执行快照，验证 Agent Message 的 sender/receiver、类型、结构化内容与 trust classification，以及两条有序 checkpoint 历史记录。该测试使用受控快照 fixture；后端真实 PG18 快照来源由 runtime 集成测试单独验证。待 Actions 验收。
