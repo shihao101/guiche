@@ -28,6 +28,7 @@ import (
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/reporting"
 )
@@ -129,6 +130,8 @@ func run(logger *slog.Logger) error {
 	toolPolicy := policy.NewEngine("policy-v1", nil)
 	toolService, err := toolgateway.NewService(pool, evidenceService, toolPolicy, builtinTools)
 	if err != nil { return err }
+	skillAdmin, err := skillruntime.NewAdmin(pool)
+	if err != nil { return err }
 
 	modelRepository, err := modelgateway.NewPostgresRepository(pool)
 	if err != nil {
@@ -186,7 +189,7 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {
