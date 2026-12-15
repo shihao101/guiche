@@ -106,7 +106,7 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 		case <-ctx.Done():
 			cancelRun()
 			<-runResult
-			_ = repository.SetWorkerInstanceStatus(workerStatusContext(), config.WorkerID, "STOPPED", "", "")
+			setWorkerStatusDetached(repository, config.WorkerID, "STOPPED", "", "")
 			return ctx.Err()
 		case heartbeatErr := <-heartbeatErrors:
 			cancelRun()
