@@ -1260,8 +1260,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, run.ID).Scan(&agentCountUsed, &concurrencyReserved); err != nil {
 		t.Fatal(err)
 	}
-	if agentCountUsed != 3 || concurrencyReserved != 0 {
-		t.Fatalf("Agent count/concurrency budget = %d/%d, want 3/0 after one delegated child", agentCountUsed, concurrencyReserved)
+	if agentCountUsed != 5 || concurrencyReserved != 0 {
+		t.Fatalf("Agent count/concurrency budget = %d/%d, want 5/0 after parent, child and two peer descendants were claimed then cancelled", agentCountUsed, concurrencyReserved)
 	}
 	runAfterAgents, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
 	if err != nil || runAfterAgents.Status != RunQueued {
