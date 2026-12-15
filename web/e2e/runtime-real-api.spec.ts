@@ -37,6 +37,7 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
   await expect(run.locator(".runtime-run-agent").filter({ hasText: "API_SECURITY_SPECIALIST" }))
     .toBeVisible({ timeout: 120_000 });
   await expect(run.locator('section[aria-label="Agent 消息协作时间线"]')).toBeVisible();
+  await expect(run.locator(".runtime-run-checkpoint-history").first()).toContainText("检查点历史");
 
   const toolSection = run.locator(".runtime-run-detail-section").filter({ hasText: "工具执行明细" });
   await expect(toolSection).toContainText("api.schema_review", { timeout: 120_000 });

@@ -261,7 +261,7 @@ export interface RuntimeAgentSnapshot {
   id: string; task_id: string; task_title: string; profile_name: string; status: string;
   parent_agent_run_id?: string; resumes_agent_run_id?: string; output_summary: Record<string, unknown>;
   error_code?: string; error_summary?: string; started_at?: string; completed_at?: string;
-  created_at: string; steps: RuntimeAgentStepSnapshot[]; latest_checkpoint?: RuntimeCheckpointSnapshot;
+  created_at: string; steps: RuntimeAgentStepSnapshot[]; checkpoints: RuntimeCheckpointSnapshot[]; latest_checkpoint?: RuntimeCheckpointSnapshot;
 }
 export interface RuntimeDelegationSnapshot {
   id: string; parent_agent_run_id: string; child_agent_run_id?: string; parent_task_id: string;

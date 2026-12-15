@@ -444,4 +444,6 @@
 - [x] Expose persisted Agent-to-Agent messages in the Runtime execution detail timeline, including sender/receiver, type/status, correlation ID, delivery attempts, acknowledgement and error state.
 - [x] Keep structured message content and trust classification collapsed by default and render them as escaped JSON text; do not interpret Agent-provided content as HTML or instructions.
 - [ ] Add a deterministic real multi-Agent delegation fixture and assert at least one delivered/acknowledged Agent Message is visible in browser E2E.
-- [ ] Extend the execution snapshot with full checkpoint history (not only the latest checkpoint) and display it in the Runtime workspace.
+- [x] Extend the execution snapshot with ordered full checkpoint history (while preserving latest_checkpoint compatibility) and display checkpoint number/type, turn/step, state hash and timestamp in the Runtime workspace; PG18 coverage now writes two immutable checkpoints and asserts ordering/latest selection (await CI).
+
+- [x] Agent Message timeline and full Agent checkpoint history are now visible in Runtime detail; structured Agent content remains collapsed and safely rendered as text. The new two-checkpoint PG18 test and browser checkpoint section assertion are pending the next Actions run.

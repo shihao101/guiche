@@ -106,6 +106,7 @@ type RuntimeAgentSnapshot struct {
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	Steps []RuntimeAgentStepSnapshot `json:"steps"`
+	Checkpoints []RuntimeCheckpointSnapshot `json:"checkpoints"`
 	LatestCheckpoint *RuntimeCheckpointSnapshot `json:"latest_checkpoint,omitempty"`
 }
 

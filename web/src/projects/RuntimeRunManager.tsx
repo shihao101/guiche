@@ -245,7 +245,13 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                                 {step.model_invocation_id && <code>Model Invocation：{step.model_invocation_id}</code>}
                               </li>)}
                             </ol> : <small>暂无已持久化执行步骤。</small>}
-                            {agent.latest_checkpoint && <small>最近检查点 #{agent.latest_checkpoint.checkpoint_number} · {agent.latest_checkpoint.checkpoint_type} · Step {agent.latest_checkpoint.current_step} · {timeLabel(agent.latest_checkpoint.created_at)}</small>}
+                            <div className="runtime-run-checkpoint-history">
+                              <strong>检查点历史（{agent.checkpoints?.length ?? (agent.latest_checkpoint ? 1 : 0)}）</strong>
+                              {(agent.checkpoints?.length ? agent.checkpoints : agent.latest_checkpoint ? [agent.latest_checkpoint] : []).map((checkpoint) => (
+                                <small key={checkpoint.id}>#{checkpoint.checkpoint_number} · {checkpoint.checkpoint_type} · Turn {checkpoint.current_turn} / Step {checkpoint.current_step} · SHA-256 {checkpoint.state_hash} · {timeLabel(checkpoint.created_at)}</small>
+                              ))}
+                              {!(agent.checkpoints?.length || agent.latest_checkpoint) && <small>尚无持久化检查点。</small>}
+                            </div>
                             {agent.error_summary && <small className="runtime-run-error-summary">{agent.error_code}: {agent.error_summary}</small>}
                             {Object.keys(agent.output_summary).length > 0 && <pre>{JSON.stringify(agent.output_summary, null, 2)}</pre>}
                           </article>

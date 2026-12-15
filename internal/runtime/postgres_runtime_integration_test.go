@@ -1106,6 +1106,32 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || latestCheckpoint.ID != checkpoint.ID || len(latestCheckpoint.StateHash) != 64 {
 		t.Fatalf("verify latest Agent checkpoint: checkpoint=%+v error=%v", latestCheckpoint, err)
 	}
+secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: secondAgentLease.TaskID,
+		AgentRunID: secondAgentLease.AgentRunID, WorkerID: secondAgentLease.WorkerID,
+		LeaseToken: secondAgentLease.Token, LeaseGeneration: secondAgentLease.Generation,
+		CheckpointType: "POST_TOOL",
+		StateSnapshot: json.RawMessage(`{"decision_round":2,"tool_results":[{"tool":"api.schema_review","status":"completed"}],"pending_delegation_ids":[]}`),
+		CurrentTurn: 2, CurrentStep: 3, PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6,"used_model_calls":2}`),
+		ContextReference: json.RawMessage(`{"source":"postgres-runtime-integration","checkpoint":"after-tool"}`),
+	})
+	if err != nil { t.Fatalf("persist second immutable Agent checkpoint: %v", err) }
+	historySnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil { t.Fatalf("load full Agent checkpoint history: %v", err) }
+	var secondAgentHistory []RuntimeCheckpointSnapshot
+	var secondAgentLatestID string
+	for _, agent := range historySnapshot.Agents {
+		if agent.ID == secondAgentLease.AgentRunID {
+			secondAgentHistory = agent.Checkpoints
+			if agent.LatestCheckpoint != nil { secondAgentLatestID = agent.LatestCheckpoint.ID }
+		}
+	}
+	if len(secondAgentHistory) != 2 || secondAgentHistory[0].ID != checkpoint.ID ||
+		secondAgentHistory[1].ID != secondCheckpoint.ID || secondAgentLatestID != secondCheckpoint.ID {
+		t.Fatalf("Agent checkpoint history/latest = %+v latest=%s, want two ordered checkpoints and latest %s", secondAgentHistory, secondAgentLatestID, secondCheckpoint.ID)
+	}
+
 	if _, immutableErr := pool.Exec(ctx, "UPDATE agent_checkpoints SET state_snapshot='{}'::jsonb WHERE id=$1", checkpoint.ID); immutableErr == nil {
 		t.Fatal("immutable Agent checkpoint accepted an in-place state mutation")
 	}
