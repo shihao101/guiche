@@ -50,7 +50,9 @@ function findingJudgeReasoning(value: string): string {
   }
 }
 
-export function ProjectWorkspace() {
+export type ProjectWorkspaceView = "all" | "assets" | "engagements" | "activity" | "authorization" | "reports" | "assessment";
+
+export function ProjectWorkspace({ view = "all" }: { view?: ProjectWorkspaceView }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceID, setWorkspaceID] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -80,6 +82,7 @@ export function ProjectWorkspace() {
 
   const selectedProject = projects.find((item) => item.id === selectedProjectID) ?? null;
   const currentWorkspace = workspaces.find((item) => item.id === workspaceID);
+  const visible = (section: ProjectWorkspaceView) => view === "all" || view === section;
 
   const loadProjects = useCallback(async (id: string) => {
     setLoading(true);
@@ -311,15 +314,19 @@ export function ProjectWorkspace() {
             <button className="secondary-button" type="button" onClick={() => setEngagementFormOpen(true)}>＋ 新建测试活动</button>
           </div>
           <div className="project-id-row"><span>Project ID</span><code>{selectedProject.id}</code></div>
-          <AuthorizationPanel
-            projectID={selectedProject.id}
-            engagements={engagements}
-            onEngagementReady={(ready) => setEngagements((items) => items.map((item) => item.id === ready.id ? ready : item))}
-          />
-          <AssetInventory projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />
-          <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
-          <ProjectActivityTimeline projectID={selectedProject.id} />
-          <ReportManager projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />
+          {visible("authorization") && (
+            <AuthorizationPanel
+              projectID={selectedProject.id}
+              engagements={engagements}
+              onEngagementReady={(ready) => setEngagements((items) => items.map((item) => item.id === ready.id ? ready : item))}
+            />
+          )}
+          {visible("assets") && <AssetInventory projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />}
+          {visible("all") || visible("engagements") ? (
+            <div className="engagement-heading"><strong>测试活动（Engagement）</strong><span>{engagements.length} 项</span></div>
+          ) : null}
+          {visible("activity") && <ProjectActivityTimeline projectID={selectedProject.id} />}
+          {visible("reports") && <ReportManager projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />}
           {engagements.length > 0 && (
             <label className="evidence-engagement-select">
               <span>当前证据归属的测试活动</span>
@@ -328,7 +335,7 @@ export function ProjectWorkspace() {
               </select>
             </label>
           )}
-          {engagements.length === 0 ? (
+          {(visible("all") || visible("engagements")) && (engagements.length === 0 ? (
             <div className="engagement-empty">尚无测试活动。新建活动只保存 DRAFT 草稿，不会自动开始主动测试。</div>
           ) : (
             <div className="engagement-list">
@@ -342,8 +349,8 @@ export function ProjectWorkspace() {
                 </div>
               ))}
             </div>
-          )}
-          {selectedEngagementID && (
+          ))}
+          {(visible("all") || visible("assessment")) && selectedEngagementID && (
             <section className="evidence-panel" aria-label="测试证据">
               <div className="evidence-panel-heading">
                 <div><strong>测试证据（Evidence）</strong><span>{evidenceItems.length} 份 · 单文件最大 16 MiB</span></div>
@@ -390,7 +397,7 @@ export function ProjectWorkspace() {
               )}
             </section>
           )}
-          {selectedEngagementID && (
+          {(visible("all") || visible("assessment")) && selectedEngagementID && (
             <section className="assessment-results-panel" aria-label="漏洞判断与测试覆盖">
               <div className="assessment-results-heading">
                 <div><strong>AI 评估结果</strong><span>Finding Judge · Evidence · Coverage Matrix</span></div>
