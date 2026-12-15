@@ -1,0 +1,32 @@
+[Unit]
+Description=Guiche V1.0 API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=guiche-api
+Group=guiche-api
+SupplementaryGroups=guiche-executor-admin
+WorkingDirectory=/opt/guiche
+EnvironmentFile=/etc/guiche/api.env
+Environment=GQ_EXECUTOR_ADMIN_SOCKET=/run/guiche-executor-admin/admin.sock
+ExecStart=/opt/guiche/bin/guiche-api
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/guiche /run/guiche-executor-admin
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

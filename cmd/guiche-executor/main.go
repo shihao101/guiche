@@ -111,7 +111,7 @@ func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	adminSocketPath := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_LISTEN_SOCKET"))
 	if adminSocketPath == "" {
-		adminSocketPath = "/run/guiche-executor/admin.sock"
+		adminSocketPath = "/run/guiche-executor-admin/admin.sock"
 	}
 	adminSocketGID := -1
 	if rawGID := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_SOCKET_GID")); rawGID != "" {
