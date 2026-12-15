@@ -1,5 +1,48 @@
 ALTER TABLE agent_runs
     ADD CONSTRAINT uq_agent_runs_runtime_scope UNIQUE (id, runtime_run_id, project_id);
+
+ALTER TABLE agent_runs
+    ADD COLUMN resumes_agent_run_id UUID,
+    ADD CONSTRAINT fk_agent_runs_resume_scope
+        FOREIGN KEY (resumes_agent_run_id, runtime_run_id, project_id)
+        REFERENCES agent_runs(id, runtime_run_id, project_id)
+        ON DELETE SET NULL (resumes_agent_run_id),
+    ADD CONSTRAINT chk_agent_runs_not_self_resumed
+        CHECK (resumes_agent_run_id IS NULL OR resumes_agent_run_id <> id);
+
+CREATE UNIQUE INDEX idx_agent_runs_resumed_once
+    ON agent_runs(resumes_agent_run_id)
+    WHERE resumes_agent_run_id IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION prevent_agent_run_resume_reparent()
+RETURNS TRIGGER AS $
+DECLARE
+    previous_task_id UUID;
+    previous_created_at TIMESTAMPTZ;
+BEGIN
+    IF TG_OP = 'UPDATE'
+       AND OLD.resumes_agent_run_id IS NOT NULL
+       AND NEW.resumes_agent_run_id IS DISTINCT FROM OLD.resumes_agent_run_id THEN
+        RAISE EXCEPTION 'Agent Run resume lineage is immutable';
+    END IF;
+    IF NEW.resumes_agent_run_id IS NOT NULL THEN
+        SELECT task_id, created_at INTO previous_task_id, previous_created_at
+        FROM agent_runs
+        WHERE id = NEW.resumes_agent_run_id
+          AND runtime_run_id = NEW.runtime_run_id
+          AND project_id = NEW.project_id;
+        IF previous_task_id IS NULL OR previous_task_id <> NEW.task_id
+           OR previous_created_at >= NEW.created_at THEN
+            RAISE EXCEPTION 'Agent Run may only resume an earlier execution of the same Task';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_agent_runs_resume_immutable
+    BEFORE INSERT OR UPDATE OF resumes_agent_run_id ON agent_runs
+    FOR EACH ROW EXECUTE FUNCTION prevent_agent_run_resume_reparent();
 ALTER TABLE tasks
     ADD CONSTRAINT uq_tasks_runtime_scope UNIQUE (id, runtime_run_id, project_id);
 
