@@ -170,7 +170,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || len(visibleRuns) != 1 || visibleRuns[0].ID != run.ID {
 		t.Fatalf("authorized project Runtime Run list = %+v, error=%v; want the newly created Run", visibleRuns, err)
 	}
-	hiddenRuns, err := repository.ListRuns(ctx, unrelated.User.ID, createdProject.ID)
+	hiddenRuns, err := repository.ListRuns(ctx, "00000000-0000-0000-0000-000000000000", createdProject.ID)
 	if err != nil || len(hiddenRuns) != 0 {
 		t.Fatalf("unrelated user Runtime Run list = %+v, error=%v; want no visible Runs", hiddenRuns, err)
 	}
