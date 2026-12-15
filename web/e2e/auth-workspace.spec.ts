@@ -63,6 +63,7 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await page.getByRole("button", { name: "切换到浅色主题" }).click();
   await expect(page.getByRole("button", { name: "切换到深色主题" })).toBeVisible();
 
+  await page.getByRole("button", { name: "工作台" }).click();
   await page.getByRole("button", { name: /查看项目工作区/ }).click();
   await expect(page.getByRole("heading", { name: "项目工作区快捷入口" })).toBeVisible();
   await page.getByRole("button", { name: "关闭项目工作区" }).click();
@@ -78,13 +79,15 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
 test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }) => {
   const backend = await mockBackend(page, true);
   await page.goto("/");
+  await expect.poll(backend.captchaRequests).toBeGreaterThan(0);
+  const initialCaptchaRequests = backend.captchaRequests();
   await page.getByLabel("用户名").fill("e2e-admin");
   await page.getByLabel("密码").fill("incorrect-password");
   await page.getByLabel("图形验证码").fill("E2E2E");
   await page.getByRole("button", { name: /登录/ }).click();
 
   await expect(page.getByRole("alert")).toContainText("账号或验证码错误");
-  await expect.poll(backend.captchaRequests).toBe(2);
+  await expect.poll(backend.captchaRequests).toBe(initialCaptchaRequests + 1);
   await expect(page.getByLabel("图形验证码")).toHaveValue("");
   await page.getByLabel("图形验证码").fill("E2E2E");
   await page.getByLabel("密码").fill("correct-horse-battery");
