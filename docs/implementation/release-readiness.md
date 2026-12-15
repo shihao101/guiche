@@ -144,3 +144,8 @@ Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由
 - Tool Admin：Tool 启停、Tool Version 状态切换和同一 Tool 活动版本互斥已实现。
 - 尚未完成：Kali 镜像拉取/签名/安装/运行时健康与回滚；项目级 Skill Binding、Skill 审核与热加载；真实物理主机 kill -9 / 网络分区 / PostgreSQL Failover；六领域完整实战能力；最终安全加固。
 - V1.0 总体验收状态仍为 NOT READY，不能将本阶段功能等同于完整产品验收。
+
+### Skill Runtime 最终接线说明
+- ACTIVE 的用户 Skill Version 已由 Agent Worker 每个 Task 前刷新加载；Profile allowlist 绑定和 Capability/domain 交叉校验已实现。
+- Skill disable/upgrade/rollback 会在下一次 Task 前反映到 Runtime；禁用 Skill 只移除指导，不会使 Profile 的 Task 因该 Skill 缺失而失败。
+- 仍待补齐 Skill 审核/审批与完整审计留痕、项目级 Skill 绑定，以及 Tool 镜像下载/签名/安装/回滚。
