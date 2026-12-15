@@ -199,7 +199,8 @@ func (r *PostgresRepository) ListArtifacts(ctx context.Context, projectID string
 		       COALESCE(generation_job_id::text,''),COALESCE(snapshot_id::text,''),COALESCE(file_format,''),
 		       filename,mime_type,size_bytes,content_hash,generation_status,created_at,generated_at
 		FROM artifacts
-		WHERE project_id=$1 AND ($2='' OR report_version_id=$2)
+		WHERE project_id=$1 AND artifact_type='REPORT'
+		  AND ($2='' OR report_version_id=$2::uuid)
 		ORDER BY created_at DESC,id
 		LIMIT 500
 	`,projectID,reportVersionID)
