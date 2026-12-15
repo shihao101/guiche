@@ -563,3 +563,11 @@
 - [x] Preserve exact authorized single-host scope, DNS pinning, exclusion checks, bounded retries and fixed host timeouts.
 - [x] Add handler and Manager tests for valid profile propagation and rejection of unreviewed profile values.
 - [ ] Verify Go, PostgreSQL 18 and real API/browser E2E Actions on the latest HEAD; no local build or tests were run by request.
+
+## 2026-12-15 Web TCP fingerprint Skill integration
+
+- [x] Add built-in `web-tcp-service-fingerprint` Skill with bounded profile selection and strict target/evidence/safety guidance.
+- [x] Inject the Skill only when WEB Specialist is allowlisted for `web.tcp_service_fingerprint`.
+- [x] Add reversible Migration 000042 to update only the Web profile's Skill allowlist.
+- [x] Update embedded Skill and migration-count tests plus PostgreSQL integration assertion.
+- [ ] Verify all Go, PostgreSQL 18 and real API/browser E2E Actions on latest HEAD; no local build/tests were run by request.
