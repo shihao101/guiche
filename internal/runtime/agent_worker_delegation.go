@@ -19,6 +19,7 @@ type agentDelegationRuntimeRepository interface {
 	RejectAgentDelegation(context.Context, string, string, string, string) error
 	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
 	ListRelatedAgentRuns(context.Context, string, string, string) ([]AgentRelatedRun, error)
+	ListAgentRunResumeLineage(context.Context, string, string, string) ([]string, error)
 	SendAgentMessage(context.Context, AgentMessageInput) (AgentMessage, error)
 	ReceiveAgentMessages(context.Context, string, string, string, string, int) ([]AgentMessage, error)
 	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
