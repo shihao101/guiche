@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,10 @@ type agentDelegationRuntimeRepository interface {
 	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
 	RejectAgentDelegation(context.Context, string, string, string, string) error
 	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
+	ListRelatedAgentRuns(context.Context, string, string, string) ([]AgentRelatedRun, error)
+	SendAgentMessage(context.Context, AgentMessageInput) (AgentMessage, error)
+	ReceiveAgentMessages(context.Context, string, string, string, string, int) ([]AgentMessage, error)
+	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
 }
 
 type agentCheckpointRuntimeRepository interface {
@@ -181,4 +187,82 @@ func (w *AgentTaskWorker) saveAgentCheckpoint(
 
 func newAgentCorrelationID() (string, error) {
 	return identity.NewUUID()
+}
+
+func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext) ([]AgentMessage, error) {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok { return nil, nil }
+	return repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID, lease.WorkerID, 20)
+}
+
+func (w *AgentTaskWorker) acknowledgeAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) []string {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok { return nil }
+	blocked := make([]string,0)
+	for _, message := range messages {
+		if err := repository.AcknowledgeAgentMessage(ctx, task.Run.ProjectID, task.Run.ID,
+			lease.AgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration); err != nil {
+			blocked = appendUnique(blocked, "An incoming Agent message could not be acknowledged; it may be redelivered: "+safeSummary(err.Error()))
+		}
+	}
+	return blocked
+}
+
+func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, calls []agentMessageCall) []string {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok && len(calls) > 0 {
+		return []string{"Agent messaging repository is unavailable; proposed messages were not sent."}
+	}
+	if len(calls) == 0 { return nil }
+	blocked := make([]string,0)
+	allowed := make(map[string]struct{},len(task.RelatedAgentRuns))
+	for _, related := range task.RelatedAgentRuns { allowed[related.AgentRunID]=struct{}{} }
+	for _, call := range calls {
+		if _, ok := allowed[call.ReceiverAgentRunID]; !ok {
+			blocked = appendUnique(blocked,"Agent message recipient is not a related Agent Execution.")
+			continue
+		}
+		content, err := json.Marshal(call.Content)
+		if err != nil {
+			blocked = appendUnique(blocked,"Agent message content could not be encoded.")
+			continue
+		}
+		trust := call.TrustClassification
+		if trust == nil {
+			trust = map[string]any{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"}
+		}
+		trustJSON, err := json.Marshal(trust)
+		if err != nil {
+			blocked = appendUnique(blocked,"Agent message trust classification could not be encoded.")
+			continue
+		}
+		correlationID := call.CorrelationID
+		if correlationID == "" {
+			correlationID, err = identity.NewUUID()
+			if err != nil { blocked = appendUnique(blocked,"Agent message correlation ID could not be created."); continue }
+		}
+		idempotencyKey := call.IdempotencyKey
+		if idempotencyKey == "" {
+			sum := sha256.Sum256([]byte(lease.AgentRunID+"|"+call.ReceiverAgentRunID+"|"+string(call.MessageType)+"|"+string(content)))
+			idempotencyKey = "agent-msg-"+hex.EncodeToString(sum[:])
+		}
+		contentSchema := call.ContentSchema
+		if contentSchema == "" { contentSchema = "agent_message_v1" }
+		input := AgentMessageInput{
+			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
+			SenderAgentRunID: lease.AgentRunID, ReceiverAgentRunID: call.ReceiverAgentRunID,
+			DelegationID: call.DelegationID, MessageType: call.MessageType,
+			CorrelationID: correlationID, ContentSchema: contentSchema,
+			Content: content, TrustClassification: trustJSON,
+			IdempotencyKey: idempotencyKey, ExpiresInSeconds: call.ExpiresInSeconds,
+		}
+		if err := validateAgentMessageInput(input); err != nil {
+			blocked = appendUnique(blocked,"Agent message was rejected by the message contract: "+safeSummary(err.Error()))
+			continue
+		}
+		if _, err := repository.SendAgentMessage(ctx,input); err != nil {
+			blocked = appendUnique(blocked,"Agent message could not be persisted: "+safeSummary(err.Error()))
+		}
+	}
+	return blocked
 }
