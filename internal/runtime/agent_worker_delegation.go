@@ -104,26 +104,7 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 		}
 		if len(found) == len(wanted) && !pending {
 			for _, id := range delegationIDs {
-				item := found[id]
-				output, _ := json.Marshal(item.ResultSummary)
-				if item.Status == "COMPLETED" {
-					*toolResults = append(*toolResults, agentToolResult{
-						CapabilityKey: "AGENT_DELEGATION", TargetRefs: item.TargetRefs,
-						Status: "COMPLETED", Output: output,
-					})
-				} else {
-					reason := fmt.Sprintf("Delegated Agent %s finished with status %s.", item.ChildRole, item.Status)
-					if item.ResultSummary != nil {
-						if summary, ok := item.ResultSummary["summary"].(string); ok && summary != "" {
-							reason += " " + safeSummary(summary)
-						}
-					}
-					*blocked = appendUnique(*blocked, reason)
-					*toolResults = append(*toolResults, agentToolResult{
-						CapabilityKey: "AGENT_DELEGATION", TargetRefs: item.TargetRefs,
-						Status: "BLOCKED", BlockedReason: reason, Output: output,
-					})
-				}
+				appendDelegationResult(toolResults, blocked, found[id])
 			}
 			return nil
 		}
@@ -288,4 +269,29 @@ func validAgentUUID(value string) bool {
 	}
 	_, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
 	return err == nil
+}
+
+func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, item AgentDelegation) {
+	for _, existing := range *toolResults {
+		if existing.DelegationID == item.ID { return }
+	}
+	output, _ := json.Marshal(item.ResultSummary)
+	if item.Status == "COMPLETED" {
+		*toolResults = append(*toolResults, agentToolResult{
+			CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
+			TargetRefs: item.TargetRefs, Status: "COMPLETED", Output: output,
+		})
+		return
+	}
+	reason := fmt.Sprintf("Delegated Agent %s finished with status %s.", item.ChildRole, item.Status)
+	if item.ResultSummary != nil {
+		if summary, ok := item.ResultSummary["summary"].(string); ok && summary != "" {
+			reason += " " + safeSummary(summary)
+		}
+	}
+	*blocked = appendUnique(*blocked, reason)
+	*toolResults = append(*toolResults, agentToolResult{
+		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
+		TargetRefs: item.TargetRefs, Status: "BLOCKED", BlockedReason: reason, Output: output,
+	})
 }
