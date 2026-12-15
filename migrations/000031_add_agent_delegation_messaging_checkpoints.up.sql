@@ -8,6 +8,7 @@ CREATE TABLE agent_delegations (
     child_task_id UUID,
     parent_delegation_id UUID,
     delegation_key CHAR(64) NOT NULL,
+    child_role TEXT NOT NULL CHECK (length(child_role) BETWEEN 3 AND 80),
     depth INTEGER NOT NULL CHECK (depth >= 1 AND depth <= 8),
     status TEXT NOT NULL CHECK (status IN (
         'PROPOSED','ACCEPTED','REJECTED','QUEUED','RUNNING',
@@ -15,6 +16,8 @@ CREATE TABLE agent_delegations (
     )),
     objective TEXT NOT NULL CHECK (length(objective) BETWEEN 8 AND 2000),
     required_capabilities JSONB NOT NULL DEFAULT '[]'::jsonb,
+    target_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    dependency_task_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
     context_references JSONB NOT NULL DEFAULT '[]'::jsonb,
     expected_output JSONB NOT NULL DEFAULT '{}'::jsonb,
     proposed_budget JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -44,6 +47,8 @@ CREATE TABLE agent_delegations (
     CHECK (child_agent_run_id IS NULL OR child_agent_run_id <> parent_agent_run_id),
     CHECK (child_task_id IS NULL OR child_task_id <> parent_task_id),
     CHECK (jsonb_typeof(required_capabilities) = 'array'),
+    CHECK (jsonb_typeof(target_refs) = 'array'),
+    CHECK (jsonb_typeof(dependency_task_ids) = 'array'),
     CHECK (jsonb_typeof(context_references) = 'array'),
     CHECK (jsonb_typeof(completion_criteria) = 'array')
 );
