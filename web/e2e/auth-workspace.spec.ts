@@ -234,7 +234,6 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   const projectCard = page.locator(".project-child-card").filter({ hasText: "E2E Project" });
   await expect(projectCard).toBeVisible();
   await projectCard.click();
-  await expect(page.getByLabel("启动测试任务所用的测试活动")).toContainText("E2E Engagement");
   const run = page.locator(".runtime-run-row").filter({ hasText: "E2E Agent collaboration snapshot" });
   await expect(run).toBeVisible();
   await run.getByRole("button", { name: "运行详情" }).click();

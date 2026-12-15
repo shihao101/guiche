@@ -487,3 +487,7 @@
 - [x] 调整 Activity SSE 真实浏览器故障注入顺序：先提交真实 Run 产生事件，再由代理截断首个完整事件帧，浏览器携带 Last-Event-ID 重连；代理在重连期间延迟 8 秒，让真实 Worker 持续写入可回放事件。
 - [x] 修复 Agent Message/Checkpoint UI E2E 的 Engagement 路由 glob，使带查询参数的 API 请求也由 fixture 响应。
 - [ ] 复验 SSE 断线重连与 Agent Message/Checkpoint UI E2E。
+
+- [x] Activity SSE browser test now passes with deterministic frame-level disconnect, exact Last-Event-ID continuation, real Worker writes during the interruption, REST verification of missed rows and UI replay after reconnect (#8e2d9c5).
+- [x] Runtime Message/Checkpoint UI fixture no longer depends on Engagement selector rendering; the component under test only requires the selected project and its Runtime Run list. Real API E2E continues to validate project/engagement-bound Run creation.
+- [ ] Re-run browser UI fixture and verify all four Actions jobs on the new HEAD.
