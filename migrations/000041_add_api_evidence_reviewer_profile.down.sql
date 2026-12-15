@@ -1,0 +1,1 @@
+DELETE FROM agent_profiles WHERE name = 'API_EVIDENCE_REVIEWER';
