@@ -65,7 +65,7 @@ function answer(system, user) {
           expected_output: { summary: "Independent API schema review with Evidence-linked observations.", evidence_refs: "Evidence IDs only." },
           proposed_budget: {
             max_duration_seconds: 180, max_iterations: 3, max_tool_calls: 2,
-            max_model_calls: 4, max_retries: 1, max_concurrency: 1, max_output_bytes: 262144
+            max_model_calls: 2, max_retries: 1, max_concurrency: 1, max_output_bytes: 262144
           },
           completion_criteria: [
             "Independently parse the supplied API schema and cite the resulting Tool Evidence.",
