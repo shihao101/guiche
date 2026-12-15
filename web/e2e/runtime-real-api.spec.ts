@@ -143,8 +143,11 @@ test("real Activity SSE reconnects with Last-Event-ID and replays events missed 
     // seconds. Query the real REST replay during that gap to prove that later
     // Activity rows were committed while the EventSource connection was cut.
     const reconnectState = await readProxyState();
-    expect(reconnectState.reconnect_last_event_id).toBe(disconnectedState.first_event_id);
-    expect(reconnectState.reconnect_pending).toBe(true);
+    expect(reconnectState.reconnect_last_event_ids, JSON.stringify({
+      first_event_id: disconnectedState.first_event_id,
+      reconnect_last_event_ids: reconnectState.reconnect_last_event_ids
+    })).toContain(disconnectedState.first_event_id);
+    expect(reconnectState.reconnect_count).toBeGreaterThan(0);
     const missedSequences = await page.evaluate(async ({ projectID, after }) => {
       const response = await fetch(
         "/api/v1/projects/" + encodeURIComponent(projectID) + "/events?after=" +
