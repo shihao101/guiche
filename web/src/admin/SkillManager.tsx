@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+interface SkillVersion {id:string;version:string;validator_status:string;content_hash:string;created_at:string;}
 interface SkillItem {
   id:string; name:string; domain:string; description:string; source_type:string;
   trust_level:string; status:string; version:string; validator_status:string; content_hash:string;
@@ -36,6 +37,7 @@ export function SkillManager(){
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
+  const [versions,setVersions]=useState<Record<string,SkillVersion[]>>({});
   const load=useCallback(async()=>{
     setLoading(true);setError(null);
     try{
@@ -58,6 +60,24 @@ export function SkillManager(){
       await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"导入 Skill 失败");}
     finally{setSaving(false);}
+  };
+  const loadVersions=async(item:SkillItem)=>{
+    if(versions[item.id]){setVersions(current=>{const next={...current};delete next[item.id];return next;});return;}
+    try{
+      const response=await adminRequest("/api/v1/admin/skills/"+encodeURIComponent(item.id)+"/versions");
+      const payload=await response.json() as {data?:{items?:SkillVersion[]};error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"读取 Skill 版本失败");
+      setVersions(current=>({...current,[item.id]:payload.data?.items??[]}));
+    }catch(reason){setError(reason instanceof Error?reason.message:"读取 Skill 版本失败");}
+  };
+  const rollback=async(item:SkillItem,version:SkillVersion)=>{
+    try{
+      const response=await adminRequest("/api/v1/admin/skills/"+encodeURIComponent(item.id)+"/current-version",{method:"PATCH",body:JSON.stringify({version_id:version.id})});
+      const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
+      if(!response.ok)throw new Error(payload?.error?.message??"切换 Skill 版本失败");
+      setNotice("已切换到 v"+version.version+"；为避免未审阅版本自动执行，Skill 已重置为禁用。");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"切换 Skill 版本失败");}
   };
   const toggle=async(item:SkillItem)=>{
     setError(null);setNotice(null);
@@ -82,7 +102,8 @@ export function SkillManager(){
         <div className="capability-card-heading"><div><strong>{item.name}</strong><code>{item.domain} · v{item.version}</code></div><span className={"worker-state "+(item.status==="ACTIVE"?"worker-state-healthy":"worker-state-restarting")}>{item.status==="ACTIVE"?"已启用":"已禁用"}</span></div>
         <p>{item.description}</p><div className="capability-meta"><span>来源 <strong>{item.source_type}</strong></span><span>信任级别 <strong>{item.trust_level}</strong></span><span>校验 <strong>{item.validator_status}</strong></span></div>
         <div className="capability-tool-binding"><span>SHA-256</span><small>{item.content_hash}</small></div>
-        <div className="model-form-footer"><span>仅 VALID 版本允许启用</span><button className="secondary-button" type="button" onClick={()=>void toggle(item)}>{item.status==="ACTIVE"?"停用 Skill":"启用 Skill"}</button></div>
+        <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadVersions(item)}>{versions[item.id]?"收起版本历史":"查看版本历史"}</button><button className="secondary-button" type="button" onClick={()=>void toggle(item)}>{item.status==="ACTIVE"?"停用 Skill":"启用 Skill"}</button></div>
+        {versions[item.id]&&<div className="skill-version-list">{versions[item.id].map(version=><div className="skill-version-row" key={version.id}><div><strong>v{version.version}</strong><small>{version.validator_status} · {version.content_hash.slice(0,16)}…</small></div>{version.version===item.version?<span>当前版本</span>:<button className="secondary-button" type="button" onClick={()=>void rollback(item,version)}>回滚到此版本</button>}</div>)}</div>}
       </article>)}</div>}
   </section>;
 }
