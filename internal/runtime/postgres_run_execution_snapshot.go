@@ -117,8 +117,8 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		var item RuntimeAgentSnapshot
 		var output []byte
 		var checkpointID, checkpointType, checkpointHash *string
-		var checkpointNumber int64
-		var checkpointTurn, checkpointStep int
+		var checkpointNumber *int64
+		var checkpointTurn, checkpointStep *int
 		var checkpointCreatedAt *time.Time
 		if err := agentRows.Scan(&item.ID,&item.TaskID,&item.TaskTitle,&item.ProfileName,
 			&item.Status,&item.ParentAgentRunID,&item.ResumesAgentRunID,&output,
@@ -152,11 +152,12 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		}
 		if err := stepRows.Err(); err != nil { stepRows.Close(); agentRows.Close(); return result, fmt.Errorf("iterate Agent execution steps: %w",err) }
 		stepRows.Close()
-		if checkpointID != nil && checkpointType != nil && checkpointHash != nil && checkpointCreatedAt != nil {
+		if checkpointID != nil && checkpointNumber != nil && checkpointType != nil &&
+			checkpointHash != nil && checkpointTurn != nil && checkpointStep != nil && checkpointCreatedAt != nil {
 			item.LatestCheckpoint = &RuntimeCheckpointSnapshot{
-				ID:*checkpointID, CheckpointNumber:checkpointNumber, CheckpointType:*checkpointType,
-				StateHash:*checkpointHash, CurrentTurn:checkpointTurn, CurrentStep:checkpointStep,
-				CreatedAt:*checkpointCreatedAt,
+				ID: *checkpointID, CheckpointNumber: *checkpointNumber, CheckpointType: *checkpointType,
+				StateHash: *checkpointHash, CurrentTurn: *checkpointTurn, CurrentStep: *checkpointStep,
+				CreatedAt: *checkpointCreatedAt,
 			}
 		}
 		result.Agents = append(result.Agents,item)
