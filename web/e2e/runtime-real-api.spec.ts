@@ -36,7 +36,16 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
     .toBeVisible({ timeout: 120_000 });
   await expect(run.locator(".runtime-run-agent").filter({ hasText: "API_SECURITY_SPECIALIST" }))
     .toBeVisible({ timeout: 120_000 });
-  await expect(run.locator('section[aria-label="Agent 消息协作时间线"]')).toBeVisible();
+  const delegation = run.locator(".runtime-run-delegation").filter({ hasText: "API_EVIDENCE_REVIEWER" });
+  await expect(delegation).toBeVisible({ timeout: 120_000 });
+  await expect(delegation).toContainText("COMPLETED", { timeout: 120_000 });
+  await expect(run.locator(".runtime-run-agent").filter({ hasText: "API_EVIDENCE_REVIEWER" }))
+    .toBeVisible({ timeout: 120_000 });
+  const collaborationTimeline = run.locator('section[aria-label="Agent 消息协作时间线"]');
+  await expect(collaborationTimeline).toBeVisible();
+  await expect(collaborationTimeline).toContainText("RESULT_READY", { timeout: 120_000 });
+  await expect(collaborationTimeline).toContainText("ACKNOWLEDGED", { timeout: 120_000 });
+  await expect(collaborationTimeline).toContainText("Independent API schema review completed.", { timeout: 120_000 });
   await expect(run.locator(".runtime-run-checkpoint-history").first()).toContainText("检查点历史");
 
   const toolSection = run.locator(".runtime-run-detail-section").filter({ hasText: "工具执行明细" });
