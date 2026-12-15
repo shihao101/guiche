@@ -30,7 +30,7 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	pool,err:=pgxpool.NewWithConfig(ctx,cfg);if err!=nil{t.Fatal(err)};defer pool.Close()
 	if err:=migrate.Run(ctx,pool,migrations.Files);err!=nil{t.Fatalf("apply migrations: %v",err)}
 	admin,err:=NewAdmin(pool);if err!=nil{t.Fatal(err)}
-	document:=[]byte("---\nname: custom-web-review\ndescription: Review authorized web evidence and coverage gaps.\ndomain: WEB\ncapability: web.passive_review\nversion: 1.0.0\n---\n\n# Review\n\nUse only authorized evidence.\n")
+	document:=[]byte("---\nname: custom-web-review\ndescription: Review authorized web evidence and coverage gaps.\ndomain: WEB\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\n# Review\n\nUse only authorized evidence.\n")
 	item,err:=admin.Import(ctx,document);if err!=nil{t.Fatalf("import valid Skill: %v",err)}
 	if item.Status!="DISABLED" || item.ValidatorStatus!="VALID" || len(item.ContentHash)!=64 {t.Fatalf("import result=%+v; expected validated but disabled immutable version",item)}
 	items,err:=admin.List(ctx);if err!=nil{t.Fatal(err)}
@@ -40,7 +40,7 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if items[0].Status!="ACTIVE" {t.Fatalf("Skill status=%s, want ACTIVE",items[0].Status)}
 	if err:=admin.SetEnabled(ctx,item.ID,false);err!=nil{t.Fatalf("disable Skill: %v",err)}
 	if _,err:=admin.Import(ctx,document);!errors.Is(err,ErrSkillConflict){t.Fatalf("duplicate Skill import error=%v, want ErrSkillConflict",err)}
-	versionTwo:=[]byte("---\nname: custom-web-review\ndescription: Review authorized web evidence and coverage gaps.\ndomain: WEB\ncapability: web.passive_review\nversion: 1.0.1\n---\n\n# Review v2\n\nUse only authorized evidence and identify missing coverage.\n")
+	versionTwo:=[]byte("---\nname: custom-web-review\ndescription: Review authorized web evidence and coverage gaps.\ndomain: WEB\ncapability: web.passive_surface_review\nversion: 1.0.1\n---\n\n# Review v2\n\nUse only authorized evidence and identify missing coverage.\n")
 	updated,err:=admin.Import(ctx,versionTwo);if err!=nil{t.Fatalf("import immutable Skill version upgrade: %v",err)}
 	if updated.ID!=item.ID||updated.Version!="1.0.1"||updated.Status!="DISABLED"{t.Fatalf("Skill upgrade result=%+v; expected same Skill ID, v1.0.1 and disabled",updated)}
 	versions,err:=admin.ListVersions(ctx,item.ID);if err!=nil{t.Fatal(err)}
@@ -55,13 +55,13 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if webProfile==nil{t.Fatal("base WEB_SECURITY_SPECIALIST profile missing")}
 	if err:=admin.SetAgentProfileSkills(ctx,webProfile.ID,[]string{"web-passive-surface-review","evidence-analysis","custom-web-review"});err!=nil{t.Fatalf("bind managed Skill to Agent Profile allowlist: %v",err)}
 	registry,err:=NewPostgresRegistry(ctx,pool);if err!=nil{t.Fatalf("load built-in and managed Skill registry: %v",err)}
-	guidance,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_review"})
+	guidance,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_surface_review"})
 	if err!=nil||!strings.Contains(guidance,"Use only authorized evidence"){t.Fatalf("managed Skill guidance=%q error=%v",guidance,err)}
 	if err:=admin.SetEnabled(ctx,item.ID,false);err!=nil{t.Fatal(err)}
 	if err:=registry.RefreshManagedSkills(ctx);err!=nil{t.Fatalf("refresh disabled managed Skill: %v",err)}
-	if _,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_review"});err==nil{t.Fatal("disabled managed Skill remained loadable after registry refresh")}
+	if _,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_surface_review"});err==nil{t.Fatal("disabled managed Skill remained loadable after registry refresh")}
 
 
-	invalid:=[]byte("---\nname: invalid-skill\ndescription: invalid domain\ndomain: UNKNOWN\ncapability: web.passive_review\nversion: 1.0.0\n---\n\ninvalid\n")
+	invalid:=[]byte("---\nname: invalid-skill\ndescription: invalid domain\ndomain: UNKNOWN\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\ninvalid\n")
 	if _,err:=admin.Import(ctx,invalid);!errors.Is(err,ErrSkillInvalid){t.Fatalf("invalid Skill import error=%v, want ErrSkillInvalid",err)}
 }
