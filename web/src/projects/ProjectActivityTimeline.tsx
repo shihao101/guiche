@@ -81,9 +81,11 @@ export function ProjectActivityTimeline({ projectID }: { projectID: string }) {
         source.addEventListener("activity", receive as EventListener);
         source.addEventListener("stream_error", () => {
           if (!active) return;
-          setError("项目活动事件续传失败，正在重新连接。");
+          // Keep EventSource alive: the server closes this response after the
+          // error event, and EventSource must reconnect with Last-Event-ID.
+          // Closing it here would permanently disable browser-managed replay.
+          setError("项目活动事件续传失败，浏览器正在自动重连并续传。");
           setStreamState("reconnecting");
-          source?.close();
         });
       } catch (reason: unknown) {
         if (!active) return;
