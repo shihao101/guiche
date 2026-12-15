@@ -9,4 +9,6 @@ DROP TABLE IF EXISTS agent_checkpoints;
 DROP TABLE IF EXISTS agent_messages;
 DROP TABLE IF EXISTS agent_delegations;
 
+ALTER TABLE agent_runs DROP CONSTRAINT IF EXISTS uq_agent_runs_runtime_scope;
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS uq_tasks_runtime_scope;
 DROP INDEX IF EXISTS idx_agent_runs_parent;
