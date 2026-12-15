@@ -893,6 +893,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("retry exhaustion terminal state=%s code=%s",exhaustedStatus,exhaustedCode)
 	}
 
+	cancelNoticeCorrelationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	cancelNoticeInput := messageInput
+	cancelNoticeInput.CorrelationID = cancelNoticeCorrelationID
+	cancelNoticeInput.IdempotencyKey = "runtime-agent-message-cancelled-child-001"
+	cancelNoticeInput.MessageType = AgentMessageProgressUpdate
+	cancelNoticeInput.Content = json.RawMessage(`{"summary":"pending message must expire when its sender subtree is cancelled","evidence_refs":[]}`)
+	cancelNotice, err := repository.SendAgentMessage(ctx, cancelNoticeInput)
+	if err != nil { t.Fatalf("create pending message for cancellation test: %v",err) }
 	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
 		"Integration test verifies cascading cancellation and concurrency release."); err != nil {
 		t.Fatalf("cancel parent delegation and all active descendants: %v", err)
@@ -914,6 +923,11 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if cancelledChildTask != "CANCELLED" || cancelledGrandchildTask != "CANCELLED" || cancelledChildAgent != "CANCELLED" {
 		t.Fatalf("cascading child lifecycle states task=%s grandchild_task=%s child_agent=%s; want all CANCELLED",
 			cancelledChildTask, cancelledGrandchildTask, cancelledChildAgent)
+	}
+	var cancelledMailboxStatus string
+	if err := pool.QueryRow(ctx,"SELECT status FROM agent_messages WHERE id=$1",cancelNotice.ID).Scan(&cancelledMailboxStatus); err != nil { t.Fatal(err) }
+	if cancelledMailboxStatus!="EXPIRED" {
+		t.Fatalf("message from cancelled child Agent status=%s; want EXPIRED",cancelledMailboxStatus)
 	}
 	var childLeaseCount, childReservationCount int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_leases WHERE task_id=ANY($1::uuid[])", []string{childLease.TaskID, acceptedGrandchild.ChildTaskID}).Scan(&childLeaseCount); err != nil { t.Fatal(err) }
