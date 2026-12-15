@@ -108,3 +108,9 @@
 - PostgreSQL 集成测试覆盖 max_concurrency=1 时第二个并发 Child 提案被拒绝。
 - ProjectActivityTimeline 不再在 stream_error 时 close EventSource，避免禁用浏览器 Last-Event-ID 自动重连。
 - 新增提交尚未由 GitHub Actions 验证；当前阶段状态保持 IN_PROGRESS。
+
+
+## 2026-12-15 Agent 委派幂等性修复
+
+- 相同 Parent Agent + 相同 delegation_key 的重试现在在预算扣减前返回已有委派记录，避免幂等重试误报预算耗尽。
+- PG18 集成测试新增同一委派重放 ID 稳定性断言；新增代码等待最新 CI。

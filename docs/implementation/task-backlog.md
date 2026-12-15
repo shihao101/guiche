@@ -207,3 +207,10 @@
 
 
 - [x] 项目活动时间线补齐 Agent Delegation 提案/接受、Agent Message 发送、Agent Checkpoint 保存事件的中文语义标签，避免核心协作事件以原始枚举名呈现。
+
+
+## 2026-12-15 追加研发记录：Agent 委派幂等重试
+
+- [x] 修复 Agent Delegation 幂等重试顺序：相同 delegation_key 的请求现在先读取原有委派与预算预留，再进行新增预算检查，避免第一次请求已经预留最后一个并发槽位后，重试请求反而被自己的预留额度拒绝。
+- [x] PostgreSQL 18 集成测试覆盖相同委派提案重放后返回同一 Delegation ID，以及不同提案仍因并发额度耗尽而被拒绝。
+- [ ] 最新 HEAD Go / PostgreSQL 18 CI 验证。

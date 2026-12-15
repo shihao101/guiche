@@ -69,3 +69,10 @@
 - 已修复前端 stream_error 处理导致 EventSource 无法自动续传的问题。
 - [ ] 最新 HEAD Actions 验证和浏览器断线重连 E2E。
 - 发布就绪状态仍为 NOT READY。
+
+
+## 2026-12-15 Agent Delegation 幂等性
+
+- [x] 同一委派请求幂等重放复用已有 Delegation 和原预算预留。
+- [ ] 最新 HEAD CI 验证。
+- 发布状态仍为 NOT READY。
