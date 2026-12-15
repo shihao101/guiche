@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/dockerexec"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
@@ -186,21 +187,27 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	outboxWorker, err := activity.NewOutboxWorker(pool, workerID+"-activity-outbox", time.Second, logger)
+	if err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	defer cancelWorkers()
-	results := make(chan error, 3)
+	results := make(chan error, 4)
 	go func() { results <- worker.Run(workerCtx) }()
 	go func() { results <- agentWorker.Run(workerCtx) }()
 	go func() { results <- reportWorker.Run(workerCtx) }()
-	logger.Info("Guiche Orchestrator, Agent and Report Workers started", slog.String("worker_id", workerID))
+	go func() { results <- outboxWorker.Run(workerCtx) }()
+	logger.Info("Guiche Orchestrator, Agent, Report and Activity Outbox Workers started", slog.String("worker_id", workerID))
 	firstErr := <-results
 	cancelWorkers()
 	secondErr := <-results
 	thirdErr := <-results
-	for _, workerErr := range []error{firstErr, secondErr, thirdErr} {
+	fourthErr := <-results
+	for _, workerErr := range []error{firstErr, secondErr, thirdErr, fourthErr} {
 		if workerErr != nil && !errors.Is(workerErr, context.Canceled) {
 			return workerErr
 		}
