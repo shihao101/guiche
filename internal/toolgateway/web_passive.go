@@ -2,6 +2,10 @@ package toolgateway
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -151,6 +155,13 @@ func inspectWebResponse(response *http.Response) map[string]any {
 		add("PERMISSIONS_POLICY_MISSING", "Permissions-Policy", "The sampled response did not include a Permissions-Policy header.")
 	}
 
+	tlsReview := inspectTLSConnection(response.TLS)
+	if tlsReview != nil {
+		if tlsObservations, ok := tlsReview["observations"].([]map[string]string); ok {
+			observations = append(observations, tlsObservations...)
+		}
+	}
+
 	cookies := make([]map[string]any, 0)
 	for _, cookie := range response.Cookies() {
 		sameSite := "UNSPECIFIED"
@@ -183,9 +194,92 @@ func inspectWebResponse(response *http.Response) map[string]any {
 		"status": "PASSIVE_OBSERVATIONS",
 		"observation_count": len(observations),
 		"observations": observations,
+		"tls": tlsReview,
 		"cookies": cookies,
-		"note": "Header and cookie observations describe this single response only; they do not prove an exploitable vulnerability or represent other routes and subdomains.",
+		"note": "TLS, header and cookie observations describe this single response only; they do not prove an exploitable vulnerability or represent other routes and subdomains.",
 	}
+}
+
+// inspectTLSConnection records the negotiated TLS posture and the leaf
+// certificate metadata from the already-authorized HTTPS response. It never
+// exports certificate raw bytes, private key material, or full trust chains.
+func inspectTLSConnection(state *tls.ConnectionState) map[string]any {
+	if state == nil {
+		return nil
+	}
+	observations := make([]map[string]string, 0)
+	add := func(code, observation string) {
+		observations = append(observations, map[string]string{
+			"code": code, "header": "TLS", "observation": observation,
+		})
+	}
+	protocol := tls.VersionName(state.Version)
+	if state.Version < tls.VersionTLS12 {
+		add("TLS_PROTOCOL_LEGACY", "The negotiated TLS protocol is older than TLS 1.2.")
+	}
+	result := map[string]any{
+		"protocol": protocol,
+		"cipher_suite": tls.CipherSuiteName(state.CipherSuite),
+		"server_name": safeExcerpt(state.ServerName, 253),
+		"peer_certificate_count": len(state.PeerCertificates),
+		"verified_chain_count": len(state.VerifiedChains),
+		"observations": observations,
+	}
+	if len(state.VerifiedChains) == 0 {
+		add("TLS_CERTIFICATE_CHAIN_UNVERIFIED", "The client did not report a verified certificate chain for this TLS connection.")
+	}
+	if len(state.PeerCertificates) == 0 {
+		return result
+	}
+	certificate := state.PeerCertificates[0]
+	now := time.Now()
+	if now.Before(certificate.NotBefore) {
+		add("TLS_CERTIFICATE_NOT_YET_VALID", "The leaf certificate is not yet within its validity period.")
+	}
+	if now.After(certificate.NotAfter) {
+		add("TLS_CERTIFICATE_EXPIRED", "The leaf certificate is past its NotAfter time.")
+	}
+	if certificate.SignatureAlgorithm == x509.MD2WithRSA || certificate.SignatureAlgorithm == x509.MD5WithRSA ||
+		certificate.SignatureAlgorithm == x509.SHA1WithRSA || certificate.SignatureAlgorithm == x509.ECDSAWithSHA1 {
+		add("TLS_CERTIFICATE_WEAK_SIGNATURE", "The leaf certificate uses a legacy signature algorithm.")
+	}
+	keyAlgorithm := certificate.PublicKeyAlgorithm.String()
+	keyBits := 0
+	switch publicKey := certificate.PublicKey.(type) {
+	case *rsa.PublicKey:
+		keyBits = publicKey.N.BitLen()
+		if keyBits > 0 && keyBits < 2048 {
+			add("TLS_CERTIFICATE_WEAK_RSA_KEY", "The leaf certificate RSA public key is smaller than 2048 bits.")
+		}
+	case *ecdsa.PublicKey:
+		if publicKey.Curve != nil {
+			keyBits = publicKey.Curve.Params().BitSize
+			if keyBits > 0 && keyBits < 256 {
+				add("TLS_CERTIFICATE_WEAK_EC_KEY", "The leaf certificate elliptic-curve key is smaller than 256 bits.")
+			}
+		}
+	}
+	subjectAltNames := make([]string, 0, min(len(certificate.DNSNames)+len(certificate.IPAddresses), 32))
+	for _, name := range certificate.DNSNames {
+		if len(subjectAltNames) == 32 { break }
+		subjectAltNames = append(subjectAltNames, safeExcerpt(name, 253))
+	}
+	for _, address := range certificate.IPAddresses {
+		if len(subjectAltNames) == 32 { break }
+		subjectAltNames = append(subjectAltNames, address.String())
+	}
+	result["certificate"] = map[string]any{
+		"subject": safeExcerpt(certificate.Subject.String(), 512),
+		"issuer": safeExcerpt(certificate.Issuer.String(), 512),
+		"not_before": certificate.NotBefore.UTC(),
+		"not_after": certificate.NotAfter.UTC(),
+		"signature_algorithm": certificate.SignatureAlgorithm.String(),
+		"public_key_algorithm": keyAlgorithm,
+		"public_key_bits": keyBits,
+		"dns_and_ip_sans": subjectAltNames,
+		"san_count": len(certificate.DNSNames) + len(certificate.IPAddresses),
+	}
+	return result
 }
 
 func webTargetURL(reference string) (string, error) {
