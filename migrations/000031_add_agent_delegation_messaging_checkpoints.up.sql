@@ -1,3 +1,8 @@
+ALTER TABLE agent_runs
+    ADD CONSTRAINT uq_agent_runs_runtime_scope UNIQUE (id, runtime_run_id, project_id);
+ALTER TABLE tasks
+    ADD CONSTRAINT uq_tasks_runtime_scope UNIQUE (id, runtime_run_id, project_id);
+
 CREATE TABLE agent_delegations (
     id UUID PRIMARY KEY,
     project_id UUID NOT NULL,
@@ -205,7 +210,3 @@ FOR EACH ROW EXECUTE FUNCTION prevent_agent_delegation_reparent();
 CREATE INDEX IF NOT EXISTS idx_agent_runs_parent
     ON agent_runs(parent_agent_run_id);
 
-ALTER TABLE agent_runs
-    ADD CONSTRAINT uq_agent_runs_runtime_scope UNIQUE (id, runtime_run_id, project_id);
-ALTER TABLE tasks
-    ADD CONSTRAINT uq_tasks_runtime_scope UNIQUE (id, runtime_run_id, project_id);
