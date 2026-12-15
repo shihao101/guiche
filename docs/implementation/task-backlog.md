@@ -292,3 +292,12 @@
 - Skill 被停用后，Runtime 会从活动 Skill 集合移除它；若 Profile 仍保留该名称，只跳过指导文本，不因此使 Task 失败。
 - 管理 API 支持基础 Agent Profile Skill allowlist 查看/编辑，校验最多 8 项、Skill 状态、领域匹配和 Profile Capability 匹配；项目级动态 Profile 继承基础 Profile。
 - Skill 版本升级后自动切换为当前版本并禁用；回滚也会禁用，必须重新人工启用。
+
+## 2026-12-15 Tool Version 历史管理补齐
+
+- [x] 新增受管理权限保护的 `GET /api/v1/admin/tools/{toolID}/versions`，返回单个 Tool 的完整不可变版本元数据历史；未知 Tool 返回 404。
+- [x] Tool 管理 UI 增加按 Tool 展开版本历史，可查看版本状态、OCI 引用/Digest、风险/效果分类，并对历史版本执行激活、停用、退役。
+- [x] Tool Version 状态变更后清除对应历史缓存并重新读取，避免 UI 保留过期状态。
+- [x] PostgreSQL 18 集成测试断言当前版本包含在完整历史列表；真实 Go API Playwright E2E 展开版本历史并检查渲染。
+- [ ] 本次新增提交的最新 HEAD Go / Web / PostgreSQL 18 Actions 结果待完成；本阶段不等同于 Tool 镜像下载、签名校验、Kali 安装、运行时健康探测和回滚流水线。
+
