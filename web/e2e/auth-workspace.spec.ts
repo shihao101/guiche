@@ -133,7 +133,7 @@ test("real PostgreSQL-backed Go API login, Skill lifecycle and Tool catalog", as
 name: e2e-browser-skill
 description: Validate real API Skill import and lifecycle from a browser.
 domain: WEB
-capability: web.passive_review
+capability: web.passive_surface_review
 version: 1.0.0
 ---
 
