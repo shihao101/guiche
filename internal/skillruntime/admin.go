@@ -69,26 +69,36 @@ func (a *Admin) List(ctx context.Context) ([]AdminItem,error) {
 func (a *Admin) Import(ctx context.Context, raw []byte) (AdminItem,error) {
 	skill,err:=ParseSkillDocument(raw)
 	if err!=nil{return AdminItem{},fmt.Errorf("%w: %v",ErrSkillInvalid,err)}
-	skillID,err:=identity.NewUUID();if err!=nil{return AdminItem{},err}
 	versionID,err:=identity.NewUUID();if err!=nil{return AdminItem{},err}
 	hash:=contentHash(raw)
 	manifest,err:=json.Marshal(map[string]string{"name":skill.Name,"description":skill.Description,"domain":skill.Domain,"capability":skill.Capability,"version":skill.Version})
 	if err!=nil{return AdminItem{},err}
 	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return AdminItem{},fmt.Errorf("begin Skill import: %w",err)}
 	defer func(){_ = tx.Rollback(ctx)}()
-	_,err=tx.Exec(ctx,`INSERT INTO skills(id,name,domain,description,source_type,trust_level,status)
-		VALUES($1,$2,$3,$4,'USER_GLOBAL','T3','DISABLED')`,skillID,skill.Name,skill.Domain,skill.Description)
-	if err!=nil {
-		if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
-		return AdminItem{},fmt.Errorf("create managed Skill: %w",err)
+
+	var skillID,sourceType string
+	err=tx.QueryRow(ctx,`SELECT id::text,source_type FROM skills WHERE name=$1 FOR UPDATE`,skill.Name).Scan(&skillID,&sourceType)
+	if errors.Is(err,pgx.ErrNoRows) {
+		skillID,err=identity.NewUUID();if err!=nil{return AdminItem{},err}
+		_,err=tx.Exec(ctx,`INSERT INTO skills(id,name,domain,description,source_type,trust_level,status)
+			VALUES($1,$2,$3,$4,'USER_GLOBAL','T3','DISABLED')`,skillID,skill.Name,skill.Domain,skill.Description)
+		if err!=nil {
+			if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
+			return AdminItem{},fmt.Errorf("create managed Skill: %w",err)
+		}
+	} else if err!=nil {
+		return AdminItem{},fmt.Errorf("lock Skill name for version import: %w",err)
+	} else if sourceType!="USER_GLOBAL" {
+		return AdminItem{},ErrSkillConflict
 	}
+
 	_,err=tx.Exec(ctx,`INSERT INTO skill_versions(id,skill_id,version,content_hash,manifest,directory_key,validator_status,validation_report,content)
 		VALUES($1,$2,$3,$4,$5::jsonb,$6,'VALID',$7::jsonb,$8)`,versionID,skillID,skill.Version,hash,string(manifest),"db://skill-version/"+versionID,`{"status":"VALID","checks":["front_matter","domain","capability","size","utf8"]}`,raw)
 	if err!=nil {
 		if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
 		return AdminItem{},fmt.Errorf("persist immutable Skill version: %w",err)
 	}
-	_,err=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,updated_at=NOW() WHERE id=$1`,skillID,versionID)
+	_,err=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,status='DISABLED',updated_at=NOW() WHERE id=$1`,skillID,versionID)
 	if err!=nil{return AdminItem{},fmt.Errorf("set current Skill version: %w",err)}
 	if err:=tx.Commit(ctx);err!=nil{return AdminItem{},fmt.Errorf("commit Skill import: %w",err)}
 	return AdminItem{ID:skillID,Name:skill.Name,Domain:skill.Domain,Description:skill.Description,SourceType:"USER_GLOBAL",TrustLevel:"T3",Status:"DISABLED",Version:skill.Version,ValidatorStatus:"VALID",ContentHash:hash,CreatedAt:time.Now().UTC(),UpdatedAt:time.Now().UTC()},nil
