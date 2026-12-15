@@ -115,7 +115,7 @@ export function generateReport(projectID: string, reportID: string, formats: Rep
 }
 
 export function getGenerationJob(projectID: string, jobID: string): Promise<GenerationJob> {
-  return request<GenerationJob>(projectPath(projectID) + "/reports/jobs/" + encodeURIComponent(jobID));
+  return request<GenerationJob>(projectPath(projectID) + "/report-jobs/" + encodeURIComponent(jobID));
 }
 
 export async function listVersions(projectID: string, reportID: string): Promise<ReportVersion[]> {
