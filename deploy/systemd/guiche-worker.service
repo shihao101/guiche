@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=guiche-worker
-Group=guiche-worker
+User=guiche
+Group=guiche
 SupplementaryGroups=guiche-executor-clients
 WorkingDirectory=/opt/guiche
 EnvironmentFile=/etc/guiche/worker.env
