@@ -193,7 +193,9 @@ func newAgentCorrelationID() (string, error) {
 func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext) ([]AgentMessage, error) {
 	repository, ok := w.repository.(agentDelegationRuntimeRepository)
 	if !ok { return nil, nil }
-	return repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID, lease.WorkerID, 20)
+	receiverAgentRunID := lease.AgentRunID
+	if lease.ResumeFromAgentRunID != "" { receiverAgentRunID = lease.ResumeFromAgentRunID }
+	return repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, 20)
 }
 
 func (w *AgentTaskWorker) acknowledgeAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) []string {
@@ -202,7 +204,7 @@ func (w *AgentTaskWorker) acknowledgeAgentMessages(ctx context.Context, lease Ta
 	blocked := make([]string,0)
 	for _, message := range messages {
 		if err := repository.AcknowledgeAgentMessage(ctx, task.Run.ProjectID, task.Run.ID,
-			lease.AgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration); err != nil {
+			message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration); err != nil {
 			blocked = appendUnique(blocked, "An incoming Agent message could not be acknowledged; it may be redelivered: "+safeSummary(err.Error()))
 		}
 	}
