@@ -2,6 +2,7 @@ package toolgateway
 
 import (
 	"archive/zip"
+	"fmt"
 	"bytes"
 	"strings"
 	"testing"
@@ -160,6 +161,36 @@ func TestReviewMobilePackageSelfGeneratedDataset(t *testing.T) {
 	markers, ok := result["static_markers"].(map[string]bool)
 	if !ok || !markers["androidmanifest.xml"] || !markers["classes.dex"] || !markers["network_security_config"] {
 		t.Fatalf("expected Android package markers, got %#v", result["static_markers"])
+	}
+}
+
+func TestReviewMobilePackageExtractsBoundedAndroidManifestSecurityObservations(t *testing.T) {
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	manifest := `<?xml version="1.0"?><manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-permission android:name="android.permission.READ_SMS"/><application android:debuggable="true" android:usesCleartextTraffic="true"><activity android:name=".MainActivity" android:exported="true"/></application></manifest>`
+	file, err := writer.Create("AndroidManifest.xml")
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write([]byte(manifest)); err != nil { t.Fatal(err) }
+	networkConfig := `<?xml version="1.0"?><network-security-config><base-config cleartextTrafficPermitted="true"><trust-anchors><certificates src="user"/></trust-anchors></base-config></network-security-config>`
+	file, err = writer.Create("res/xml/network_security_config.xml")
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write([]byte(networkConfig)); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	result, err := reviewMobilePackage(evidence.Record{Title:"synthetic.apk",ContentType:"application/octet-stream"},buffer.Bytes())
+	if err != nil { t.Fatalf("reviewMobilePackage: %v",err) }
+	if result["manifest_format"] != "XML" || result["network_security_config_format"] != "XML" {
+		t.Fatalf("unexpected XML parse formats: %#v",result)
+	}
+	observations, ok := result["security_observations"].([]map[string]string)
+	if !ok { t.Fatalf("unexpected mobile observations type: %T",result["security_observations"]) }
+	codes:=make(map[string]bool)
+	for _,item:=range observations { codes[item["code"]]=true }
+	for _,code:=range []string{
+		"ANDROID_DEBUGGABLE_ENABLED","ANDROID_CLEARTEXT_TRAFFIC_ENABLED",
+		"ANDROID_EXPORTED_COMPONENT_WITHOUT_PERMISSION","ANDROID_SENSITIVE_PERMISSION_DECLARED",
+		"ANDROID_NETWORK_CONFIG_CLEARTEXT_ENABLED","ANDROID_USER_CA_TRUST_CONFIGURED",
+	} {
+		if !codes[code] { t.Errorf("expected %s observation, got %v",code,codes) }
 	}
 }
 
