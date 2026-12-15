@@ -43,6 +43,13 @@ const (
 	AgentMessageErrorNotice AgentMessageType = "ERROR_NOTICE"
 )
 
+type AgentRelatedRun struct {
+	AgentRunID string `json:"agent_run_id"`
+	Role string `json:"role"`
+	TaskTitle string `json:"task_title"`
+	Status string `json:"status"`
+}
+
 type AgentMessageInput struct {
 	ProjectID string
 	RuntimeRunID string
