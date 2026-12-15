@@ -23,29 +23,7 @@ var (
 	ErrSkillState = errors.New("Skill state transition is invalid")
 	ErrProjectNotFound = errors.New("Project not found")
 	ErrProjectForbidden = errors.New("Project Skill administration is forbidden")
-	projectIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}package skillruntime
-
-import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"regexp"
-	"strings"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/shihao101/guiche/internal/identity"
-)
-
-var (
-	ErrSkillNotFound = errors.New("Skill not found")
-	ErrSkillInvalid = errors.New("Skill document is invalid")
-	ErrSkillConflict = errors.New("Skill name or version already exists")
-	)
+	projectIDPattern = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
 )
 
 type AdminItem struct {
@@ -64,15 +42,15 @@ type AdminItem struct {
 }
 
 type ProjectSkillBinding struct {
-	SkillID string `json:"skill_id"`
-	Name string `json:"name"`
-	Domain string `json:"domain"`
-	GlobalStatus string `json:"global_status"`
-	Version string `json:"version"`
-	ContentHash string `json:"content_hash"`
-	Enabled bool `json:"enabled"`
-	BoundBy string `json:"bound_by,omitempty"`
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+ SkillID string `json:"skill_id"`
+ Name string `json:"name"`
+ Domain string `json:"domain"`
+ GlobalStatus string `json:"global_status"`
+ Version string `json:"version"`
+ ContentHash string `json:"content_hash"`
+ Enabled bool `json:"enabled"`
+ BoundBy string `json:"bound_by,omitempty"`
+ UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 type Admin struct { pool *pgxpool.Pool }
@@ -263,96 +241,46 @@ func (a *Admin) SetAgentProfileSkills(ctx context.Context,profileID string,names
 	return nil
 }
 
-
-// ListProjectBindings returns the managed Skill catalog with explicit Project
-// enablement state. A missing binding is represented as enabled=false.
 func (a *Admin) ListProjectBindings(ctx context.Context, projectID string) ([]ProjectSkillBinding, error) {
-	if !projectIDPattern.MatchString(projectID) { return nil, ErrProjectNotFound }
-	var exists bool
-	if err := a.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)`, projectID).Scan(&exists); err != nil { return nil, err }
-	if !exists { return nil, ErrProjectNotFound }
-
-	rows, err := a.pool.Query(ctx, `
-		SELECT s.id::text,s.name,s.domain,s.status,COALESCE(v.version,''),COALESCE(v.content_hash,''),
-		       COALESCE(b.enabled,FALSE),COALESCE(b.bound_by::text,''),b.updated_at
-		FROM skills s
-		LEFT JOIN skill_versions v ON v.id=s.current_version_id
-		LEFT JOIN project_skill_bindings b ON b.skill_id=s.id AND b.project_id=$1
-		WHERE s.source_type='USER_GLOBAL'
-		ORDER BY s.domain,s.name
-	`, projectID)
-	if err != nil { return nil, fmt.Errorf("list Project Skill bindings: %w", err) }
-	defer rows.Close()
-	items := make([]ProjectSkillBinding, 0)
-	for rows.Next() {
-		var item ProjectSkillBinding
-		if err := rows.Scan(&item.SkillID,&item.Name,&item.Domain,&item.GlobalStatus,&item.Version,&item.ContentHash,&item.Enabled,&item.BoundBy,&item.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("scan Project Skill binding: %w", err)
-		}
-		items = append(items,item)
-	}
-	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate Project Skill bindings: %w", err) }
-	return items,nil
+ if !projectIDPattern.MatchString(projectID) { return nil, ErrProjectNotFound }
+ var exists bool
+ if err := a.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)", projectID).Scan(&exists); err != nil { return nil, err }
+ if !exists { return nil, ErrProjectNotFound }
+ rows, err := a.pool.Query(ctx, "SELECT s.id::text,s.name,s.domain,s.status,COALESCE(v.version,''),COALESCE(v.content_hash,''),COALESCE(b.enabled,FALSE),COALESCE(b.bound_by::text,''),b.updated_at FROM skills s LEFT JOIN skill_versions v ON v.id=s.current_version_id LEFT JOIN project_skill_bindings b ON b.skill_id=s.id AND b.project_id=$1 WHERE s.source_type='USER_GLOBAL' ORDER BY s.domain,s.name", projectID)
+ if err != nil { return nil, fmt.Errorf("list Project Skill bindings: %w", err) }
+ defer rows.Close()
+ items := make([]ProjectSkillBinding, 0)
+ for rows.Next() {
+  var item ProjectSkillBinding
+  if err := rows.Scan(&item.SkillID,&item.Name,&item.Domain,&item.GlobalStatus,&item.Version,&item.ContentHash,&item.Enabled,&item.BoundBy,&item.UpdatedAt); err != nil { return nil, fmt.Errorf("scan Project Skill binding: %w",err) }
+  items = append(items,item)
+ }
+ if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate Project Skill bindings: %w",err) }
+ return items,nil
 }
 
-// SetProjectBinding changes only Project-level enablement. Managed Skills must
-// be globally ACTIVE and have a VALID current version before they can be bound.
 func (a *Admin) SetProjectBinding(ctx context.Context, projectID, skillID, actorUserID string, enabled bool) error {
-	if !projectIDPattern.MatchString(projectID) { return ErrProjectNotFound }
-	if !projectIDPattern.MatchString(skillID) { return ErrSkillNotFound }
-	if !projectIDPattern.MatchString(actorUserID) { return ErrSkillState }
-
-	tx, err := a.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil { return err }
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	var lockedProjectID string
-	err = tx.QueryRow(ctx, `SELECT id::text FROM projects WHERE id=$1 FOR KEY SHARE`, projectID).Scan(&lockedProjectID)
-	if errors.Is(err, pgx.ErrNoRows) { return ErrProjectNotFound }
-	if err != nil { return fmt.Errorf("lock Project for Skill binding: %w", err) }
-
-	var canManage bool
-	err = tx.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM projects p
-			WHERE p.id=$2 AND (
-				EXISTS (
-					SELECT 1 FROM workspace_members wm
-					JOIN role_permissions rp ON rp.role_id=wm.role_id
-					JOIN permissions permission ON permission.id=rp.permission_id
-					WHERE wm.workspace_id=p.workspace_id AND wm.user_id=$1
-					  AND wm.status='ACTIVE' AND permission.permission_key='project.manage'
-				)
-				OR EXISTS (
-					SELECT 1 FROM project_members pm
-					JOIN role_permissions rp ON rp.role_id=pm.role_id
-					JOIN permissions permission ON permission.id=rp.permission_id
-					WHERE pm.project_id=p.id AND pm.user_id=$1
-					  AND pm.status='ACTIVE' AND permission.permission_key='project.manage'
-				)
-			)
-		)
-	`, actorUserID, projectID).Scan(&canManage)
-	if err != nil { return fmt.Errorf("verify Project Skill management permission: %w",err) }
-	if !canManage { return ErrProjectForbidden }
-	var sourceType, status, validatorStatus string
-	err = tx.QueryRow(ctx, `
-		SELECT s.source_type,s.status,COALESCE(v.validator_status,'')
-		FROM skills s LEFT JOIN skill_versions v ON v.id=s.current_version_id
-		WHERE s.id=$1 FOR UPDATE OF s
-	`, skillID).Scan(&sourceType,&status,&validatorStatus)
-	if errors.Is(err, pgx.ErrNoRows) { return ErrSkillNotFound }
-	if err != nil { return fmt.Errorf("lock Skill for Project binding: %w", err) }
-	if sourceType != "USER_GLOBAL" { return ErrSkillState }
-	if enabled && (status != "ACTIVE" || validatorStatus != "VALID") { return ErrSkillState }
-
-	_, err = tx.Exec(ctx, `
-		INSERT INTO project_skill_bindings(project_id,skill_id,enabled,bound_by)
-		VALUES($1,$2,$3,$4)
-		ON CONFLICT(project_id,skill_id) DO UPDATE
-		SET enabled=EXCLUDED.enabled,bound_by=EXCLUDED.bound_by,updated_at=NOW()
-	`, projectID, skillID, enabled, actorUserID)
-	if err != nil { return fmt.Errorf("persist Project Skill binding: %w", err) }
-	if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit Project Skill binding: %w", err) }
-	return nil
+ if !projectIDPattern.MatchString(projectID) { return ErrProjectNotFound }
+ if !projectIDPattern.MatchString(skillID) || !projectIDPattern.MatchString(actorUserID) { return ErrSkillState }
+ tx, err := a.pool.BeginTx(ctx, pgx.TxOptions{})
+ if err != nil { return err }
+ defer func() { _ = tx.Rollback(ctx) }()
+ var exists bool
+ err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)", projectID).Scan(&exists)
+ if err != nil { return fmt.Errorf("check Project for Skill binding: %w",err) }
+ if !exists { return ErrProjectNotFound }
+ var canManage bool
+ err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM projects p WHERE p.id=$2 AND (EXISTS (SELECT 1 FROM workspace_members wm JOIN role_permissions rp ON rp.role_id=wm.role_id JOIN permissions permission ON permission.id=rp.permission_id WHERE wm.workspace_id=p.workspace_id AND wm.user_id=$1 AND wm.status='ACTIVE' AND permission.permission_key='project.manage') OR EXISTS (SELECT 1 FROM project_members pm JOIN role_permissions rp ON rp.role_id=pm.role_id JOIN permissions permission ON permission.id=rp.permission_id WHERE pm.project_id=p.id AND pm.user_id=$1 AND pm.status='ACTIVE' AND permission.permission_key='project.manage')))", actorUserID, projectID).Scan(&canManage)
+ if err != nil { return fmt.Errorf("verify Project Skill management permission: %w",err) }
+ if !canManage { return ErrProjectForbidden }
+ var sourceType,status,validatorStatus string
+ err = tx.QueryRow(ctx, "SELECT s.source_type,s.status,COALESCE(v.validator_status,'') FROM skills s LEFT JOIN skill_versions v ON v.id=s.current_version_id WHERE s.id=$1 FOR UPDATE OF s", skillID).Scan(&sourceType,&status,&validatorStatus)
+ if errors.Is(err,pgx.ErrNoRows) { return ErrSkillNotFound }
+ if err != nil { return fmt.Errorf("lock Skill for Project binding: %w",err) }
+ if sourceType != "USER_GLOBAL" { return ErrSkillState }
+ if enabled && (status != "ACTIVE" || validatorStatus != "VALID") { return ErrSkillState }
+ _, err = tx.Exec(ctx, "INSERT INTO project_skill_bindings(project_id,skill_id,enabled,bound_by) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,skill_id) DO UPDATE SET enabled=EXCLUDED.enabled,bound_by=EXCLUDED.bound_by,updated_at=NOW()", projectID,skillID,enabled,actorUserID)
+ if err != nil { return fmt.Errorf("persist Project Skill binding: %w",err) }
+ if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit Project Skill binding: %w",err) }
+ return nil
 }
