@@ -58,8 +58,8 @@ type agentMessageCall struct {
 	ContentSchema string `json:"content_schema"`
 	Content map[string]any `json:"content"`
 	TrustClassification map[string]any `json:"trust_classification"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"
-	ExpiresInSeconds int `json:"expires_in_seconds,omitempty"
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	ExpiresInSeconds int `json:"expires_in_seconds,omitempty"`
 }
 
 type agentDelegationCall struct {
