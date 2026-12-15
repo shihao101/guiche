@@ -51,6 +51,18 @@ async function mockBackend(page: Page, failFirstLogin = false) {
       ] } }) });
       return;
     }
+    if (pathname === "/api/v1/admin/tools") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "20000000-0000-4000-8000-000000000001", tool_key: "builtin.kali.nmap_tcp_fingerprint", name: "Kali TCP Fingerprint", description: "Digest-pinned Kali network fingerprint tool.", category: "NETWORK", enabled: true, version_id: "20000000-0000-4000-8000-000000000002", version: "1.0.0", image_reference: "registry.example/guiche/kali@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", image_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version_status: "ACTIVE", effect_class: "NETWORK_READ", risk_class: "R1" }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/tool-deployments") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "30000000-0000-4000-8000-000000000001", tool_id: "20000000-0000-4000-8000-000000000001", tool_key: "builtin.kali.nmap_tcp_fingerprint", tool_name: "Kali TCP Fingerprint", tool_version_id: "20000000-0000-4000-8000-000000000002", version: "1.0.0", status: "HEALTHCHECKING", image_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", last_error: "", updated_at: new Date().toISOString() }
+      ] } }) });
+      return;
+    }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
   });
   return {
@@ -87,6 +99,11 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await page.getByLabel("搜索 Capability / Tool").fill("api.schema_review");
   await expect(page.getByText("API Schema Review")).toBeVisible();
   await expect(page.getByText("Kali TCP Fingerprint")).toHaveCount(0);
+  await page.getByLabel("搜索 Capability / Tool").fill("");
+  const healthcheckingTool = page.locator(".capability-card").filter({ hasText: "builtin.kali.nmap_tcp_fingerprint" });
+  const healthcheckingButton = healthcheckingTool.getByRole("button", { name: "Executor 健康检查中…" });
+  await expect(healthcheckingButton).toBeVisible();
+  await expect(healthcheckingButton).toBeDisabled();
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();

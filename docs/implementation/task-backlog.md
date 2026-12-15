@@ -321,3 +321,7 @@
 - [x] 将 Migration 000037 纳入嵌入迁移数量和顺序校验。
 - [x] 扩展过期 Tool 操作 PostgreSQL 测试，分别断言 UNINSTALL_FAILED 与 HEALTHCHECK_FAILED，不再只验证 FAILED 终态。
 - [ ] 新增测试由最新 GitHub Actions 验证；浏览器端完整 Runtime Run 真实执行流程仍未完成。
+
+
+- [x] Playwright 浏览器回归：服务端部署状态为 HEALTHCHECKING 时，Tool 管理页面显示健康检查中并禁用重复操作按钮。
+- [ ] 使用真实 API / Executor 的完整 Runtime Run 页面浏览器流程仍需单独验收。
