@@ -13,6 +13,7 @@ import (
 type agentDelegationRuntimeRepository interface {
 	ProposeAgentDelegation(context.Context, AgentDelegationProposal) (AgentDelegation, error)
 	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
+	RejectAgentDelegation(context.Context, string, string, string, string) error
 	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
 }
 
@@ -49,6 +50,7 @@ func (w *AgentTaskWorker) createAgentDelegations(
 		}
 		delegation, err = repository.AcceptAgentDelegation(ctx, task.Run.ProjectID, task.Run.ID, delegation.ID)
 		if err != nil {
+			_ = repository.RejectAgentDelegation(ctx, task.Run.ProjectID, task.Run.ID, delegation.ID, safeSummary(err.Error()))
 			blocked = appendUnique(blocked, "Specialist delegation could not be materialized: "+safeSummary(err.Error()))
 			continue
 		}
