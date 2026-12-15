@@ -79,7 +79,8 @@ func (r *PostgresRepository) claimNextGenerationJob(ctx context.Context,workerID
 		   OR (status IN ('SNAPSHOTTING','COMPOSING','VALIDATING','RENDERING','STORING')
 		       AND (lease_expires_at IS NULL OR lease_expires_at<NOW()))
 		ORDER BY created_at,id
-		FOR UPDATE SKIP LOCKED LIMIT 1
+		LIMIT 1
+		FOR UPDATE SKIP LOCKED
 	`).Scan(&id)
 	if errors.Is(err,pgx.ErrNoRows){return nil,nil}
 	if err!=nil{return nil,fmt.Errorf("select report generation job: %w",err)}
