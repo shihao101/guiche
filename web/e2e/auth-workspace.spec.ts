@@ -40,6 +40,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       return;
     }
     if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.endsWith("/runs") && request.method() === "GET") {
+      console.log("[runtime-fixture] intercepted Run list", normalizedPath);
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
         { id: "60000000-0000-4000-8000-000000000001", project_id: "50000000-0000-4000-8000-000000000002",
           engagement_id: "50000000-0000-4000-8000-000000000003", owner_user_id: user.id, source_type: "USER_COMMAND",
@@ -49,6 +50,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       return;
     }
     if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.includes("/runs/") && normalizedPath.endsWith("/execution") && request.method() === "GET") {
+      console.log("[runtime-fixture] intercepted execution snapshot", normalizedPath);
       const createdAt = "2026-12-15T12:00:30Z";
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
         run_id: "60000000-0000-4000-8000-000000000001", plan_revisions: [], tasks: [], delegations: [], tool_runs: [], evidence: [], findings: [], coverage: [],

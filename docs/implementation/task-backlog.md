@@ -504,3 +504,5 @@
 
 - [x] 将 Runtime mock fixture 路由匹配改为基于规范化 pathname 的项目 Run/Execution 路径模式，兼容尾部斜杠；测试额外确认 RuntimeRunManager 的“最近运行”区域已挂载。
 - [ ] 验证 Runtime Agent Message/Checkpoint mock UI 测试在统一 mockBackend 中成功读取 Run 列表与执行快照。
+
+- [x] 为 Agent snapshot mock route 增加明确的 intercepted Run/Execution 日志，定位最近运行列表未加载的真实请求路径与 fixture 命中情况。
