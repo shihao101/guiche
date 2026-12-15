@@ -15,6 +15,10 @@ type runtimeRunListRepository interface {
 	ListRuns(context.Context, string, string) ([]runtime.RuntimeRun, error)
 }
 
+type runtimeExecutionSnapshotRepository interface {
+	GetRunExecutionSnapshot(context.Context, string, string) (runtime.RuntimeExecutionSnapshot, error)
+}
+
 type runtimeRoutes struct {
 	authentication *auth.Service
 	repository     runtime.Repository
@@ -32,6 +36,7 @@ func registerRuntimeRoutes(mux *http.ServeMux, authentication *auth.Service, rep
 	routes := &runtimeRoutes{authentication: authentication, repository: repository, logger: logger}
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/engagements/{engagementID}/runs", routes.startRun)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs/{runID}", routes.getRun)
+	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs/{runID}/execution", routes.getRunExecution)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs", routes.listRuns)
 }
 
@@ -93,6 +98,32 @@ func (h *runtimeRoutes) getRun(w http.ResponseWriter, r *http.Request) {
 	}
 	writeAPIJSON(w, http.StatusOK, map[string]any{
 		"data": run,
+		"meta": requestMeta(r),
+	})
+}
+
+func (h *runtimeRoutes) getRunExecution(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.session(w, r, false)
+	if !ok {
+		return
+	}
+	projectID, runID := r.PathValue("projectID"), r.PathValue("runID")
+	if _, err := h.repository.GetRun(r.Context(), session.UserID, projectID, runID); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	repository, ok := h.repository.(runtimeExecutionSnapshotRepository)
+	if !ok {
+		writeAPIError(w, http.StatusNotImplemented, "FEATURE_UNAVAILABLE", "Runtime 执行详情暂不可用", r)
+		return
+	}
+	snapshot, err := repository.GetRunExecutionSnapshot(r.Context(), projectID, runID)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, map[string]any{
+		"data": snapshot,
 		"meta": requestMeta(r),
 	})
 }
