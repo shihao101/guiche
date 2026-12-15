@@ -10,7 +10,7 @@ const starter=`---
 name: custom-web-review
 description: Review authorized web assessment evidence and identify missing validation.
 domain: WEB
-capability: web.passive_review
+capability: web.passive_surface_review
 version: 1.0.0
 ---
 
