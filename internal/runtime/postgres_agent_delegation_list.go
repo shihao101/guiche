@@ -13,7 +13,11 @@ func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, 
 		return nil, ErrAgentCollaborationInvalid
 	}
 	rows, err := r.pool.Query(ctx, agentDelegationSelect+`
-		WHERE project_id=$1 AND runtime_run_id=$2 AND parent_agent_run_id=$3
+		WHERE project_id=$1 AND runtime_run_id=$2 AND parent_agent_run_id IN (
+			SELECT id FROM agent_runs WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION
+			SELECT resumes_agent_run_id FROM agent_runs WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2 AND resumes_agent_run_id IS NOT NULL
+		)
 		ORDER BY created_at,id
 	`, projectID, runtimeRunID, parentAgentRunID)
 	if err != nil {
