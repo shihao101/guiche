@@ -81,7 +81,7 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 	delay := config.RestartMinDelay
 	for {
 		if err := ctx.Err(); err != nil {
-			_ = repository.SetWorkerInstanceStatus(workerStatusContext(), config.WorkerID, "STOPPED", "", "")
+			setWorkerStatusDetached(repository, config.WorkerID, "STOPPED", "", "")
 			return err
 		}
 		if err := repository.SetWorkerInstanceStatus(ctx, config.WorkerID, "HEALTHY", "", ""); err != nil {
@@ -111,7 +111,7 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 		case heartbeatErr := <-heartbeatErrors:
 			cancelRun()
 			<-runResult
-			_ = repository.SetWorkerInstanceStatus(workerStatusContext(), config.WorkerID, "FAILED", "WORKER_HEARTBEAT_FAILED", heartbeatErr.Error())
+			setWorkerStatusDetached(repository, config.WorkerID, "FAILED", "WORKER_HEARTBEAT_FAILED", heartbeatErr.Error())
 			return fmt.Errorf("worker instance heartbeat lost: %w", heartbeatErr)
 		case runErr := <-runResult:
 			cancelRun()
@@ -149,10 +149,10 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 	}
 }
 
-func workerStatusContext() context.Context {
+func setWorkerStatusDetached(repository WorkerLifecycleRepository, workerID, status, errorCode, errorSummary string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return ctx
+	_ = repository.SetWorkerInstanceStatus(ctx, workerID, status, errorCode, errorSummary)
 }
 
 func takeWorkerHeartbeatError(errors <-chan error) error {
