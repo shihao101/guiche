@@ -256,3 +256,11 @@
 - Kali TCP fingerprinting now exposes two reviewed AI-selectable profiles: `tcp-top100` (default) and `tcp-top1000` (broader TCP port coverage with a longer fixed host timeout). The Agent can select only the profile identifier; executable, flags, target, port expression, retry count and timeout remain Go-controlled.
 - Unknown profile values and arbitrary command/flag strings are rejected before Executor invocation. The exact authorized single-host target and existing DNS pinning / excluded-scope checks remain unchanged.
 - Added static unit coverage for profile-to-argv mapping, handler enum validation and Manager propagation/result metadata. Local build/tests were not run by request; latest branch Actions must verify the pushed HEAD.
+
+## 2026-12-15 Web TCP fingerprint Skill integration（Migration 000042）
+
+- 新增 source-controlled 内置 Skill `web-tcp-service-fingerprint`，只在 WEB Specialist 已获准 `web.tcp_service_fingerprint` 时注入模型上下文。
+- 指引明确 `tcp-top100` 默认、`tcp-top1000` 按预算/覆盖需要选择；仅传固定 profile 标识，不允许模型提供 Nmap flags、端口表达式、脚本或命令。
+- 保留单一已授权目标、DNS 单 IPv4 pinning、INCLUDE/EXCLUDE 校验、固定重试/超时/资源限制。Skill 是指导文本，不授予授权，不代替 Policy Engine。
+- Migration 000042 仅向 WEB_SECURITY_SPECIALIST 的 allowed_skills 幂等添加该 Skill；down migration 仅移除此条目并保留其他 Skills。
+- 更新内置 Skill 数量、Migration 数量和 PostgreSQL 集成断言；未运行本地构建/测试，等待最新 HEAD Actions。
