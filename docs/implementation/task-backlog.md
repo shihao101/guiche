@@ -214,3 +214,13 @@
 - [x] 修复 Agent Delegation 幂等重试顺序：相同 delegation_key 的请求现在先读取原有委派与预算预留，再进行新增预算检查，避免第一次请求已经预留最后一个并发槽位后，重试请求反而被自己的预留额度拒绝。
 - [x] PostgreSQL 18 集成测试覆盖相同委派提案重放后返回同一 Delegation ID，以及不同提案仍因并发额度耗尽而被拒绝。
 - [ ] 最新 HEAD Go / PostgreSQL 18 CI 验证。
+
+
+## 2026-12-15 追加研发记录：委派幂等顺序修复与多代谱系验收
+
+- [x] PostgreSQL 18 Run #1034（提交 fc06d47）已验证 Parent max_concurrency=1 时第二个子委派因预算耗尽被拒绝；Go / Python / Web / PostgreSQL 18 四项成功。
+- [x] 对 Run #1037 的 PostgreSQL 失败进行日志定位：相同委派重试测试暴露幂等查询虽然已添加，但插入位置仍在预算检查之后，导致原有并发预留先被扣除后，重试仍被拒绝。
+- [x] 将 delegation_key 幂等查询移动到剩余资源预算检查之前；保留 Parent Agent / Task / Run 状态、Capability、Target 和祖先循环检查。
+- [x] 扩展 PostgreSQL 18 集成测试：同一委派重放必须返回相同 Delegation ID；不同提案仍必须因并发额度耗尽被拒绝。
+- [x] 扩展多代 Agent 委派集成测试：激活 Child Agent，创建第二代专家 Profile，验证 Grandchild Delegation 的 depth=2 与 parent_delegation_id 真实持久化。
+- [ ] 最新 HEAD 的 Go / PostgreSQL 18 集成测试结果；Run #1037 的失败仅针对当时的幂等重试实现，修复已提交，待新运行验证。

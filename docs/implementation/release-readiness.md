@@ -76,3 +76,10 @@
 - [x] 同一委派请求幂等重放复用已有 Delegation 和原预算预留。
 - [ ] 最新 HEAD CI 验证。
 - 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 多代 Agent Delegation
+
+- 并发预算累计扣减已在 Run #1034 验证通过。
+- 委派幂等重试顺序修复、多代 depth=2 谱系集成测试已提交，等待最新 PostgreSQL 18 Actions。
+- 发布状态仍为 NOT READY。
