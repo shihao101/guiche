@@ -597,7 +597,7 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	if len(activeDelegationIDs)>0 {
 		if _,err:=tx.Exec(ctx,`
 			UPDATE agent_delegations SET status='CANCELLED',
-			    result_summary=jsonb_build_object('status','CANCELLED','summary',$4),
+			    result_summary=jsonb_build_object('status','CANCELLED','summary',$4::text),
 			    error_code='DELEGATION_CANCELLED',error_summary=$4,
 			    completed_at=NOW(),reserved_budget='{}'::jsonb
 			WHERE id=ANY($1::uuid[]) AND project_id=$2 AND runtime_run_id=$3
