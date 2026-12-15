@@ -892,6 +892,54 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
 	}
 
+	// Explicit NACK uses a fenced lease and exponential delay; no worker can immediately hot-loop.
+	nackCorrelationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	nackInput := messageInput
+	nackInput.CorrelationID = nackCorrelationID
+	nackInput.IdempotencyKey = "runtime-agent-message-nack-backoff-001"
+	nackInput.Content = json.RawMessage(`{"summary":"exercise explicit retry backoff","evidence_refs":[]}`)
+	nackMessage, err := repository.SendAgentMessage(ctx, nackInput)
+	if err != nil { t.Fatalf("send NACK backoff message: %v", err) }
+	nackDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, "nack-worker-a", 1)
+	if err != nil || len(nackDelivery) != 1 || nackDelivery[0].ID != nackMessage.ID { t.Fatalf("claim NACK message: %+v error=%v", nackDelivery, err) }
+	if err := repository.NackAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, nackMessage.ID, "nack-worker-a", nackDelivery[0].LeaseGeneration, "MODEL_TEMPORARY_FAILURE", "temporary model gateway error"); err != nil { t.Fatalf("NACK failed message: %v", err) }
+	if immediate, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, "nack-worker-b", 1); err != nil || len(immediate) != 0 { t.Fatalf("message bypassed retry backoff: %+v error=%v", immediate, err) }
+	if _, err := pool.Exec(ctx, "UPDATE agent_messages SET lease_until=NOW()-INTERVAL '1 second' WHERE id=$1", nackMessage.ID); err != nil { t.Fatal(err) }
+	nackRedelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, "nack-worker-b", 1)
+	if err != nil || len(nackRedelivery) != 1 || nackRedelivery[0].ID != nackMessage.ID || nackRedelivery[0].Attempts != 2 || nackRedelivery[0].LeaseGeneration != 2 { t.Fatalf("NACK message did not redeliver with a new fenced lease: %+v error=%v", nackRedelivery, err) }
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, nackMessage.ID, "nack-worker-b", nackRedelivery[0].LeaseGeneration); err != nil { t.Fatalf("acknowledge NACK redelivery: %v", err) }
+
+	// Multi-worker pressure: 12 competing workers claim 24 messages in batches of two.
+	const pressureMessages, pressureWorkers = 24, 12
+	for index := 0; index < pressureMessages; index++ {
+		correlation, idErr := identity.NewUUID(); if idErr != nil { t.Fatal(idErr) }
+		input := messageInput; input.CorrelationID = correlation
+		input.IdempotencyKey = fmt.Sprintf("runtime-agent-message-pressure-%03d", index)
+		input.Content = json.RawMessage(fmt.Sprintf(`{"summary":"pressure message %d","evidence_refs":[]}`, index))
+		if _, sendErr := repository.SendAgentMessage(ctx, input); sendErr != nil { t.Fatalf("persist pressure message %d: %v", index, sendErr) }
+	}
+	pressureStart := make(chan struct{})
+	type pressureResult struct { worker string; messages []AgentMessage; err error }
+	pressureResults := make(chan pressureResult, pressureWorkers)
+	var pressureWG sync.WaitGroup
+	for workerIndex := 0; workerIndex < pressureWorkers; workerIndex++ {
+		worker := fmt.Sprintf("pressure-worker-%02d", workerIndex)
+		pressureWG.Add(1)
+		go func() { defer pressureWG.Done(); <-pressureStart; messages, receiveErr := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, worker, 2); pressureResults <- pressureResult{worker: worker, messages: messages, err: receiveErr} }()
+	}
+	close(pressureStart); pressureWG.Wait(); close(pressureResults)
+	claimed := make(map[string]string, pressureMessages)
+	for result := range pressureResults {
+		if result.err != nil { t.Fatalf("multi-worker mailbox pressure claim by %s: %v", result.worker, result.err) }
+		for _, message := range result.messages { if previous, exists := claimed[message.ID]; exists { t.Fatalf("message %s claimed by both %s and %s", message.ID, previous, result.worker) }; claimed[message.ID] = result.worker }
+	}
+	if len(claimed) != pressureMessages { t.Fatalf("multi-worker pressure claimed %d/%d messages; workers must not lose mailbox work", len(claimed), pressureMessages) }
+	for messageID, worker := range claimed {
+		var generation int64
+		if err := pool.QueryRow(ctx, "SELECT lease_generation FROM agent_messages WHERE id=$1", messageID).Scan(&generation); err != nil { t.Fatal(err) }
+		if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, messageID, worker, generation); err != nil { t.Fatalf("acknowledge pressure message %s: %v", messageID, err) }
+	}
 	concurrentCorrelationID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	concurrentInput := messageInput
