@@ -62,8 +62,12 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 			SELECT EXISTS (
 				SELECT 1 FROM agent_delegations
 				WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
-				  AND parent_agent_run_id IN ($4,$5)
-				  AND (child_agent_run_id IS NULL OR child_agent_run_id IN ($4,$5))
+				  AND parent_agent_run_id IN ($4,$5,
+				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$4),
+				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$5))
+				  AND (child_agent_run_id IS NULL OR child_agent_run_id IN ($4,$5,
+				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$4),
+				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$5)))
 			)
 		`, input.DelegationID, input.ProjectID, input.RuntimeRunID,
 			input.SenderAgentRunID, input.ReceiverAgentRunID).Scan(&related); err != nil {
