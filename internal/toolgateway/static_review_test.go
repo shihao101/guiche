@@ -2,7 +2,6 @@ package toolgateway
 
 import (
 	"archive/zip"
-	"fmt"
 	"bytes"
 	"strings"
 	"testing"
@@ -190,6 +189,26 @@ func TestReviewMobilePackageExtractsBoundedAndroidManifestSecurityObservations(t
 		"ANDROID_EXPORTED_COMPONENT_WITHOUT_PERMISSION","ANDROID_SENSITIVE_PERMISSION_DECLARED",
 		"ANDROID_NETWORK_CONFIG_CLEARTEXT_ENABLED","ANDROID_USER_CA_TRUST_CONFIGURED",
 	} {
+		if !codes[code] { t.Errorf("expected %s observation, got %v",code,codes) }
+	}
+}
+
+func TestReviewMobilePackageExtractsIOSAppTransportSecurityMetadata(t *testing.T) {
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	plist := `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.example.app</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict></dict></plist>`
+	file, err := writer.Create("Payload/Test.app/Info.plist")
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write([]byte(plist)); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	result, err := reviewMobilePackage(evidence.Record{Title:"synthetic.ipa",ContentType:"application/octet-stream"},buffer.Bytes())
+	if err != nil { t.Fatalf("reviewMobilePackage: %v",err) }
+	if result["manifest_format"] != "XML_PLIST" { t.Fatalf("manifest format = %#v",result["manifest_format"]) }
+	observations, ok := result["security_observations"].([]map[string]string)
+	if !ok { t.Fatalf("unexpected iOS observations type: %T",result["security_observations"]) }
+	codes:=make(map[string]bool)
+	for _,item:=range observations { codes[item["code"]]=true }
+	for _,code:=range []string{"IOS_ATS_ARBITRARY_LOADS_ENABLED","IOS_ATS_WEB_CONTENT_ARBITRARY_LOADS_ENABLED"} {
 		if !codes[code] { t.Errorf("expected %s observation, got %v",code,codes) }
 	}
 }
