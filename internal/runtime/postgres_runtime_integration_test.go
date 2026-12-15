@@ -557,6 +557,14 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if !containsAgentDelegationRole(eligibleRoles, childRole) {
 		t.Fatalf("new project-scoped specialist was not exposed to its parent: %+v", eligibleRoles)
 	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE task_budgets
+		SET max_duration_seconds=900,max_iterations=4,max_tool_calls=12,
+		    max_model_calls=8,max_retries=2,max_concurrency=1,max_output_bytes=1048576
+		WHERE task_id=$1 AND project_id=$2
+	`, secondAgentLease.TaskID, createdProject.ID); err != nil {
+		t.Fatalf("prepare deterministic parent delegation budget: %v", err)
+	}
 	delegation, err := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
 		ParentAgentRunID: secondAgentLease.AgentRunID, ParentTaskID: secondAgentLease.TaskID,
@@ -573,6 +581,24 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		CompletionCriteria: []string{"Return an evidence-linked specialist summary."},
 	})
 	if err != nil { t.Fatalf("propose bounded specialist delegation: %v", err) }
+	overbooked, overbookErr := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		ParentAgentRunID: secondAgentLease.AgentRunID, ParentTaskID: secondAgentLease.TaskID,
+		ChildRole: childRole,
+		Objective: "Independently inspect the same authorization boundary as a concurrent second specialist.",
+		RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
+		TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
+		ContextReferences: []map[string]any{},
+		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+		ProposedBudget: map[string]int64{
+			"max_duration_seconds": 1, "max_iterations": 1, "max_tool_calls": 1,
+			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 1,
+		},
+		CompletionCriteria: []string{"Return an independent evidence-linked summary."},
+	})
+	if !errors.Is(overbookErr, ErrAgentDelegationBudget) {
+		t.Fatalf("second concurrent child delegation error = %v, want ErrAgentDelegationBudget; unexpected proposal=%+v", overbookErr, overbooked)
+	}
 	acceptedDelegation, err := repository.AcceptAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID)
 	if err != nil { t.Fatalf("materialize delegated child Task: %v", err) }
 	if acceptedDelegation.Status != "ACCEPTED" || acceptedDelegation.ChildTaskID == "" {
