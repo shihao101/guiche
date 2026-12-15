@@ -849,14 +849,23 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load Runtime execution snapshot with Agent messages: %v", err)
 	}
-	if len(messageSnapshot.Messages) != 1 ||
-		messageSnapshot.Messages[0].ID != sentMessage.ID ||
-		messageSnapshot.Messages[0].SenderAgentRunID != childLease.AgentRunID ||
-		messageSnapshot.Messages[0].ReceiverAgentRunID != secondAgentLease.AgentRunID ||
-		messageSnapshot.Messages[0].Status != "ACKNOWLEDGED" ||
-		messageSnapshot.Messages[0].Content["summary"] != "The prior lease observed a schema parsing limitation." ||
-		messageSnapshot.Messages[0].TrustClassification["claims"] != "UNVERIFIED" {
-		t.Fatalf("Runtime execution snapshot did not preserve Agent message timeline: %+v", messageSnapshot.Messages)
+	if len(messageSnapshot.Messages) != 2 {
+		t.Fatalf("Runtime execution snapshot message count=%d, want original parent-child and peer messages: %+v",len(messageSnapshot.Messages),messageSnapshot.Messages)
+	}
+	foundParentChildMessage:=false
+	for _, snapshotMessage:=range messageSnapshot.Messages {
+		if snapshotMessage.ID!=sentMessage.ID { continue }
+		foundParentChildMessage=true
+		if snapshotMessage.SenderAgentRunID!=childLease.AgentRunID ||
+			snapshotMessage.ReceiverAgentRunID!=secondAgentLease.AgentRunID ||
+			snapshotMessage.Status!="ACKNOWLEDGED" ||
+			snapshotMessage.Content["summary"]!="The prior lease observed a schema parsing limitation." ||
+			snapshotMessage.TrustClassification["claims"]!="UNVERIFIED" {
+			t.Fatalf("Runtime execution snapshot corrupted parent-child Agent message provenance: %+v",snapshotMessage)
+		}
+	}
+	if !foundParentChildMessage {
+		t.Fatalf("Runtime execution snapshot omitted parent-child Agent message %s: %+v",sentMessage.ID,messageSnapshot.Messages)
 	}
 	redeliveryCorrelationID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
