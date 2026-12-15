@@ -155,6 +155,8 @@ func (h *reportingRoutes) writeReportingError(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "报告资源不存在或不可访问", r)
 	case errors.Is(err, reporting.ErrInvalidInput):
 		writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "报告参数无效", r)
+	case errors.Is(err, reporting.ErrIdempotencyConflict):
+		writeAPIError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "该幂等键已用于不同的报告请求，请重新提交", r)
 	case errors.Is(err, reporting.ErrUnsupportedFormat):
 		writeAPIError(w, http.StatusUnprocessableEntity, "REPORT_FORMAT_UNSUPPORTED", "当前版本尚未实现所选报告格式", r)
 	case errors.Is(err, reporting.ErrArtifactNotReady):

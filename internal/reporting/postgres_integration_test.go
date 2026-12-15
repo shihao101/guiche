@@ -18,6 +18,8 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/migrations"
+
+	"errors"
 )
 
 func TestPostgres18ReportGenerationWorkerProducesImmutableArtifacts(t *testing.T) {
@@ -81,6 +83,29 @@ func TestPostgres18ReportGenerationWorkerProducesImmutableArtifacts(t *testing.T
 		ChangeSummary: "初始报告",
 	})
 	if err != nil { t.Fatalf("queue report generation: %v", err) }
+	duplicate, err := service.Generate(ctx, createdProject.ID, report.ID, admin.User.ID, GenerateInput{
+		Formats: []Format{FormatMarkdown, FormatHTML}, IdempotencyKey: idempotencyKey,
+		ChangeSummary: "初始报告",
+	})
+	if err != nil || duplicate.ID != job.ID {
+		t.Fatalf("identical idempotency retry = %+v, error=%v; want original job %s", duplicate, err, job.ID)
+	}
+	if _, err := service.Generate(ctx, createdProject.ID, report.ID, admin.User.ID, GenerateInput{
+		Formats: []Format{FormatMarkdown}, IdempotencyKey: idempotencyKey,
+		ChangeSummary: "初始报告",
+	}); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("same key with different formats error=%v, want ErrIdempotencyConflict", err)
+	}
+	otherReport, err := service.CreateReport(ctx, createdProject.ID, admin.User.ID, CreateReportInput{
+		ReportType: ReportProject, Title: "另一份报告", Description: "幂等冲突测试", Language: "zh-CN",
+	})
+	if err != nil { t.Fatalf("create second report: %v", err) }
+	if _, err := service.Generate(ctx, createdProject.ID, otherReport.ID, admin.User.ID, GenerateInput{
+		Formats: []Format{FormatMarkdown, FormatHTML}, IdempotencyKey: idempotencyKey,
+		ChangeSummary: "初始报告",
+	}); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("same key for another report error=%v, want ErrIdempotencyConflict", err)
+	}
 
 	worker, err := NewWorker(service, "integration-report-worker", time.Millisecond, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil { t.Fatalf("create report worker: %v", err) }

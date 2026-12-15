@@ -20,6 +20,7 @@ var (
 	ErrUnsupportedFormat = errors.New("report format is not supported by this build")
 	ErrArtifactNotReady = errors.New("report artifact is not ready")
 	ErrArtifactIntegrity = errors.New("report artifact integrity check failed")
+	ErrIdempotencyConflict = errors.New("idempotency key was already used for a different report request")
 )
 
 type PostgresRepository struct { pool *pgxpool.Pool }
@@ -99,16 +100,41 @@ func (r *PostgresRepository) CreateGenerationJob(ctx context.Context, projectID,
 	tx, err := r.pool.Begin(ctx)
 	if err != nil { return GenerationJob{}, fmt.Errorf("begin report generation request: %w", err) }
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var existingID string
+	// Serialize duplicate submissions for this project/key before checking the
+	// idempotency record. Concurrent requests therefore cannot create two versions.
+	if _, err := tx.Exec(ctx, `
+		SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))
+	`, projectID, input.IdempotencyKey); err != nil {
+		return GenerationJob{}, fmt.Errorf("lock report generation idempotency key: %w", err)
+	}
+	var existingID, existingReportID, existingUserID, existingChangeSummary string
+	var existingFormatsJSON []byte
 	err = tx.QueryRow(ctx, `
-		SELECT id::text FROM report_generation_jobs
-		WHERE project_id=$1 AND idempotency_key=$2
-	`, projectID, input.IdempotencyKey).Scan(&existingID)
+		SELECT job.id::text, job.report_id::text, job.created_by::text,
+		       job.formats, version.change_summary
+		FROM report_generation_jobs job
+		JOIN report_versions version
+		  ON version.id=job.report_version_id AND version.project_id=job.project_id
+		WHERE job.project_id=$1 AND job.idempotency_key=$2
+	`, projectID, input.IdempotencyKey).Scan(
+		&existingID, &existingReportID, &existingUserID, &existingFormatsJSON, &existingChangeSummary,
+	)
 	if err == nil {
+		var existingFormats []Format
+		if err := json.Unmarshal(existingFormatsJSON, &existingFormats); err != nil {
+			return GenerationJob{}, fmt.Errorf("decode existing idempotency formats: %w", err)
+		}
+		if existingReportID != reportID || existingUserID != userID ||
+			!sameFormats(existingFormats, input.Formats) ||
+			strings.TrimSpace(existingChangeSummary) != strings.TrimSpace(input.ChangeSummary) {
+			return GenerationJob{}, ErrIdempotencyConflict
+		}
 		if err := tx.Commit(ctx); err != nil { return GenerationJob{}, err }
 		return r.GetGenerationJob(ctx, projectID, existingID)
 	}
-	if !errors.Is(err, pgx.ErrNoRows) { return GenerationJob{}, fmt.Errorf("check report generation idempotency: %w", err) }
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return GenerationJob{}, fmt.Errorf("check report generation idempotency: %w", err)
+	}
 	var reportStatus string
 	if err := tx.QueryRow(ctx, `
 		SELECT status FROM reports WHERE id=$1 AND project_id=$2 AND deleted_at IS NULL FOR UPDATE
@@ -144,6 +170,15 @@ func (r *PostgresRepository) CreateGenerationJob(ctx context.Context, projectID,
 	}
 	if err := tx.Commit(ctx); err != nil { return GenerationJob{}, fmt.Errorf("commit report generation request: %w", err) }
 	return r.GetGenerationJob(ctx, projectID, jobID)
+}
+
+
+func sameFormats(left, right []Format) bool {
+	if len(left) != len(right) { return false }
+	for index := range left {
+		if left[index] != right[index] { return false }
+	}
+	return true
 }
 
 func (r *PostgresRepository) GetGenerationJob(ctx context.Context, projectID, jobID string) (GenerationJob, error) {
