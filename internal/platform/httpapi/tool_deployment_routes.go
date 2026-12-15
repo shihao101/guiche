@@ -64,6 +64,8 @@ func (h *toolDeploymentRoutes) install(w http.ResponseWriter,r *http.Request) {
 	if actor=="" { return }
 	item,err:=h.deployments.Install(r.Context(),r.PathValue("toolID"),r.PathValue("versionID"),actor)
 	switch {
+	case errors.Is(err,tooldeployment.ErrDeploymentSuperseded):
+		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_SUPERSEDED","部署操作已被更新的操作取代，请刷新状态后重试",r)
 	case errors.Is(err,tooldeployment.ErrToolNotDeployable):
 		writeAPIError(w,http.StatusConflict,"TOOL_NOT_DEPLOYABLE","该 Tool Version 未启用、非当前活动版本或没有受信任的内置部署 Manifest",r)
 	case errors.Is(err,tooldeployment.ErrDeploymentBusy):
@@ -87,6 +89,8 @@ func (h *toolDeploymentRoutes) uninstall(w http.ResponseWriter,r *http.Request) 
 	if actor=="" { return }
 	item,err:=h.deployments.Uninstall(r.Context(),r.PathValue("toolID"),r.PathValue("versionID"),actor)
 	switch {
+	case errors.Is(err,tooldeployment.ErrDeploymentSuperseded):
+		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_SUPERSEDED","部署操作已被更新的操作取代，请刷新状态后重试",r)
 	case errors.Is(err,tooldeployment.ErrToolNotDeployable):
 		writeAPIError(w,http.StatusConflict,"TOOL_NOT_DEPLOYABLE","该 Tool Version 没有受信任的部署 Manifest",r)
 	case errors.Is(err,tooldeployment.ErrDeploymentBusy):
@@ -109,6 +113,8 @@ func (h *toolDeploymentRoutes) upgrade(w http.ResponseWriter,r *http.Request) {
 	if actor=="" { return }
 	item,err:=h.deployments.Upgrade(r.Context(),r.PathValue("toolID"),r.PathValue("versionID"),actor)
 	switch {
+	case errors.Is(err,tooldeployment.ErrDeploymentSuperseded):
+		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_SUPERSEDED","部署操作已被更新的操作取代，请刷新状态后重试",r)
 	case errors.Is(err,tooldeployment.ErrUpgradeNotAvailable):
 		writeAPIError(w,http.StatusConflict,"TOOL_UPGRADE_NOT_AVAILABLE","没有已安装的旧版本可供升级",r)
 	case errors.Is(err,tooldeployment.ErrToolNotDeployable):
@@ -128,6 +134,8 @@ func (h *toolDeploymentRoutes) health(w http.ResponseWriter,r *http.Request) {
 	if actor=="" { return }
 	item,err:=h.deployments.Healthcheck(r.Context(),r.PathValue("toolID"),r.PathValue("versionID"),actor)
 	switch {
+	case errors.Is(err,tooldeployment.ErrDeploymentSuperseded):
+		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_SUPERSEDED","部署操作已被更新的操作取代，请刷新状态后重试",r)
 	case errors.Is(err,tooldeployment.ErrHealthcheckUnavailable):
 		writeAPIError(w,http.StatusConflict,"TOOL_HEALTHCHECK_UNAVAILABLE","该 Tool 当前没有已安装的部署，不能仅执行健康检查",r)
 	case errors.Is(err,tooldeployment.ErrToolNotDeployable):
