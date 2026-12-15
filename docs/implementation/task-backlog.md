@@ -5,7 +5,7 @@
 - 当前开发分支：`integration/v1.0-consolidated`，HEAD `8809205`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
 - 当前分支 CI Run #815：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队、报告快照/Worker/Markdown+HTML Artifact/下载已在 PG18 集成测试中通过。
 - 当前分支包含 30 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
-- V1.0 仍 NOT READY：Agent 间委派/消息、PDF/DOCX 与 AI 报告叙述、六领域实战、真实 Docker/Kali、浏览器 E2E 未完成。
+- V1.0 仍 NOT READY：Agent 间委派/消息的完整恢复验收、六领域实战、真实 Docker/Kali、浏览器 E2E 未完成。报告当前仅交付 Markdown/HTML。
 
 ## P0：项目工程基线
 
@@ -81,7 +81,7 @@
 2. 增加运行时多轮计划：读取每轮新 Evidence 与 Tool 结果，模型基于未覆盖项提出下一轮计划；按 Profile 的 max_iterations、max_tool_calls、max_model_calls、时间/Token 预算硬限制；去重工具调用并验证 Stop Condition。
 3. 补齐 Skill 动态导入/审核/版本/启停、Manifest 与 Schema 验证、项目级隔离和安全执行策略。当前实现仅覆盖仓库内置 Skill。
 4. 补齐 Coverage 驱动的跨 Task 重新规划、Agent 生命周期、并发调度和租约恢复的 PostgreSQL 18 端到端测试。
-5. 报告生成从上下文 Stub 改为实际 Artifact Renderer，并完成 Snapshot、HTML/PDF/DOCX 和下载鉴权。
+5. 报告生成从上下文 Stub 改为实际 Artifact Renderer，并完成 Snapshot、Markdown/HTML 和下载鉴权。
 6. 按六大领域逐项扩展能力，不得把静态文件解析标记成动态渗透测试通过。
 
 ### 仍需真实环境验证
@@ -106,7 +106,7 @@
 ### 下一批最高优先级
 1. 完成 Agent-to-Agent Parent/Child/Peer Delegation、Messaging、循环检测、深度/预算限制与恢复机制。
 2. 完成 Outbox Publisher、SSE 断线续传与前端活动流 E2E。
-3. 扩展报告 PDF/DOCX、AI 辅助叙述、取消/重试与浏览器 E2E。
+3. 完成 Markdown/HTML 报告取消/重试与浏览器 E2E；PDF/DOCX 已从 V1.0 范围移除。
 4. 六大领域逐个从静态审阅扩展到真实、可复验的能力与 Evidence。
 
 
@@ -123,7 +123,7 @@
 - [x] [GitHub Actions Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192)：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；当前 HEAD `8809205`。
 
 ### 报告模块剩余工作
-- [ ] PDF/DOCX 渲染与格式一致性测试。
+- [x] V1.0 报告范围限定为 Markdown/HTML；PDF/DOCX 不作为待完成项。
 - [ ] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯。
 - [ ] 任务取消、失败重试策略、租约过期恢复与并发竞争测试。
 - [ ] 浏览器端报告管理与下载 E2E。
