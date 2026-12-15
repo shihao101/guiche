@@ -182,7 +182,7 @@ test("real report worker freezes source data and browser downloads verified Mark
   await page.getByRole("button", { name: /登录/ }).click();
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
 
-  await page.getByRole("button", { name: "报告交付" }).click();
+  await page.getByRole("button", { name: "报告交付" }).first().click();
   const projectCard = page.locator(".project-child-card").filter({ hasText: "Guiche Runtime E2E Project" });
   await expect(projectCard).toBeVisible({ timeout: 30_000 });
   await projectCard.click();

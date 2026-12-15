@@ -421,3 +421,5 @@
 - [x] Register the Activity proxy route before the first page navigation so the first EventSource connection and all reconnects are observed and fault-injected.
 - [x] Add real browser report delivery coverage: create a Project Report, wait for the real Report Worker, download Markdown and HTML, and validate source-traceability content.
 - [ ] Verify the corrected SSE interception and report downloads in the next GitHub Actions browser job.
+
+- [x] #1299 SSE reconnect browser test passed end-to-end with the real loopback proxy; the only browser failure was a strict-mode ambiguity between duplicate Report navigation buttons. The navigation locator now selects the primary sidebar item; report download and final browser rerun remain pending.
