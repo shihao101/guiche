@@ -27,6 +27,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
   const [expandedRunID, setExpandedRunID] = useState<string | null>(null);
   const [runDetails, setRunDetails] = useState<Record<string, RuntimeExecutionSnapshot>>({});
   const [detailLoadingID, setDetailLoadingID] = useState<string | null>(null);
+  const [cancellingDelegationID, setCancellingDelegationID] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!projectID) {
@@ -97,6 +98,32 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
       setError(reason instanceof Error ? reason.message : "加载运行详情失败。");
     } finally {
       setDetailLoadingID((current) => current === runID ? null : current);
+    }
+  };
+
+
+  const cancelDelegation = async (runID: string, delegationID: string) => {
+    if (cancellingDelegationID) return;
+    if (!window.confirm("确定取消此专家委派及其尚未完成的后代任务吗？已完成的任务不会回滚。")) return;
+    const reason = window.prompt("请输入取消原因（必填，最多 1200 字）：", "用户在 Runtime 工作台手动取消专家委派");
+    if (reason === null) return;
+    if (!reason.trim() || reason.trim().length > 1200) {
+      setError("取消原因不能为空且不能超过 1200 字。");
+      return;
+    }
+    setCancellingDelegationID(delegationID);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.cancelRuntimeDelegation(projectID, runID, delegationID, reason.trim());
+      setNotice("专家委派及未完成的后代执行已提交取消。");
+      const detail = await api.getRuntimeExecutionSnapshot(projectID, runID);
+      setRunDetails((current) => ({ ...current, [runID]: detail }));
+      await load();
+    } catch (reasonError) {
+      setError(reasonError instanceof Error ? reasonError.message : "取消专家委派失败。");
+    } finally {
+      setCancellingDelegationID(null);
     }
   };
 
@@ -234,6 +261,13 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             {delegation.child_agent_run_id && <small>子 Agent：{delegation.child_agent_run_id}</small>}
                             {delegation.child_task_id && <small>子任务：{delegation.child_task_id}</small>}
                             {Object.keys(delegation.result_summary).length > 0 && <pre>{JSON.stringify(delegation.result_summary, null, 2)}</pre>}
+                            {["PROPOSED", "ACCEPTED", "QUEUED", "RUNNING"].includes(delegation.status) && (
+                              <button className="secondary-button" type="button"
+                                disabled={cancellingDelegationID !== null}
+                                onClick={() => void cancelDelegation(item.id, delegation.id)}>
+                                {cancellingDelegationID === delegation.id ? "正在取消…" : "取消此专家委派"}
+                              </button>
+                            )}
                           </article>
                         )) : <small>当前 Run 尚无 Agent 委派记录。</small>}
                       </section>
