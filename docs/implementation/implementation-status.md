@@ -1,17 +1,17 @@
 # 鬼車 V1.0 实施状态
 
 最后更新：2026-12-15  
-当前研发分支：`integration/v1.0-consolidated`（HEAD `3111976`）；合并基线：`main`（HEAD `fbf4b97`）  
+当前研发分支：`integration/v1.0-consolidated`（HEAD `38c5a91`）；合并基线：`main`（HEAD `fbf4b97`）  
 整合记录：PR [#11](https://github.com/shihao101/guiche/pull/11) 已合并；后续稳定 Coverage 校验与部署配置修复直接提交到 main。  
-当前结论：**Run 级 Coverage 自动重规划和 Markdown/HTML 报告生成/下载链路已通过 PostgreSQL 18 集成验证；完整 V1.0 仍 NOT READY。** 当前分支 CI [Run #959](https://github.com/shihao101/guiche/actions/runs/49446914669) 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。
+当前结论：**Run 级 Coverage 自动重规划和 Markdown/HTML 报告生成/下载链路已通过 PostgreSQL 18 集成验证；完整 V1.0 仍 NOT READY。** 当前分支 CI [Run #978](https://github.com/shihao101/guiche/actions/runs/49450520543) 对提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。
 
 ## 阶段状态
 
 | 阶段 | 内容 | 当前状态 | 已验证边界 |
 |---|---|---|---|
-| P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `3111976` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #959） |
+| P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #978） |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 30 组 Migration，PostgreSQL 18 Run #959 通过；覆盖 Run 级 Coverage 重规划和报告生成端到端断言 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 30 组 Migration，PostgreSQL 18 Run #978 通过；覆盖 Run 级 Coverage 重规划和报告生成端到端断言 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
@@ -20,11 +20,11 @@
 | P8 | Agent Runtime | PARTIAL | 固定基础 Definition、Run 作用域动态 Profile、不可变 Agent Snapshot、有界多轮模型/工具决策和预算已接入；Agent-to-Agent Delegation/Messaging、Checkpoint/Recovery 已有核心实现和 PG18 集成验证；多代恢复压力、长时故障恢复和真实多 Worker 负载仍待验收 |
 | P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill 有严格 Registry、Profile allowlist 和不可信上下文隔离；用户 Skill 导入/审批/版本/隔离执行与完整 Memory 生命周期仍待验收 |
 | P10 | Policy Engine | PARTIAL | 拒绝优先 R0/R1/R2/R3 决策、R1 门禁及 Executor 数据库最后授权核验已接入；全工具面绕过测试仍待完成 |
-| P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
+| P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；项目级 Runtime Run 列表 API 复用项目读取权限并由 PG18 集成测试覆盖；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
 | P12 | Docker / Kali / Executor | PARTIAL | 独立 Go Executor、Unix Socket、只读 DB 授权复核、DNS 固定 IPv4 和单一固定 Nmap Profile 已实现；真实 Docker/Kali 部署 E2E 未完成 |
 | P13 | 六大领域能力 | PARTIAL | Web 被动元数据和一个受控主动 TCP 指纹能力；API/Cloud/APP/小程序/LLM 以静态制品审查为主，不代表六领域完整实战 |
 | P14 | Evidence / Finding / Coverage / Report | PARTIAL | Evidence 完整性、候选 Finding、独立 LLM Judge、稳定跨计划 Coverage Key 已接入；报告仅支持 Markdown/HTML；快照、Worker、Artifact 持久化、哈希和受控下载通过 PG18 集成测试；取消/重试和浏览器 E2E 未完成 |
-| P15 | 中文 Web 工作台与实时事件 | PARTIAL | React/TypeScript 工作台、项目/资产/发现/覆盖视图和活动事件基础存在；全流程浏览器 E2E、SSE 断线续传/实时 UI 验收未完成 |
+| P15 | 中文 Web 工作台与实时事件 | PARTIAL | React/TypeScript 工作台已将资产、测试运行、Agent 活动、漏洞证据、覆盖和报告入口连接到项目业务模块；测试运行支持指令提交、项目级运行列表及基于活动 SSE 的刷新；右侧面板已替换为功能快捷入口；浏览器全流程 E2E、SSE 断线续传和窄屏实机验收未完成 |
 
 ## 主线已整合的关键实现
 
@@ -63,3 +63,13 @@
 - 增加 PostgreSQL 18 集成验证：租约过期、Agent Run 身份轮换、Checkpoint 恢复、过期租约写入拒绝、消息重新投递和不可变 Checkpoint。
 - 报告范围按用户最新要求收敛为 Markdown / HTML；Go、PostgreSQL 约束和 React API 类型统一拒绝 PDF / DOCX。
 - 本轮新增的完整多代 Resume Lineage 查询和父子 Agent 消息关联仍需在后续 CI / 集成场景中继续验证。
+
+## 2026-12-15 追加研发记录：Runtime Run 管理与工作台导航
+
+- 新增项目级 `GET /api/v1/projects/{projectID}/runs`，最多返回最近 100 条 Runtime Run；可见性与既有 `GetRun` 一致，限定 Run 所属项目并校验 owner / workspace `project.read` / project member `project.read`。
+- PostgreSQL 18 集成测试验证项目所有者能够列出刚创建的 Run，非项目成员无法读取任何 Run；该 API 与前端调用在 CI Run #973 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部通过。
+- Web 新增 Runtime Run 管理页：展示状态、目标、创建时间和错误摘要；可选择当前 Engagement 并提交 AI 测试指令，服务端仍负责核验 Engagement 就绪状态、授权和 Scope。
+- Runtime Run 列表订阅项目活动 SSE，从当前事件游标之后接收事件；合并并发刷新，避免历史事件重放造成请求风暴或丢失待处理刷新。
+- 工作台导航已接入项目空间、资产、测试运行、Agent 活动、漏洞/证据/覆盖和报告模块；工具与能力、系统管理未接入时明确显示未完成状态。
+- 右侧工作区由静态占位改为项目、资产、覆盖、测试运行和报告快捷入口。
+- CI Run #978（提交 `38c5a91`）的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。浏览器端全流程 E2E 仍未完成。
