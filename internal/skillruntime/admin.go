@@ -69,6 +69,8 @@ func (a *Admin) List(ctx context.Context) ([]AdminItem,error) {
 func (a *Admin) Import(ctx context.Context, raw []byte) (AdminItem,error) {
 	skill,err:=ParseSkillDocument(raw)
 	if err!=nil{return AdminItem{},fmt.Errorf("%w: %v",ErrSkillInvalid,err)}
+	builtin,err:=NewBuiltinRegistry();if err!=nil{return AdminItem{},err}
+	if _,exists:=builtin.skills[skill.Name];exists{return AdminItem{},ErrSkillConflict}
 	versionID,err:=identity.NewUUID();if err!=nil{return AdminItem{},err}
 	hash:=contentHash(raw)
 	manifest,err:=json.Marshal(map[string]string{"name":skill.Name,"description":skill.Description,"domain":skill.Domain,"capability":skill.Capability,"version":skill.Version})
