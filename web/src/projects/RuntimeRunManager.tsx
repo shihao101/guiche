@@ -337,6 +337,15 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             <small>{finding.domain} · 置信度：{finding.confidence} · Finding：{finding.id}</small>
                             <p>{finding.reasoning}</p>
                             <small>支撑 Evidence：{finding.evidence_ids.join("、") || "无"}</small>
+                            {finding.evidence_ids.length > 0 && (
+                              <details>
+                                <summary>查看 Finding 关联的 Evidence 来源</summary>
+                                {finding.evidence_ids.map((evidenceID) => {
+                                  const evidence = detail.evidence.find((item) => item.id === evidenceID);
+                                  return <small key={evidenceID}>Evidence 标题：{evidence?.title ?? "该 Evidence 不在当前快照中"} · {evidence?.source_type ?? "UNKNOWN"} · {evidenceID}{evidence ? " · SHA-256 " + evidence.content_hash : ""}</small>;
+                                })}
+                              </details>
+                            )}
                           </article>
                         )) : <small>当前 Run 尚无由本次 Run Evidence 支撑的 Finding。</small>}
                       </section>
@@ -348,6 +357,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             <p>{coverage.description}</p>
                             <small>{coverage.test_dimension} · Coverage：{coverage.id}</small>
                             <small>关联 Task：{coverage.task_id || "—"} · Evidence：{coverage.evidence_id || "—"}</small>
+                            {coverage.evidence_id && (() => { const evidence = detail.evidence.find((item) => item.id === coverage.evidence_id); return <small>Evidence 标题：{evidence?.title ?? "该 Evidence 不在当前快照中"} · {evidence?.source_type ?? "UNKNOWN"} · SHA-256：{evidence?.content_hash ?? "—"}</small>; })()}
                             {coverage.blocker_reason && <small className="runtime-run-error-summary">阻塞原因：{coverage.blocker_reason}</small>}
                           </article>
                         )) : <small>当前 Run 尚无关联 Task 的 Coverage 记录。</small>}

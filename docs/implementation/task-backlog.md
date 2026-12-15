@@ -491,3 +491,10 @@
 - [x] Activity SSE browser test now passes with deterministic frame-level disconnect, exact Last-Event-ID continuation, real Worker writes during the interruption, REST verification of missed rows and UI replay after reconnect (#8e2d9c5).
 - [x] Runtime Message/Checkpoint UI fixture no longer depends on Engagement selector rendering; the component under test only requires the selected project and its Runtime Run list. Real API E2E continues to validate project/engagement-bound Run creation.
 - [ ] Re-run browser UI fixture and verify all four Actions jobs on the new HEAD.
+
+
+## Runtime Finding/Coverage Evidence cross-reference
+
+- [x] Finding cards now expand the exact referenced Evidence titles, source types, IDs and SHA-256 hashes from the same Run snapshot.
+- [x] Coverage cards resolve their Evidence ID to the same Evidence title/source/hash instead of leaving only opaque identifiers.
+- [x] Extend the real API browser E2E to open Finding Evidence references and verify Coverage Evidence labels; await Actions.
