@@ -296,3 +296,10 @@
 - Mini-program 审查现在同时读取 ZIP 内 app.json、project.config.json、project.private.config.json，合并私有设置覆盖关系，正确识别 `setting.urlCheck=false`、debug、隔离上下文关闭、requiredPrivateInfos 和 permission 声明；每个 JSON 成员限 1 MiB，并明确生产域名白名单需从平台控制台另行验证。
 - LLM 配置审查的 wildcard 识别扩展到部分通配符（如 `filesystem.read_*`），不再只识别精确 `*`。
 - 新增 API Swagger/OpenAPI、Mini-program ZIP 双配置和 LLM 部分 wildcard 合成测试；本轮未执行本地构建/测试，等待最新 Actions。
+
+## 2026-12-16 API YAML / Cloud YAML / Mobile archive bounded parsing
+
+- OpenAPI/Swagger 静态审查已支持 JSON 与 YAML，单文件最大 5 MiB，路径、方法和安全方案按稳定顺序输出，保证相同 Evidence 的模型上下文可复现。
+- Cloud 配置分析已支持 JSON 与 YAML stream（最多 100 个文档，最大 5 MiB），新增 Kubernetes roleRef cluster-admin、未认证主体、privileged、allowPrivilegeEscalation、UID 0、hostPath、危险 Linux capabilities、hostNetwork/hostPID/hostIPC 与 ServiceAccount token 自动挂载观察项。
+- APK/IPA 静态分析除单项 1 MiB 外，新增最多 16 个匹配元数据文件和 4 MiB 累计解压数据上限；输出读取/跳过项计数及显式限制，避免把未读取内容误认为已完成审查。
+- 新增 OpenAPI YAML、Kubernetes 多文档 YAML、结构化根类型/文档数/字节上限和移动 ZIP 累计读取上限测试。尚未本地运行测试，待最新 Actions。
