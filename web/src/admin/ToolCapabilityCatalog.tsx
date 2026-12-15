@@ -91,7 +91,7 @@ export function ToolCapabilityCatalog() {
       setNotice("Tool 镜像已从 Executor 卸载。");
       await load();
     }catch(reason){const message=reason instanceof Error?reason.message:"Tool 卸载失败";await load();setError(message);}
-    finally{setDeploymentBusy(current=>({...current,[tool.version_id!]:false}));}
+    finally{setDeploymentBusy(current=>({...current,[versionID]:false}));}
   };
   const loadDeploymentEvents=async(deployment:Deployment)=>{
     if(deploymentEvents[deployment.id]){setDeploymentEvents(current=>{const next={...current};delete next[deployment.id];return next;});return;}
