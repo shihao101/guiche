@@ -73,6 +73,10 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
             { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
           ],
           latest_checkpoint: { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
+        }, {
+          id: "70000000-0000-4000-8000-000000000002", task_id: "80000000-0000-4000-8000-000000000002",
+          task_title: "Independently correlate API Evidence", profile_name: "GENERAL_EVIDENCE_ANALYST",
+          status: "COMPLETED", output_summary: { summary: "Independent Evidence review completed." }, steps: [], checkpoints: []
         }],
         messages: [{ id: "a0000000-0000-4000-8000-000000000001", sender_agent_run_id: "70000000-0000-4000-8000-000000000001",
           sender_profile_name: "API_SECURITY_SPECIALIST", receiver_agent_run_id: "70000000-0000-4000-8000-000000000002",
@@ -262,6 +266,8 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   await expect(delegations).toContainText("GENERAL_EVIDENCE_ANALYST");
   await expect(delegations).toContainText("Independently correlate the supplied API Evidence");
   await expect(delegations).toContainText("COMPLETED");
+  await expect(run.locator(".runtime-run-agent")).toHaveCount(2);
+  await expect(run).toContainText("GENERAL_EVIDENCE_ANALYST");
   const checkpoints = run.locator(".runtime-run-checkpoint-history");
   await expect(checkpoints).toContainText("检查点历史（2）");
   await expect(checkpoints).toContainText("PRE_TOOL");
