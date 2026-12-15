@@ -66,10 +66,6 @@ func (h *toolDeploymentRoutes) install(w http.ResponseWriter,r *http.Request) {
 		writeAPIError(w,http.StatusConflict,"TOOL_NOT_DEPLOYABLE","该 Tool Version 未启用、非当前活动版本或没有受信任的内置部署 Manifest",r)
 	case errors.Is(err,tooldeployment.ErrDeploymentBusy):
 		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_BUSY","该 Tool 正在执行部署操作，请稍后刷新状态",r)
-	case errors.Is(err,tooldeployment.ErrSharedRuntime):
-		writeAPIError(w,http.StatusConflict,"TOOL_SHARED_RUNTIME","该 Tool 使用共享 Executor 运行时，禁止单独卸载",r)
-	case errors.Is(err,tooldeployment.ErrDeploymentNotFound):
-		writeAPIError(w,http.StatusNotFound,"TOOL_DEPLOYMENT_NOT_FOUND","该 Tool Version 当前没有可卸载的部署记录",r)
 	case err!=nil:
 		h.logger.WarnContext(r.Context(),"Tool deployment failed",slog.String("request_id",r.Header.Get("X-Request-ID")),slog.Any("error",err))
 		writeAPIJSON(w,http.StatusBadGateway,map[string]any{"data":item,"error":map[string]any{"code":"TOOL_DEPLOYMENT_FAILED","message":"Executor 部署失败，请查看部署状态和错误记录"},"meta":requestMeta(r)})
