@@ -79,6 +79,7 @@ func (r *PostgresRepository) SetWorkerInstanceStatus(ctx context.Context, worker
 	default:
 		return errors.New("worker instance status is invalid")
 	}
+	errorSummary = safeSummary(errorSummary)
 	if len(errorCode) > 120 || len(errorSummary) > 1200 {
 		return errors.New("worker instance error details exceed limits")
 	}
