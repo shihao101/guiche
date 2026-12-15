@@ -10,7 +10,7 @@ func (r *PostgresRepository) ListRelatedAgentRuns(ctx context.Context, projectID
 		return nil, ErrAgentCollaborationInvalid
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT related.id::text,profile.name,task.title,related.status
+		SELECT related.id::text,profile.name,task.title,related.status
 		FROM agent_runs current
 		JOIN agent_runs related
 		  ON related.project_id=current.project_id
