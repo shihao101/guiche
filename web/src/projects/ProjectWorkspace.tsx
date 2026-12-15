@@ -331,7 +331,7 @@ export function ProjectWorkspace({ view = "all" }: { view?: ProjectWorkspaceView
           {visible("runs") && <RuntimeRunManager projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />}
           {engagements.length > 0 && (
             <label className="evidence-engagement-select">
-              <span>当前证据归属的测试活动</span>
+              <span>{view === "runs" ? "启动测试任务所用的测试活动" : "当前证据归属的测试活动"}</span>
               <select value={selectedEngagementID} onChange={(event) => setSelectedEngagementID(event.target.value)}>
                 {engagements.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.status}</option>)}
               </select>
