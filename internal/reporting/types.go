@@ -194,6 +194,7 @@ type ReportSnapshot struct {
 	AuthorizationScope []AuthorizationScopeSnapshot `json:"authorization_scope"`
 	Assets             []AssetSnapshot            `json:"assets"`
 	Findings           []FindingSnapshot          `json:"findings"`
+	Evidence           []EvidenceSnapshot          `json:"evidence"`
 	Coverage           []CoverageSnapshot         `json:"coverage"`
 	TaskSummary        []TaskStatusCount          `json:"task_summary"`
 }
