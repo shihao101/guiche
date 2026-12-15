@@ -555,3 +555,11 @@
 - [x] Avoid exporting raw certificates/private keys/full chains and preserve the existing single-request, no-redirect, exact-authorized-origin behavior.
 - [x] Add deterministic synthetic tests for legacy TLS, expired certificates, weak signatures and weak RSA keys.
 - [ ] Verify Go, Web/browser and PostgreSQL 18 Actions jobs on the latest HEAD; no local build or test was run by request.
+
+## 2026-12-15 Kali TCP profile expansion
+
+- [x] Expose a default `tcp-top100` and a broader bounded `tcp-top1000` profile for the existing digest-pinned Kali Nmap tool.
+- [x] Allow AI selection only through a strict profile enum; do not accept model-authored executables, flags, port expressions or arbitrary commands.
+- [x] Preserve exact authorized single-host scope, DNS pinning, exclusion checks, bounded retries and fixed host timeouts.
+- [x] Add handler and Manager tests for valid profile propagation and rejection of unreviewed profile values.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E Actions on the latest HEAD; no local build or tests were run by request.
