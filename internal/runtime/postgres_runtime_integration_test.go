@@ -457,6 +457,121 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("Agent Task context lost dynamic Profile snapshot, decision budget, Skills, Turn or authorization scopes: %+v", agentContext)
 	}
 
+
+	// Exercise the persisted collaboration contracts before the parent Agent starts its model loop.
+	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status='RUNNING' WHERE id=$1 AND project_id=$2", secondAgentLease.AgentRunID, createdProject.ID); err != nil {
+		t.Fatalf("mark parent Agent Run active for collaboration integration: %v", err)
+	}
+	childProfileID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	childRole := "Integration Delegated Evidence Analyst"
+	creationKey := fmt.Sprintf("%064x", 42)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_profiles (
+			id,name,domain,description,version,input_schema,output_schema,allowed_skills,
+			requested_capabilities,budget_defaults,enabled,project_id,created_by_run_id,
+			base_profile_id,creation_key,is_dynamic,dynamic_instructions
+		)
+		SELECT $1,$2,domain,description,version,input_schema,output_schema,allowed_skills,
+		       requested_capabilities,budget_defaults,TRUE,$3,$4,COALESCE(base_profile_id,id),
+		       $5,TRUE,'Integration-only delegated specialist profile.'
+		FROM agent_profiles WHERE id=$6
+	`, childProfileID, childRole, createdProject.ID, run.ID, creationKey, agentContext.AgentProfileID); err != nil {
+		t.Fatalf("create project-scoped delegated Agent Definition: %v", err)
+	}
+	eligibleRoles, err := repository.ListAvailableDelegationProfiles(ctx, createdProject.ID, run.ID, agentContext.Task.Domain, agentContext.AgentAllowedCapabilities)
+	if err != nil { t.Fatalf("list eligible delegated Agent Definitions: %v", err) }
+	if !containsAgentDelegationRole(eligibleRoles, childRole) {
+		t.Fatalf("new project-scoped specialist was not exposed to its parent: %+v", eligibleRoles)
+	}
+	delegation, err := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		ParentAgentRunID: secondAgentLease.AgentRunID, ParentTaskID: secondAgentLease.TaskID,
+		ChildRole: childRole,
+		Objective: "Review API authorization evidence independently and return evidence references.",
+		RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
+		TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
+		ContextReferences: []map[string]any{},
+		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+		ProposedBudget: map[string]int64{
+			"max_duration_seconds": 60, "max_iterations": 1, "max_tool_calls": 1,
+			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 4096,
+		},
+		CompletionCriteria: []string{"Return an evidence-linked specialist summary."},
+	})
+	if err != nil { t.Fatalf("propose bounded specialist delegation: %v", err) }
+	acceptedDelegation, err := repository.AcceptAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID)
+	if err != nil { t.Fatalf("materialize delegated child Task: %v", err) }
+	if acceptedDelegation.Status != "ACCEPTED" || acceptedDelegation.ChildTaskID == "" {
+		t.Fatalf("delegation was not materialized as a child Task: %+v", acceptedDelegation)
+	}
+	var childParentTaskID, childSuggestedRole string
+	var childTargetRefs []byte
+	if err := pool.QueryRow(ctx, `
+		SELECT parent_task_id::text,suggested_agent_role,target_refs
+		FROM tasks WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
+	`, acceptedDelegation.ChildTaskID, createdProject.ID, run.ID).Scan(&childParentTaskID,&childSuggestedRole,&childTargetRefs); err != nil {
+		t.Fatalf("load delegated child Task: %v", err)
+	}
+	if childParentTaskID != secondAgentLease.TaskID || childSuggestedRole != childRole {
+		t.Fatalf("delegated child Task lost its parent or specialist role: parent=%s role=%s", childParentTaskID, childSuggestedRole)
+	}
+	var childBudgetCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_budgets WHERE task_id=$1 AND project_id=$2 AND max_model_calls=1 AND max_tool_calls=1", acceptedDelegation.ChildTaskID, createdProject.ID).Scan(&childBudgetCount); err != nil {
+		t.Fatal(err)
+	}
+	if childBudgetCount != 1 { t.Fatal("delegated child Task did not receive its bounded resource budget") }
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", acceptedDelegation.ChildTaskID, createdProject.ID); err != nil {
+		t.Fatalf("cancel integration-only delegated child Task: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", delegation.ID, createdProject.ID); err != nil {
+		t.Fatalf("close integration-only delegated child: %v", err)
+	}
+
+	correlationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	messageInput := AgentMessageInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		SenderAgentRunID: firstAgentLease.AgentRunID, ReceiverAgentRunID: secondAgentLease.AgentRunID,
+		MessageType: AgentMessageProgressUpdate, CorrelationID: correlationID,
+		ContentSchema: "agent_message_v1",
+		Content: json.RawMessage(`{"summary":"The prior lease observed a schema parsing limitation.","evidence_refs":["integration-evidence-1"]}`),
+		TrustClassification: json.RawMessage(`{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"}`),
+		IdempotencyKey: "runtime-agent-message-idempotency-001",
+	}
+	sentMessage, err := repository.SendAgentMessage(ctx, messageInput)
+	if err != nil { t.Fatalf("persist Agent-to-Agent message: %v", err) }
+	replayedMessage, err := repository.SendAgentMessage(ctx, messageInput)
+	if err != nil || replayedMessage.ID != sentMessage.ID {
+		t.Fatalf("Agent message idempotency failed: first=%+v replay=%+v error=%v", sentMessage, replayedMessage, err)
+	}
+	inbox, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(inbox) != 1 || inbox[0].ID != sentMessage.ID || inbox[0].LeaseGeneration != 1 {
+		t.Fatalf("receive fenced Agent mailbox message: inbox=%+v error=%v", inbox, err)
+	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, sentMessage.ID, secondAgentLease.WorkerID, inbox[0].LeaseGeneration); err != nil {
+		t.Fatalf("acknowledge durably processed Agent message: %v", err)
+	}
+	inbox, err = repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(inbox) != 0 {
+		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
+	}
+
+	checkpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: secondAgentLease.TaskID,
+		AgentRunID: secondAgentLease.AgentRunID, CheckpointType: "PERIODIC",
+		StateSnapshot: json.RawMessage(`{"decision_round":1,"tool_results":[],"pending_delegation_ids":[]}`),
+		CurrentTurn: 1, CurrentStep: 0, LastEventSequence: 0,
+		PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6}`),
+		ContextReference: json.RawMessage(`{"source":"postgres-runtime-integration"}`),
+	})
+	if err != nil { t.Fatalf("persist immutable Agent checkpoint: %v", err) }
+	latestCheckpoint, err := repository.LatestAgentCheckpoint(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
+	if err != nil || latestCheckpoint.ID != checkpoint.ID || len(latestCheckpoint.StateHash) != 64 {
+		t.Fatalf("verify latest Agent checkpoint: checkpoint=%+v error=%v", latestCheckpoint, err)
+	}
+
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
 	if err != nil {
 		t.Fatalf("register builtin assessment tools: %v", err)
@@ -708,3 +823,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 }
 
 
+
+func containsAgentDelegationRole(roles []AgentDelegationProfile, name string) bool {
+	for _, role := range roles { if role.Name == name { return true } }
+	return false
+}
