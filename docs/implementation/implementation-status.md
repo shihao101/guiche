@@ -29,7 +29,7 @@
 ## 主线已整合的关键实现
 
 - PR #11 已将整合分支合入 main；旧 PR #7/#9 已关闭并标记为 superseded，避免将过时的 Profile 实现或重复 Migration 再合并。
-- 30 组 PostgreSQL Migration：包括报告 Snapshot / Version / Generation Job / Artifact 关联、内置 Skill allowlist、项目/Run 作用域动态 Agent Profile，以及受限多轮决策预算。
+- 41 组 PostgreSQL Migration：包括报告 Snapshot / Version / Generation Job / Artifact 关联、内置 Skill allowlist、项目/Run 作用域动态 Agent Profile，以及受限多轮决策预算。
 - Planner 可读取历史计划、既有 Task、Coverage、Evidence、Finding 摘要；Task 批次完成后按全局 Coverage 门禁判断是否继续，使用事务行锁避免并发 Task 完成竞态，原子递增 REPLAN_COUNT、写入已提交预算台账、创建 REPLAN Turn 并重新排队；SavePlan 复用该 Turn，避免重复产生 Turn。该路径已由 PG18 集成测试与 LLM Planner 调用验证。
 - 动态专业 Agent 从静态基础 Definition 继承 Capability/Skill/Schema/预算，只能收窄；Agent Run 使用不可变 Profile、Capability、Budget 快照。
 - Agent 在受限轮次内读取最新 Tool Result/Evidence，再决定下一项已注册 Capability 或停止；模型调用同时受 Task 与 Runtime 预算约束。
