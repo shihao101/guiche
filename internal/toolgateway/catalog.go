@@ -26,7 +26,7 @@ func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalo
 	rows,err:=s.pool.Query(ctx,`
 		SELECT capability.capability_key,capability.name,capability.description,capability.version,
 		       capability.effect_class,capability.risk_class,capability.enabled,
-		       COALESCE(tool.tool_key,''),COALESCE(tool.name,''),COALESCE(tool.category,''),COALESCE(version.version,'')
+		       COALESCE(tool.tool_key,''),COALESCE(tool.name,''),COALESCE(tool.category,''),COALESCE(implementation.version,'')
 		FROM capabilities capability
 		LEFT JOIN LATERAL (
 			SELECT version.tool_id,version.version
