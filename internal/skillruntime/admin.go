@@ -166,3 +166,55 @@ func (a *Admin) SetCurrentVersion(ctx context.Context,skillID,versionID string) 
 	if err:=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit Skill version switch: %w",err)}
 	return nil
 }
+
+
+type AgentProfileAdminItem struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	Domain string `json:"domain"`
+	AllowedSkills []string `json:"allowed_skills"`
+}
+
+func (a *Admin) ListAgentProfiles(ctx context.Context) ([]AgentProfileAdminItem,error) {
+	rows,err:=a.pool.Query(ctx,`SELECT id::text,name,domain,allowed_skills FROM agent_profiles WHERE project_id IS NULL AND is_dynamic=FALSE ORDER BY domain,name`)
+	if err!=nil{return nil,fmt.Errorf("list base Agent Profiles: %w",err)}
+	defer rows.Close()
+	items:=make([]AgentProfileAdminItem,0)
+	for rows.Next(){var item AgentProfileAdminItem;var raw []byte
+		if err:=rows.Scan(&item.ID,&item.Name,&item.Domain,&raw);err!=nil{return nil,fmt.Errorf("scan Agent Profile Skill allowlist: %w",err)}
+		if err:=json.Unmarshal(raw,&item.AllowedSkills);err!=nil{return nil,fmt.Errorf("decode Agent Profile Skill allowlist: %w",err)}
+		items=append(items,item)
+	}
+	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate Agent Profiles: %w",err)}
+	return items,nil
+}
+
+func (a *Admin) SetAgentProfileSkills(ctx context.Context,profileID string,names []string) error {
+	if len(names)>maxSkillsPerAgent{return ErrSkillState}
+	builtin,err:=NewBuiltinRegistry();if err!=nil{return err}
+	available:=make(map[string]Skill,len(builtin.skills))
+	for name,skill:=range builtin.skills{available[name]=skill}
+	rows,err:=a.pool.Query(ctx,`SELECT s.name,s.domain,v.content FROM skills s JOIN skill_versions v ON v.id=s.current_version_id WHERE s.source_type='USER_GLOBAL' AND s.status='ACTIVE' AND v.validator_status='VALID'`)
+	if err!=nil{return fmt.Errorf("load active Skill allowlist candidates: %w",err)}
+	for rows.Next(){var name,domain string;var raw []byte
+		if err:=rows.Scan(&name,&domain,&raw);err!=nil{rows.Close();return err}
+		skill,parseErr:=parseSkill("postgres://managed-skill/"+name,raw)
+		if parseErr!=nil{rows.Close();return fmt.Errorf("validate active Skill %q: %w",name,parseErr)}
+		if skill.Name!=name||skill.Domain!=strings.ToUpper(domain){rows.Close();return fmt.Errorf("managed Skill %q metadata mismatch",name)}
+		available[name]=skill
+	}
+	if err:=rows.Err();err!=nil{rows.Close();return err};rows.Close()
+	normalized:=make([]string,0,len(names));seen:=make(map[string]struct{},len(names))
+	for _,name:=range names{name=strings.TrimSpace(name);if name==""{return ErrSkillState};if _,ok:=seen[name];ok{return ErrSkillState};seen[name]=struct{}{};normalized=append(normalized,name)}
+	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return err}
+	defer func(){_ = tx.Rollback(ctx)}()
+	var domain string
+	err=tx.QueryRow(ctx,`SELECT domain FROM agent_profiles WHERE id=$1 AND project_id IS NULL AND is_dynamic=FALSE FOR UPDATE`,profileID).Scan(&domain)
+	if errors.Is(err,pgx.ErrNoRows){return ErrSkillNotFound};if err!=nil{return err}
+	domain=strings.ToUpper(domain)
+	for _,name:=range normalized{skill,ok:=available[name];if !ok{return fmt.Errorf("%w: unknown or disabled Skill %q",ErrSkillState,name)};if skill.Domain!="GENERAL"&&skill.Domain!=domain{return fmt.Errorf("%w: Skill %q domain %s does not match profile %s",ErrSkillState,name,skill.Domain,domain)}}
+	raw,err:=json.Marshal(normalized);if err!=nil{return err}
+	if _,err:=tx.Exec(ctx,`UPDATE agent_profiles SET allowed_skills=$2::jsonb,updated_at=NOW() WHERE id=$1`,profileID,string(raw));err!=nil{return fmt.Errorf("update Agent Profile Skill allowlist: %w",err)}
+	if err:=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit Agent Profile Skill allowlist: %w",err)}
+	return nil
+}
