@@ -330,6 +330,28 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			if containsActionWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_ACTION", "observation": "Policy includes wildcard or pattern-based action permissions."})
 			}
+			if containsStringFragment(value, []string{
+				"iam:passrole", "iam:attachuserpolicy", "iam:putuserpolicy",
+				"iam:attachrolepolicy", "iam:putrolepolicy", "iam:createpolicyversion",
+				"iam:setdefaultpolicyversion", "iam:updat assumerolepolicy",
+				"iam:updateassumerolepolicy", "iam:createaccesskey", "iam:createloginprofile",
+				"sts:assumerole",
+			}) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "CLOUD_IAM_PRIVILEGE_ESCALATION_ACTION", "observation": "IAM policy includes an action commonly used to change identity permissions, create credentials, pass roles or assume another role; trace the effective resource, conditions and trust relationship."})
+			}
+			if containsStringFragment(value, []string{
+				"secretsmanager:getsecretvalue", "ssm:getparameter", "ssm:getparameters",
+				"kms:decrypt", "secretmanager.versions.access", "vault.secrets.read",
+			}) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "CLOUD_SECRET_READ_ACTION", "observation": "IAM policy includes a secret or decryption read action; determine which secrets and key resources are reachable."})
+			}
+			if containsStringFragment(value, []string{
+				"s3:putbucketpolicy", "s3:putbucketacl", "s3:putobjectacl",
+				"storage.buckets.setiampolicy", "storage.objects.create",
+				"microsoft.storage/storageaccounts/blobservices/containers/write",
+			}) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "CLOUD_STORAGE_POLICY_OR_WRITE_ACTION", "observation": "IAM policy includes storage policy or write actions; review reachable buckets, containers and public-access controls."})
+			}
 		case "resource", "resources":
 			if containsWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_RESOURCE", "observation": "Policy includes wildcard resource."})
