@@ -37,13 +37,18 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
     setLoading(true);
     setError(null);
     try {
-      setItems(await api.listRuntimeRuns(projectID));
+      const runs = await api.listRuntimeRuns(projectID);
+      setItems(runs);
+      if (expandedRunID) {
+        const detail = await api.getRuntimeRun(projectID, expandedRunID);
+        setRunDetails((current) => ({ ...current, [expandedRunID]: detail }));
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "加载测试运行记录失败。");
     } finally {
       setLoading(false);
     }
-  }, [projectID]);
+  }, [projectID, expandedRunID]);
 
   useEffect(() => { void load(); }, [load]);
 
