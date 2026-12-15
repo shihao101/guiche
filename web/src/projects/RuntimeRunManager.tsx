@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import * as api from "./project-api";
-import type { RuntimeRun } from "./project-api";
+import type { RuntimeExecutionSnapshot, RuntimeRun } from "./project-api";
 
 const statusLabels: Record<string, string> = {
   QUEUED: "排队中", INITIALIZING: "初始化", PLANNING: "AI 规划中",
@@ -25,7 +25,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [expandedRunID, setExpandedRunID] = useState<string | null>(null);
-  const [runDetails, setRunDetails] = useState<Record<string, RuntimeRun>>({});
+  const [runDetails, setRunDetails] = useState<Record<string, RuntimeExecutionSnapshot>>({});
   const [detailLoadingID, setDetailLoadingID] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -40,7 +40,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
       const runs = await api.listRuntimeRuns(projectID);
       setItems(runs);
       if (expandedRunID) {
-        const detail = await api.getRuntimeRun(projectID, expandedRunID);
+        const detail = await api.getRuntimeExecutionSnapshot(projectID, expandedRunID);
         setRunDetails((current) => ({ ...current, [expandedRunID]: detail }));
       }
     } catch (reason) {
@@ -91,7 +91,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
     setExpandedRunID(runID);
     setDetailLoadingID(runID);
     try {
-      const detail = await api.getRuntimeRun(projectID, runID);
+      const detail = await api.getRuntimeExecutionSnapshot(projectID, runID);
       setRunDetails((current) => ({ ...current, [runID]: detail }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "加载运行详情失败。");
@@ -168,19 +168,71 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                 <div className="runtime-run-detail">
                   {detailLoadingID === item.id ? <span>正在读取最新运行状态…</span> : runDetails[item.id] ? (() => {
                     const detail = runDetails[item.id];
-                    const budgets = Object.entries(detail.budget_policy ?? {});
-                    const usage = detail.usage_summary ?? {};
                     return <>
-                      <div className="runtime-run-detail-grid">
-                        <div><small>当前计划版本</small><code>{detail.current_plan_revision_id ?? "尚未生成"}</code></div>
-                        <div><small>最近更新</small><span>{timeLabel(detail.updated_at)}</span></div>
-                        <div><small>开始时间</small><span>{detail.started_at ? timeLabel(detail.started_at) : "尚未开始"}</span></div>
-                        <div><small>完成时间</small><span>{detail.completed_at ? timeLabel(detail.completed_at) : "进行中"}</span></div>
+                      <div className="runtime-run-detail-summary">
+                        <span>计划修订 <strong>{detail.plan_revisions.length}</strong></span>
+                        <span>任务 <strong>{detail.tasks.length}</strong></span>
+                        <span>Agent 执行 <strong>{detail.agents.length}</strong></span>
+                        <span>Agent 委派 <strong>{detail.delegations.length}</strong></span>
                       </div>
-                      <div className="runtime-run-budget-list"><strong>运行预算 / 已用量</strong>
-                        {budgets.length ? budgets.map(([key, maximum]) => <span key={key}>{key}: {usage[key] ?? 0} / {maximum}</span>) : <span>暂无预算数据</span>}
-                      </div>
-                      {detail.last_error_summary && <p className="runtime-run-error-summary">{detail.last_error_code}: {detail.last_error_summary}</p>}
+                      <section className="runtime-run-detail-section">
+                        <strong>AI 计划修订</strong>
+                        {detail.plan_revisions.length ? detail.plan_revisions.map((plan) => (
+                          <article className="runtime-run-plan" key={plan.id}>
+                            <div><b>R{plan.revision_number} · {plan.plan_title || "未命名计划"}</b><span>{plan.validation_status} · {timeLabel(plan.created_at)}</span></div>
+                            <p>{plan.objective}</p>
+                            <small>{plan.change_reason}</small>
+                            {plan.reasoning_summary && <small>AI 推理摘要：{plan.reasoning_summary}</small>}
+                          </article>
+                        )) : <small>尚未持久化计划修订，Run 可能仍在排队或规划阶段。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section">
+                        <strong>任务执行队列</strong>
+                        {detail.tasks.length ? detail.tasks.map((task) => (
+                          <article className="runtime-run-task" key={task.id}>
+                            <div className="runtime-run-task-heading"><b>{task.title}</b><span>{task.status}</span></div>
+                            <p>{task.description}</p>
+                            <small>{task.domain} · Agent 角色：{task.agent_role || "待分配"} · 尝试次数：{task.attempt_count} · Agent 执行：{task.agent_execution_count}</small>
+                            <small>目标：{task.target_refs.length ? task.target_refs.join("、") : "未指定"} </small>
+                            <small>所需能力：{task.required_capabilities.length ? task.required_capabilities.join("、") : "未记录"}</small>
+                            {task.completion_criteria.length > 0 && <small>完成标准：{task.completion_criteria.join("；")}</small>}
+                          </article>
+                        )) : <small>当前 Run 尚无任务记录。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section">
+                        <strong>Agent 执行与步骤</strong>
+                        {detail.agents.length ? detail.agents.map((agent) => (
+                          <article className="runtime-run-agent" key={agent.id}>
+                            <div className="runtime-run-task-heading"><b>{agent.profile_name} · {agent.task_title}</b><span>{agent.status}</span></div>
+                            <small>Agent Run：{agent.id}</small>
+                            {agent.parent_agent_run_id && <small>父 Agent：{agent.parent_agent_run_id}</small>}
+                            {agent.resumes_agent_run_id && <small>恢复自：{agent.resumes_agent_run_id}</small>}
+                            {agent.steps.length > 0 ? <ol className="runtime-run-step-list">
+                              {agent.steps.map((step) => <li key={step.step_number}>
+                                <span>#{step.step_number} {step.step_type}</span><small>{step.status}{step.error_code ? " · " + step.error_code : ""}</small>
+                                {step.tool_run_id && <code>Tool Run：{step.tool_run_id}</code>}
+                                {step.model_invocation_id && <code>Model Invocation：{step.model_invocation_id}</code>}
+                              </li>)}
+                            </ol> : <small>暂无已持久化执行步骤。</small>}
+                            {agent.latest_checkpoint && <small>最近检查点 #{agent.latest_checkpoint.checkpoint_number} · {agent.latest_checkpoint.checkpoint_type} · Step {agent.latest_checkpoint.current_step} · {timeLabel(agent.latest_checkpoint.created_at)}</small>}
+                            {agent.error_summary && <small className="runtime-run-error-summary">{agent.error_code}: {agent.error_summary}</small>}
+                            {Object.keys(agent.output_summary).length > 0 && <pre>{JSON.stringify(agent.output_summary, null, 2)}</pre>}
+                          </article>
+                        )) : <small>尚无 Agent Execution 记录。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section">
+                        <strong>动态 Agent 委派关系</strong>
+                        {detail.delegations.length ? detail.delegations.map((delegation) => (
+                          <article className="runtime-run-delegation" key={delegation.id}>
+                            <div className="runtime-run-task-heading"><b>{delegation.child_role} · 深度 {delegation.depth}</b><span>{delegation.status}</span></div>
+                            <p>{delegation.objective}</p>
+                            <small>父 Agent：{delegation.parent_agent_run_id} · 父任务：{delegation.parent_task_id}</small>
+                            {delegation.child_agent_run_id && <small>子 Agent：{delegation.child_agent_run_id}</small>}
+                            {delegation.child_task_id && <small>子任务：{delegation.child_task_id}</small>}
+                            {Object.keys(delegation.result_summary).length > 0 && <pre>{JSON.stringify(delegation.result_summary, null, 2)}</pre>}
+                          </article>
+                        )) : <small>当前 Run 尚无 Agent 委派记录。</small>}
+                      </section>
                     </>;
                   })() : <span>暂无运行详情。</span>}
                 </div>
