@@ -547,3 +547,11 @@
 - [x] Child Agent sends an Evidence-reference-only RESULT_READY message to its related parent; parent receives and acknowledges it through the PostgreSQL mailbox.
 - [x] Extend the real API + PostgreSQL + Worker Playwright flow to assert completed delegation, child Agent Run, delivered RESULT_READY message and ACKNOWLEDGED state.
 - [ ] Verify migration, Go, Web/browser E2E and PostgreSQL 18 jobs on the new HEAD. This fixture uses only synthetic OpenAPI Evidence and never contacts a live target.
+
+## 2026-12-15 Web HTTPS/TLS posture evidence expansion
+
+- [x] Extend the existing exact-target HTTPS metadata request to capture negotiated TLS protocol and cipher suite plus bounded leaf-certificate metadata (subject, issuer, validity, signature/public-key algorithms and SANs).
+- [x] Emit distinct evidence observations for legacy TLS, unverified chain state, certificate validity failures and weak signature/public-key parameters; keep them as observations for the LLM Judge rather than final vulnerability verdicts.
+- [x] Avoid exporting raw certificates/private keys/full chains and preserve the existing single-request, no-redirect, exact-authorized-origin behavior.
+- [x] Add deterministic synthetic tests for legacy TLS, expired certificates, weak signatures and weak RSA keys.
+- [ ] Verify Go, Web/browser and PostgreSQL 18 Actions jobs on the latest HEAD; no local build or test was run by request.
