@@ -301,6 +301,7 @@ type AgentTaskContext struct {
 	AgentBudget         AgentExecutionBudget
 	AvailableAgentRoles []AgentDelegationProfile
 	RelatedAgentRuns []AgentRelatedRun
+	InboxMessages []AgentMessage
 }
 
 type TaskExecutionOutput struct {
