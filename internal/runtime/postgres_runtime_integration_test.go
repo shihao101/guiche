@@ -417,6 +417,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if firstAgentLease.TaskID != tasks[0].ID || firstAgentLease.Generation != 1 || firstAgentLease.AgentRunID == "" {
 		t.Fatalf("unexpected first Agent Task lease: %+v", firstAgentLease)
 	}
+	priorCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
+		AgentRunID: firstAgentLease.AgentRunID, CheckpointType: "PERIODIC",
+		StateSnapshot: json.RawMessage(`{"decision_round":1,"tool_results":[{"capability_key":"api.schema_review","target_refs":[],"status":"COMPLETED","output":{"summary":"restored prior decision"}}],"tool_run_ids":[],"evidence_ids":[],"pending_delegation_ids":[]}`),
+		CurrentTurn: 1, CurrentStep: 1, PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6}`),
+		ContextReference: json.RawMessage(`{"source":"expired-agent-lease"}`),
+	})
+	if err != nil { t.Fatalf("persist checkpoint before lease expiry: %v", err) }
 	if _, err := repository.ClaimNextTask(ctx, "agent-worker-b", 30); err != nil {
 		t.Fatalf("second Agent worker should not claim a live Task lease: %v", err)
 	}
@@ -429,6 +438,9 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	if secondAgentLease.Generation <= firstAgentLease.Generation || secondAgentLease.AgentRunID == firstAgentLease.AgentRunID {
 		t.Fatalf("Agent lease generation or identity was not rotated: old=%+v new=%+v", firstAgentLease, secondAgentLease)
+	}
+	if secondAgentLease.ResumeFromAgentRunID != firstAgentLease.AgentRunID {
+		t.Fatalf("reclaimed Agent Run did not retain checkpoint lineage: %+v", secondAgentLease)
 	}
 	if _, err := repository.HeartbeatTask(ctx, *firstAgentLease, 30); !errors.Is(err, ErrTaskLeaseLost) {
 		t.Fatalf("stale Agent Task heartbeat error = %v, want ErrTaskLeaseLost", err)
@@ -444,6 +456,9 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	agentContext, err := repository.GetAgentTaskContext(ctx, *secondAgentLease)
 	if err != nil {
 		t.Fatalf("load authorized Agent task context: %v", err)
+	}
+	if agentContext.ResumeCheckpoint == nil || agentContext.ResumeCheckpoint.ID != priorCheckpoint.ID {
+		t.Fatalf("reclaimed Agent did not restore the prior immutable checkpoint: %+v", agentContext.ResumeCheckpoint)
 	}
 	if agentContext.TurnID == "" ||
 		agentContext.AgentProfileSnapshot.BaseDefinition != "API_SECURITY_SPECIALIST" ||
