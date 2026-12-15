@@ -571,3 +571,12 @@
 - [x] Add reversible Migration 000042 to update only the Web profile's Skill allowlist.
 - [x] Update embedded Skill and migration-count tests plus PostgreSQL integration assertion.
 - [ ] Verify all Go, PostgreSQL 18 and real API/browser E2E Actions on latest HEAD; no local build/tests were run by request.
+
+## 2026-12-15 Mobile package XML metadata expansion
+
+- [x] Parse bounded plaintext AndroidManifest.xml metadata for debuggable, cleartext, exported components and sensitive permission declarations.
+- [x] Parse Android network_security_config.xml for cleartext and user-CA trust observations.
+- [x] Parse XML iOS Info.plist ATS booleans for arbitrary-load exceptions.
+- [x] Bound each metadata archive member to 1 MiB and preserve explicit binary-format/dynamic-testing limitations.
+- [x] Add Android and iOS synthetic archive regression tests.
+- [ ] Verify Go and PostgreSQL 18 Actions on latest HEAD; local build/tests were not run by request.
