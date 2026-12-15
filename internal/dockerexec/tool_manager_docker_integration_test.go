@@ -69,10 +69,16 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create Tool admin Unix client: %v", err)
 	}
-	installed := false
+	// Mark cleanup as required before installation starts: a failed pull or
+	// healthcheck can still leave the immutable image present on the daemon.
+	// RemoveImage is idempotent for an absent image, so cleanup is safe on
+	// every failure path and prevents CI runners accumulating partial installs.
+	cleanupRequired := true
 	defer func() {
-		if installed {
-			_ = manager.Uninstall(context.Background(), "integration.docker.lifecycle", "1.0.0")
+		if cleanupRequired {
+			if err := manager.Uninstall(context.Background(), "integration.docker.lifecycle", "1.0.0"); err != nil {
+				t.Errorf("cleanup digest-pinned Docker test image: %v", err)
+			}
 		}
 	}()
 	result, err := adminClient.Install(ctx, "integration.docker.lifecycle", "1.0.0")
@@ -82,9 +88,8 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 	if !result.ImageVerified || !result.Healthy || result.ImageDigest != digest || result.CompletedAt.IsZero() {
 		t.Fatalf("real Docker lifecycle returned incomplete evidence: %+v", result)
 	}
-	installed = true
 	if err := adminClient.Uninstall(ctx, "integration.docker.lifecycle", "1.0.0"); err != nil {
 		t.Fatalf("real Docker digest-pinned image removal: %v", err)
 	}
-	installed = false
+	cleanupRequired = false
 }
