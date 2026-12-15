@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"path/filepath"
 	"testing"
 	"time"
@@ -765,6 +766,75 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || len(inbox) != 0 {
 		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
 	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID,
+		redeliveryMessage.ID, secondAgentLease.WorkerID, firstDelivery[0].LeaseGeneration); !errors.Is(err, ErrAgentMessageUnavailable) {
+		t.Fatalf("stale mailbox lease generation acknowledgement error=%v, want ErrAgentMessageUnavailable", err)
+	}
+
+	concurrentCorrelationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	concurrentInput := messageInput
+	concurrentInput.CorrelationID = concurrentCorrelationID
+	concurrentInput.IdempotencyKey = "runtime-agent-message-concurrent-claim-001"
+	concurrentInput.Content = json.RawMessage(`{"summary":"concurrent mailbox claim","evidence_refs":[]}`)
+	concurrentMessage, err := repository.SendAgentMessage(ctx, concurrentInput)
+	if err != nil { t.Fatalf("send concurrent mailbox test message: %v", err) }
+	startClaims := make(chan struct{})
+	type claimResult struct { worker string; messages []AgentMessage; err error }
+	claimResults := make(chan claimResult,2)
+	var claimWG sync.WaitGroup
+	for _, worker := range []string{"mailbox-worker-a","mailbox-worker-b"} {
+		worker := worker
+		claimWG.Add(1)
+		go func() {
+			defer claimWG.Done()
+			<-startClaims
+			items, claimErr := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID,
+				secondAgentLease.AgentRunID, worker, 10)
+			claimResults <- claimResult{worker:worker,messages:items,err:claimErr}
+		}()
+	}
+	close(startClaims)
+	claimWG.Wait()
+	close(claimResults)
+	claimWinners:=0
+	var concurrentLease AgentMessage
+	for result := range claimResults {
+		if result.err != nil { t.Fatalf("concurrent mailbox claim by %s: %v",result.worker,result.err) }
+		for _, item := range result.messages {
+			if item.ID==concurrentMessage.ID { claimWinners++; concurrentLease=item }
+		}
+	}
+	if claimWinners!=1 || concurrentLease.LeaseGeneration!=1 {
+		t.Fatalf("SKIP LOCKED mailbox claim winners=%d lease=%+v; want exactly one generation-1 winner",claimWinners,concurrentLease)
+	}
+	if err := repository.AcknowledgeAgentMessage(ctx,createdProject.ID,run.ID,secondAgentLease.AgentRunID,
+		concurrentMessage.ID,concurrentLease.LeaseOwner,concurrentLease.LeaseGeneration); err!=nil {
+		t.Fatalf("acknowledge concurrent mailbox winner: %v",err)
+	}
+
+	exhaustedCorrelationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	exhaustedInput:=messageInput
+	exhaustedInput.CorrelationID=exhaustedCorrelationID
+	exhaustedInput.IdempotencyKey="runtime-agent-message-exhausted-001"
+	exhaustedInput.Content=json.RawMessage(`{"summary":"delivery retry exhaustion","evidence_refs":[]}`)
+	exhaustedMessage,err:=repository.SendAgentMessage(ctx,exhaustedInput)
+	if err!=nil { t.Fatalf("send retry exhaustion message: %v",err) }
+	firstExhaustedDelivery,err:=repository.ReceiveAgentMessages(ctx,createdProject.ID,run.ID,secondAgentLease.AgentRunID,"retry-worker",10)
+	if err!=nil || len(firstExhaustedDelivery)!=1 || firstExhaustedDelivery[0].ID!=exhaustedMessage.ID {
+		t.Fatalf("claim retry exhaustion message: %+v error=%v",firstExhaustedDelivery,err)
+	}
+	if _,err:=pool.Exec(ctx,`UPDATE agent_messages SET attempts=max_attempts,lease_until=NOW()-INTERVAL '1 second' WHERE id=$1`,exhaustedMessage.ID);err!=nil { t.Fatal(err) }
+	if retried,err:=repository.ReceiveAgentMessages(ctx,createdProject.ID,run.ID,secondAgentLease.AgentRunID,"retry-worker",10);err!=nil || len(retried)!=0 {
+		t.Fatalf("exhausted message should not be redelivered: messages=%+v error=%v",retried,err)
+	}
+	var exhaustedStatus,exhaustedCode string
+	if err:=pool.QueryRow(ctx,"SELECT status,last_error_code FROM agent_messages WHERE id=$1",exhaustedMessage.ID).Scan(&exhaustedStatus,&exhaustedCode);err!=nil { t.Fatal(err) }
+	if exhaustedStatus!="FAILED" || exhaustedCode!="DELIVERY_ATTEMPTS_EXHAUSTED" {
+		t.Fatalf("retry exhaustion terminal state=%s code=%s",exhaustedStatus,exhaustedCode)
+	}
+
 	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
 		"Integration test verifies cascading cancellation and concurrency release."); err != nil {
 		t.Fatalf("cancel parent delegation and all active descendants: %v", err)
