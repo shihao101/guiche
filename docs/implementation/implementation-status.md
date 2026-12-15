@@ -264,3 +264,11 @@
 - 保留单一已授权目标、DNS 单 IPv4 pinning、INCLUDE/EXCLUDE 校验、固定重试/超时/资源限制。Skill 是指导文本，不授予授权，不代替 Policy Engine。
 - Migration 000042 仅向 WEB_SECURITY_SPECIALIST 的 allowed_skills 幂等添加该 Skill；down migration 仅移除此条目并保留其他 Skills。
 - 更新内置 Skill 数量、Migration 数量和 PostgreSQL 集成断言；未运行本地构建/测试，等待最新 HEAD Actions。
+
+## 2026-12-15 Mobile package XML metadata expansion
+
+- Android APK 中可解析的 XML AndroidManifest.xml 现在提取 debuggable、usesCleartextTraffic、无组件级 permission 的 exported 组件，以及敏感权限声明观察项。
+- Android network_security_config.xml 增加 cleartextTrafficPermitted 与 user CA trust 配置观察项。
+- iOS IPA 中 XML Info.plist 增加 App Transport Security 的 NSAllowsArbitraryLoads / NSAllowsArbitraryLoadsInWebContent 观察项。
+- 仅读取小型元数据归档成员并设置 1 MiB 单成员读取上限；二进制 Android XML/二进制 plist 仍明确标记为不支持解码，不做动态执行或设备测试。
+- 新增 Android/iOS 合成 ZIP 测试；Actions 曾报告一个 Skill 文案断言不匹配，已按实际指导文本修正，等待新 HEAD 统一验证。
