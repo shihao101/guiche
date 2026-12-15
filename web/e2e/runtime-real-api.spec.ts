@@ -67,9 +67,8 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
   await expect(candidateFinding.first()).toBeVisible({ timeout: 120_000 });
   await expect(findingSection).toContainText("The supplied OpenAPI schema does not prove", { timeout: 120_000 });
 
-  const candidateFinding = findingSection.locator(".runtime-run-task").filter({ hasText: "API operation has no declared security requirement" });
-  await candidateFinding.getByText("查看 Finding 关联的 Evidence 来源").click();
-  await expect(candidateFinding).toContainText("Evidence 标题");
+  await candidateFinding.first().getByText("查看 Finding 关联的 Evidence 来源").click();
+  await expect(candidateFinding.first()).toContainText("Evidence 标题");
 
   const coverageSection = run.locator(".runtime-run-detail-section").filter({ hasText: "Coverage 覆盖状态" });
   await expect(coverageSection).toContainText("CANDIDATE_FOUND", { timeout: 120_000 });
