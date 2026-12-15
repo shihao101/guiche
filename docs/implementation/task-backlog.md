@@ -451,3 +451,10 @@
 - [ ] Verify Agent Message snapshot provenance and full checkpoint history additions in the current GitHub Actions run.
 
 - [x] 修复 Activity SSE 故障代理的 TCP chunk/SSE frame 边界：代理只向浏览器转发第一个完整、带 ID 的 SSE frame 后立即断开，避免同一 TCP chunk 中后续 frame 被提前交付而导致 EventSource 的 Last-Event-ID 大于代理记录值；首次重连 ID 单独保留。下一轮 Actions 复验。
+
+
+## Runtime HTTP execution snapshot route tests
+
+- [x] Add direct HTTP route tests for unauthenticated access, inaccessible Run rejection before snapshot reads, and authorized response envelope.
+- [x] Assert the route preserves Agent Message content/trust classification and ordered checkpoint history in the JSON response.
+- [ ] Verify the new route tests through Go GitHub Actions.
