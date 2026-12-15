@@ -1458,3 +1458,63 @@ func containsRelatedAgentRun(agents []AgentRelatedRun, id string) bool {
 	for _, agent := range agents { if agent.AgentRunID == id { return true } }
 	return false
 }
+
+
+func TestPostgres18WorkerInstanceRegistryMultiInstanceLifecycle(t *testing.T) {
+	databaseURL := os.Getenv("GQ_TEST_DATABASE_URL")
+	if databaseURL == "" { t.Skip("GQ_TEST_DATABASE_URL is not configured") }
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	adminPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil { t.Fatalf("connect to PostgreSQL: %v", err) }
+	defer adminPool.Close()
+	schema := fmt.Sprintf("gq_workers_%d", time.Now().UnixNano())
+	quotedSchema := pgx.Identifier{schema}.Sanitize()
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+quotedSchema); err != nil { t.Fatalf("create worker test schema: %v", err) }
+	defer func(){ _, _ = adminPool.Exec(context.Background(), "DROP SCHEMA "+quotedSchema+" CASCADE") }()
+	poolConfig, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil { t.Fatal(err) }
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	if err != nil { t.Fatal(err) }
+	defer pool.Close()
+	if err := migrate.Run(ctx, pool, migrations.Files); err != nil { t.Fatalf("apply migrations: %v", err) }
+	repository, err := NewPostgresRepository(pool)
+	if err != nil { t.Fatal(err) }
+	firstID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	secondID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	for _, registration := range []WorkerInstanceRegistration{
+		{WorkerID:firstID+"-agent",WorkerType:"AGENT",Hostname:"worker-node-a",ProcessID:1001,LeaseSeconds:30},
+		{WorkerID:secondID+"-agent",WorkerType:"AGENT",Hostname:"worker-node-b",ProcessID:2002,LeaseSeconds:30},
+	} {
+		if err := repository.RegisterWorkerInstance(ctx,registration); err != nil { t.Fatalf("register independent worker %s: %v",registration.WorkerID,err) }
+		if err := repository.SetWorkerInstanceStatus(ctx,registration.WorkerID,"HEALTHY","",""); err != nil { t.Fatal(err) }
+	}
+	items, err := repository.ListWorkerInstances(ctx,100)
+	if err != nil || len(items)!=2 { t.Fatalf("list multi-instance registry: count=%d error=%v",len(items),err) }
+	if err := repository.HeartbeatWorkerInstance(ctx,firstID+"-agent",30); err != nil { t.Fatalf("heartbeat worker A: %v",err) }
+	if _, err := pool.Exec(ctx,"UPDATE worker_instances SET lease_expires_at=NOW()-INTERVAL '1 second' WHERE worker_id=$1",secondID+"-agent"); err != nil { t.Fatal(err) }
+	items, err = repository.ListWorkerInstances(ctx,100)
+	if err != nil { t.Fatal(err) }
+	states:=make(map[string]string,len(items))
+	for _, item := range items { states[item.WorkerID]=item.Status }
+	if states[firstID+"-agent"]!="HEALTHY" || states[secondID+"-agent"]!="STALE" {
+		t.Fatalf("multi-instance health states=%v, want A HEALTHY and B STALE",states)
+	}
+	if err := repository.HeartbeatWorkerInstance(ctx,secondID+"-agent",30); err != nil { t.Fatalf("recover stale worker heartbeat: %v",err) }
+	if err := repository.SetWorkerInstanceStatus(ctx,firstID+"-agent","RESTARTING","INJECTED_RESTART","worker restart recovery test"); err != nil { t.Fatal(err) }
+	if err := repository.SetWorkerInstanceStatus(ctx,firstID+"-agent","HEALTHY","",""); err != nil { t.Fatal(err) }
+	if err := repository.SetWorkerInstanceStatus(ctx,secondID+"-agent","STOPPED","",""); err != nil { t.Fatal(err) }
+	items, err = repository.ListWorkerInstances(ctx,100)
+	if err != nil { t.Fatal(err) }
+	for _, item := range items {
+		if item.WorkerID==firstID+"-agent" && (item.Status!="HEALTHY" || item.RestartCount!=1) {
+			t.Fatalf("worker A lifecycle=%+v, want HEALTHY with one restart",item)
+		}
+		if item.WorkerID==secondID+"-agent" && item.Status!="STOPPED" {
+			t.Fatalf("worker B lifecycle=%+v, want STOPPED",item)
+		}
+	}
+}
