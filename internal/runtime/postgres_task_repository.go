@@ -174,6 +174,16 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		return nil, fmt.Errorf("load expired Task lease generation: %w", oldLeaseErr)
 	}
 	if previousAgentRunID != "" {
+		var previousParentAgentRunID string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(parent_agent_run_id::text,'') FROM agent_runs WHERE id=$1 AND project_id=$2`, previousAgentRunID, lease.ProjectID).Scan(&previousParentAgentRunID); err != nil {
+			return nil, fmt.Errorf("load previous Agent parent lineage: %w", err)
+		}
+		if lease.ParentAgentRunID == "" { lease.ParentAgentRunID = previousParentAgentRunID }
+		var hasCheckpoint bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_checkpoints WHERE agent_run_id=$1 AND project_id=$2)`, previousAgentRunID, lease.ProjectID).Scan(&hasCheckpoint); err != nil {
+			return nil, fmt.Errorf("check previous Agent checkpoint: %w", err)
+		}
+		if hasCheckpoint { lease.ResumeFromAgentRunID = previousAgentRunID }
 		if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, previousAgentRunID); err != nil {
 			return nil, err
 		}
@@ -218,16 +228,16 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	})
 	_, err = tx.Exec(ctx, `
 		INSERT INTO agent_runs (
-			id, project_id, engagement_id, task_id, parent_agent_run_id, agent_profile_id,
+			id, project_id, engagement_id, task_id, parent_agent_run_id, resumes_agent_run_id, agent_profile_id,
 			status, input_snapshot, prompt_version, runtime_run_id,
 			definition_version, profile_snapshot, capability_snapshot, budget_snapshot,
 			lease_generation, started_at
 		) VALUES (
-			$1, $2, $3, $4, NULLIF($5,'')::uuid, $6, 'INITIALIZING', $7, $8, $9,
-			$8, $10::jsonb, $11::jsonb, $12::jsonb, $13, NOW()
+			$1, $2, $3, $4, NULLIF($5,'')::uuid, NULLIF($6,'')::uuid, $7, 'INITIALIZING', $8, $9, $10,
+			$9, $11::jsonb, $12::jsonb, $13::jsonb, $14, NOW()
 		)
 	`, agentRunID, lease.ProjectID, lease.EngagementID, lease.TaskID,
-		lease.ParentAgentRunID, lease.AgentProfileID, inputSnapshot, profileVersion, lease.RuntimeRunID,
+		lease.ParentAgentRunID, lease.ResumeFromAgentRunID, lease.AgentProfileID, inputSnapshot, profileVersion, lease.RuntimeRunID,
 		profileSnapshotJSON, agentCapabilitiesJSON, profileBudgetJSON, lease.Generation)
 	if err != nil {
 		return nil, fmt.Errorf("create Agent Run: %w", err)
