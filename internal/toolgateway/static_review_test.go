@@ -2,6 +2,7 @@ package toolgateway
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"fmt"
 	"bytes"
 	"strings"
@@ -289,6 +290,41 @@ func TestReviewMiniProgramZIPCombinesAppAndProjectConfiguration(t *testing.T) {
 	codes:=make(map[string]bool);for _,item:=range observations{codes[item["code"]]=true}
 	for _,code:=range []string{"MINIPROGRAM_URL_CHECK_DISABLED","MINIPROGRAM_DEBUG_ENABLED","MINIPROGRAM_ISOLATE_CONTEXT_DISABLED","MINIPROGRAM_PRIVATE_API_DECLARED","MINIPROGRAM_PERMISSION_DECLARATIONS"}{
 		if !codes[code]{t.Errorf("expected %s observation, got %v",code,codes)}
+	}
+}
+
+func TestReviewMiniProgramZIPInspectsSourceWithoutReturningCredentialValues(t *testing.T) {
+	var buffer bytes.Buffer
+	writer:=zip.NewWriter(&buffer)
+	files:=map[string]string{
+		"app.json": `{"pages":["pages/index/index"]}`,
+		"pages/index/index.js": `const apiKey = "synthetic-secret-value-123"; const data = eval(userInput); node.innerHTML = data; wx.request({url:"http://api.example.test/v1"}); debugger;`,
+		"pages/index/index.wxml": `<view><web-view src="{{target}}"></web-view></view>`,
+		"pages/index/index.wxss": `.page { color: #fff; }`,
+	}
+	for name,content:=range files {
+		file,err:=writer.Create(name);if err!=nil{t.Fatal(err)}
+		if _,err:=file.Write([]byte(content));err!=nil{t.Fatal(err)}
+	}
+	if err:=writer.Close();err!=nil{t.Fatal(err)}
+	result,err:=reviewMiniProgram(evidence.Record{ID:"mini-source-evidence",Title:"mini-program.zip"},buffer.Bytes())
+	if err!=nil{t.Fatalf("reviewMiniProgram: %v",err)}
+	if result["source_files_read"]!=3 || result["source_files_skipped"]!=0 {
+		t.Fatalf("unexpected source extraction counts: %#v",result)
+	}
+	observations,ok:=result["source_observations"].([]map[string]string)
+	if !ok{t.Fatalf("unexpected source observation type: %T",result["source_observations"])}
+	codes:=make(map[string]bool);for _,item:=range observations{codes[item["code"]]=true}
+	for _,code:=range []string{
+		"MINIPROGRAM_DYNAMIC_CODE_EXECUTION","MINIPROGRAM_POSSIBLE_HARDCODED_CREDENTIAL",
+		"MINIPROGRAM_UNSAFE_HTML_SINK","MINIPROGRAM_DEBUGGER_STATEMENT",
+		"MINIPROGRAM_PLAINTEXT_HTTP_LITERAL","MINIPROGRAM_WEBVIEW_COMPONENT","MINIPROGRAM_WX_REQUEST_USAGE",
+	}{
+		if !codes[code]{t.Errorf("expected source observation %s; got %v",code,codes)}
+	}
+	encoded,err:=json.Marshal(result);if err!=nil{t.Fatal(err)}
+	if strings.Contains(string(encoded),"synthetic-secret-value-123") || strings.Contains(string(encoded),"userInput") {
+		t.Fatal("mini-program source or credential literal must not be emitted in review output")
 	}
 }
 
