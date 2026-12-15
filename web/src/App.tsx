@@ -37,16 +37,6 @@ function Icon({ name }: { name: string }) {
   return <span className="icon" aria-hidden="true">{symbols[name] ?? "·"}</span>;
 }
 
-function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="empty-state">
-      <div className="empty-mark">◇</div>
-      <strong>{title}</strong>
-      <p>{detail}</p>
-    </div>
-  );
-}
-
 function workspaceViewFor(page: string): ProjectWorkspaceView {
   switch (page) {
     case "资产中心": return "assets";
