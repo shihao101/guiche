@@ -104,6 +104,7 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 
 		select {
 		case <-ctx.Done():
+			setWorkerStatusDetached(repository, config.WorkerID, "STOPPING", "", "")
 			cancelRun()
 			<-runResult
 			setWorkerStatusDetached(repository, config.WorkerID, "STOPPED", "", "")
