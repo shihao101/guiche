@@ -2,11 +2,11 @@ package toolgateway
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/ecdsa"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -248,7 +248,9 @@ func inspectTLSConnection(state *tls.ConnectionState) map[string]any {
 	keyBits := 0
 	switch publicKey := certificate.PublicKey.(type) {
 	case *rsa.PublicKey:
-		keyBits = publicKey.N.BitLen()
+		if publicKey.N != nil {
+			keyBits = publicKey.N.BitLen()
+		}
 		if keyBits > 0 && keyBits < 2048 {
 			add("TLS_CERTIFICATE_WEAK_RSA_KEY", "The leaf certificate RSA public key is smaller than 2048 bits.")
 		}
