@@ -59,7 +59,6 @@ func validateReportFormats(formats []Format) error {
 	}
 	return nil
 }
-}
 
 func (s *Service) GetJob(ctx context.Context,projectID,jobID string)(GenerationJob,error){return s.repository.GetGenerationJob(ctx,projectID,jobID)}
 func (s *Service) ListVersions(ctx context.Context,projectID,reportID string)([]ReportVersion,error){return s.repository.ListVersions(ctx,projectID,reportID)}
