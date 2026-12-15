@@ -2,9 +2,9 @@ package toolgateway
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/ecdsa"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
