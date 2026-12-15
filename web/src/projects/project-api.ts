@@ -268,9 +268,18 @@ export interface RuntimeDelegationSnapshot {
   child_task_id?: string; child_role: string; depth: number; status: string; objective: string;
   result_summary: Record<string, unknown>; created_at: string; completed_at?: string;
 }
+export interface RuntimeAgentMessageSnapshot {
+  id: string; sender_agent_run_id: string; sender_profile_name: string;
+  receiver_agent_run_id: string; receiver_profile_name: string; delegation_id?: string;
+  message_type: string; correlation_id: string; content_schema: string;
+  content: Record<string, unknown>; trust_classification: Record<string, unknown>;
+  status: string; attempts: number; created_at: string; acknowledged_at?: string;
+  last_error_code?: string; last_error_summary?: string;
+}
 export interface RuntimeExecutionSnapshot {
   run_id: string; plan_revisions: RuntimePlanRevisionSnapshot[]; tasks: RuntimeTaskSnapshot[];
   agents: RuntimeAgentSnapshot[]; delegations: RuntimeDelegationSnapshot[];
+  messages: RuntimeAgentMessageSnapshot[];
 }
 export function getRuntimeExecutionSnapshot(projectID: string, runID: string): Promise<RuntimeExecutionSnapshot> {
   return request<RuntimeExecutionSnapshot>(
