@@ -303,3 +303,10 @@
 - Cloud 配置分析已支持 JSON 与 YAML stream（最多 100 个文档，最大 5 MiB），新增 Kubernetes roleRef cluster-admin、未认证主体、privileged、allowPrivilegeEscalation、UID 0、hostPath、危险 Linux capabilities、hostNetwork/hostPID/hostIPC 与 ServiceAccount token 自动挂载观察项。
 - APK/IPA 静态分析除单项 1 MiB 外，新增最多 16 个匹配元数据文件和 4 MiB 累计解压数据上限；输出读取/跳过项计数及显式限制，避免把未读取内容误认为已完成审查。
 - 新增 OpenAPI YAML、Kubernetes 多文档 YAML、结构化根类型/文档数/字节上限和移动 ZIP 累计读取上限测试。尚未本地运行测试，待最新 Actions。
+
+## 2026-12-16 Mini-program source evidence static review
+
+- 小程序 ZIP 审查现在除 app/project 配置外，还会对 `.js`、`.wxml` 和 `.wxss` 源文件做受限静态检查：动态代码执行（eval/new Function）、疑似硬编码凭据、innerHTML/outerHTML sink、debugger 语句、HTTP URL 字面量、WebView 声明和 wx.request 调用。
+- 源码检查最多读取 200 个文件、单文件 1 MiB、累计解压数据 5 MiB；超过上限、读取失败的文件计入 skipped，结果明确保持未审查。
+- 只返回路径、类别和命中次数；不会把源码片段、用户输入或疑似凭据值输出到 Tool Evidence。最终风险结论仍由 LLM 基于原始 Evidence 与其他证据判断。
+- 新增小程序 ZIP 源代码合成测试，要求检测七类模式且验证疑似密钥明文不进入分析结果。当前 Actions 曾发现 Cloud Kubernetes subject 识别和 APK 累计读取预算的实现偏差，已修正，最新 HEAD 等待验证。
