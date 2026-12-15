@@ -158,7 +158,33 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                 <code>{item.id}</code>
                 {item.last_error_summary && <small className="runtime-run-error-summary">{item.last_error_code}: {item.last_error_summary}</small>}
               </div>
-              <span className={"runtime-run-status runtime-run-status-" + item.status.toLowerCase()}>{statusLabels[item.status] ?? item.status}</span>
+              <div className="runtime-run-row-actions">
+                <span className={"runtime-run-status runtime-run-status-" + item.status.toLowerCase()}>{statusLabels[item.status] ?? item.status}</span>
+                <button className="secondary-button" type="button" onClick={() => void toggleDetails(item.id)}>
+                  {expandedRunID === item.id ? "收起详情" : "运行详情"}
+                </button>
+              </div>
+              {expandedRunID === item.id && (
+                <div className="runtime-run-detail">
+                  {detailLoadingID === item.id ? <span>正在读取最新运行状态…</span> : runDetails[item.id] ? (() => {
+                    const detail = runDetails[item.id];
+                    const budgets = Object.entries(detail.budget_policy ?? {});
+                    const usage = detail.usage_summary ?? {};
+                    return <>
+                      <div className="runtime-run-detail-grid">
+                        <div><small>当前计划版本</small><code>{detail.current_plan_revision_id ?? "尚未生成"}</code></div>
+                        <div><small>最近更新</small><span>{timeLabel(detail.updated_at)}</span></div>
+                        <div><small>开始时间</small><span>{detail.started_at ? timeLabel(detail.started_at) : "尚未开始"}</span></div>
+                        <div><small>完成时间</small><span>{detail.completed_at ? timeLabel(detail.completed_at) : "进行中"}</span></div>
+                      </div>
+                      <div className="runtime-run-budget-list"><strong>运行预算 / 已用量</strong>
+                        {budgets.length ? budgets.map(([key, maximum]) => <span key={key}>{key}: {usage[key] ?? 0} / {maximum}</span>) : <span>暂无预算数据</span>}
+                      </div>
+                      {detail.last_error_summary && <p className="runtime-run-error-summary">{detail.last_error_code}: {detail.last_error_summary}</p>}
+                    </>;
+                  })() : <span>暂无运行详情。</span>}
+                </div>
+              )}
             </article>
           ))}
         </div>
