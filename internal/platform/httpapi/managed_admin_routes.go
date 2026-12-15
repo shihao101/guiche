@@ -27,6 +27,8 @@ func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service
 		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}",h.setSkillEnabled)
 		mux.HandleFunc("GET /api/v1/admin/skills/{skillID}/versions",h.listSkillVersions)
 		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}/current-version",h.setSkillCurrentVersion)
+		mux.HandleFunc("GET /api/v1/admin/agent-profiles",h.listAgentProfiles)
+		mux.HandleFunc("PATCH /api/v1/admin/agent-profiles/{profileID}/skills",h.setAgentProfileSkills)
 	}
 	if tools!=nil {
 		mux.HandleFunc("GET /api/v1/admin/tools",h.listTools)
@@ -116,6 +118,30 @@ func (h *managedAdminRoutes) setSkillCurrentVersion(w http.ResponseWriter,r *htt
 		h.internal(w,r,"switch Skill current version",err)
 	default:
 		writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"skill_id":r.PathValue("skillID"),"version_id":input.VersionID,"enabled":false},"meta":requestMeta(r)})
+	}
+}
+
+func (h *managedAdminRoutes) listAgentProfiles(w http.ResponseWriter,r *http.Request) {
+	if !h.authorize(w,r,false){return}
+	items,err:=h.skills.ListAgentProfiles(r.Context())
+	if err!=nil{h.internal(w,r,"list Agent Profiles and Skill allowlists",err);return}
+	writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"items":items},"meta":requestMeta(r)})
+}
+
+func (h *managedAdminRoutes) setAgentProfileSkills(w http.ResponseWriter,r *http.Request) {
+	if !h.authorize(w,r,true){return}
+	var input struct{AllowedSkills []string `json:"allowed_skills"`}
+	if !decodeAuthJSON(w,r,&input){return}
+	err:=h.skills.SetAgentProfileSkills(r.Context(),r.PathValue("profileID"),input.AllowedSkills)
+	switch {
+	case errors.Is(err,skillruntime.ErrSkillNotFound):
+		writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","Agent Profile 不存在",r)
+	case errors.Is(err,skillruntime.ErrSkillState):
+		writeAPIError(w,http.StatusConflict,"SKILL_ALLOWLIST_INVALID",err.Error(),r)
+	case err!=nil:
+		h.internal(w,r,"update Agent Profile Skill allowlist",err)
+	default:
+		writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"profile_id":r.PathValue("profileID"),"allowed_skills":input.AllowedSkills},"meta":requestMeta(r)})
 	}
 }
 
