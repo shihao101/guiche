@@ -156,31 +156,42 @@ func persistTaskAgentResults(
 			"task_id": lease.TaskID,
 			"agent_run_id": lease.AgentRunID,
 		})
-		_, err = tx.Exec(ctx, `
+		var persistedFindingID string
+		err = tx.QueryRow(ctx, `
 			INSERT INTO findings (
-				id, project_id, engagement_id, title, description, domain,
+				id, project_id, engagement_id, fingerprint, title, description, domain,
 				vulnerability_category, severity, confidence, status,
 				affected_assets, reasoning, impact, remediation,
 				judge_model_id, judge_prompt_version, reviewed_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+				$1, $2, $3,
+				md5(jsonb_build_array(
+					lower(btrim($6)), lower(btrim($7)),
+					lower(regexp_replace(btrim($4), '\\s+', ' ', 'g')),
+					$11::jsonb
+				)::text),
+				$4, $5, $6, $7, $8, $9, $10,
 				$11, $12::text, $13, $14, NULLIF($15, '')::uuid,
 				NULLIF($16, ''), $17
 			)
+			ON CONFLICT (engagement_id, fingerprint)
+			WHERE engagement_id IS NOT NULL AND status <> 'DUPLICATE'
+			DO UPDATE SET updated_at = NOW()
+			RETURNING id::text
 		`, findingID, lease.ProjectID, lease.EngagementID,
 			candidate.Title, candidate.Description, taskDomain, candidate.Category,
 			candidate.Severity, candidate.Confidence, findingStatus, affectedAssets,
 			string(reasoning), candidate.Impact, candidate.Remediation,
-			judgeModelID, judgePromptVersion, reviewedAt)
+			judgeModelID, judgePromptVersion, reviewedAt).Scan(&persistedFindingID)
 		if err != nil {
-			return findingCount, 0, fmt.Errorf("persist candidate Finding: %w", err)
+			return findingCount, 0, fmt.Errorf("persist or merge candidate Finding: %w", err)
 		}
 		for _, evidenceID := range candidate.EvidenceIDs {
 			_, err := tx.Exec(ctx, `
 				INSERT INTO finding_evidence (project_id, finding_id, evidence_id, relationship_type)
 				VALUES ($1, $2, $3, 'SUPPORTS')
 				ON CONFLICT (finding_id, evidence_id) DO NOTHING
-			`, lease.ProjectID, findingID, evidenceID)
+			`, lease.ProjectID, persistedFindingID, evidenceID)
 			if err != nil {
 				return findingCount, 0, fmt.Errorf("link candidate Finding Evidence: %w", err)
 			}
