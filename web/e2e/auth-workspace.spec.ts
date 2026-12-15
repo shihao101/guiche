@@ -374,3 +374,32 @@ Use only explicitly authorized Evidence and preserve source references.
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
 });
+
+
+test("real PostgreSQL API enforces explicit project Skill binding from the browser", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("e2e-password-strong-2026");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  const projectSelect = page.getByLabel("目标项目");
+  await expect(projectSelect).toContainText("Guiche Project Skill E2E", { timeout: 30_000 });
+  await page.getByRole("button", { name: "读取项目绑定" }).click();
+
+  const skillRow = page.locator(".skill-version-row").filter({ hasText: "e2e-project-scoped-review" });
+  await expect(skillRow).toBeVisible();
+  await expect(skillRow.getByRole("button", { name: "绑定到项目" })).toBeEnabled();
+  await skillRow.getByRole("button", { name: "绑定到项目" }).click();
+  await expect(skillRow.getByRole("button", { name: "解除项目绑定" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Skill 已绑定到当前项目");
+
+  await skillRow.getByRole("button", { name: "解除项目绑定" }).click();
+  await expect(skillRow.getByRole("button", { name: "绑定到项目" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Skill 已从当前项目解除绑定");
+});

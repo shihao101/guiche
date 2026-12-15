@@ -362,3 +362,13 @@
 - [x] PostgreSQL 18 集成测试覆盖未绑定不注入、项目间隔离、Profile 过滤、全局停用优先级。
 - [x] Playwright 覆盖项目选择、绑定、解除绑定，以及全局禁用 Skill 不可绑定。
 - [ ] 仍需 Actions 验收 Migration 000038 与新 Runtime/API/UI 流程；失败项修复后才能标记本阶段验收通过。
+
+
+## 2026-12-15 Project-scoped Skill binding real browser coverage
+
+- [x] Repair internal/skillruntime/admin.go from the clean parent revision and reapply Project binding logic without source concatenation.
+- [x] Preserve layered authorization: platform Skill administration permission plus project.read/project.manage membership check; persistence also checks actor project.manage permission.
+- [x] Seed a real PostgreSQL Project and globally ACTIVE user Skill for browser verification.
+- [x] Add real API Playwright coverage for loading project Skill bindings and binding/unbinding a Skill through the browser.
+- [ ] Verify repaired Go source with GitHub Actions; prior #1289 failed before dependent jobs due malformed source.
+- [ ] Verify PostgreSQL 18 project binding isolation and real API browser binding in the new Actions run before accepting this slice.
