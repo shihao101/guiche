@@ -95,6 +95,9 @@ func NewWithDependencies(
 	if dependencies.Authentication != nil && dependencies.Runtime != nil {
 		registerRuntimeRoutes(mux, dependencies.Authentication, dependencies.Runtime, logger)
 	}
+	if dependencies.Authentication != nil && dependencies.Runtime != nil {
+		registerWorkerAdminRoutes(mux, dependencies.Authentication, dependencies.Runtime, logger)
+	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.AgentConsole != nil {
 		registerAgentConsoleRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.AgentConsole, logger)
 	}
