@@ -159,7 +159,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		return AgentDelegation{}, fmt.Errorf("load parent Task budget: %w", err)
 	}
 	var reservedDuration, reservedIterations, reservedToolCalls, reservedModelCalls int64
-	var reservedRetries, reservedOutputBytes int64
+	var reservedRetries, reservedConcurrency, reservedOutputBytes int64
 	err = tx.QueryRow(ctx, `
 		SELECT
 		  COALESCE(SUM((proposed_budget->>'max_duration_seconds')::bigint),0),
@@ -167,13 +167,14 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		  COALESCE(SUM((proposed_budget->>'max_tool_calls')::bigint),0),
 		  COALESCE(SUM((proposed_budget->>'max_model_calls')::bigint),0),
 		  COALESCE(SUM((proposed_budget->>'max_retries')::bigint),0),
+		  COALESCE(SUM((proposed_budget->>'max_concurrency')::bigint),0),
 		  COALESCE(SUM((proposed_budget->>'max_output_bytes')::bigint),0)
 		FROM agent_delegations
 		WHERE parent_agent_run_id=$1 AND project_id=$2 AND runtime_run_id=$3
 		  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
 	`, input.ParentAgentRunID, input.ProjectID, input.RuntimeRunID).Scan(
 		&reservedDuration, &reservedIterations, &reservedToolCalls,
-		&reservedModelCalls, &reservedRetries, &reservedOutputBytes,
+		&reservedModelCalls, &reservedRetries, &reservedConcurrency, &reservedOutputBytes,
 	)
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("load existing child budget reservations: %w", err)
@@ -185,7 +186,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		"max_tool_calls": maxToolCalls - usedToolCalls - reservedToolCalls,
 		"max_model_calls": maxModelCalls - usedModelCalls - reservedModelCalls,
 		"max_retries": maxRetries - attemptCount - reservedRetries,
-		"max_concurrency": maxConcurrency,
+		"max_concurrency": maxConcurrency - reservedConcurrency,
 		"max_output_bytes": maxOutputBytes - usedOutputBytes - reservedOutputBytes,
 	}
 	for key, requested := range input.ProposedBudget {
