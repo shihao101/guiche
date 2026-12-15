@@ -334,6 +334,10 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			if containsWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_RESOURCE", "observation": "Policy includes wildcard resource."})
 			}
+		case "name":
+			if strings.Contains(strings.ToLower(path), "subjects") && containsPublicIdentity(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "PUBLIC_IDENTITY_BINDING", "observation": "Kubernetes role binding includes a public or unauthenticated subject."})
+			}
 		case "principal", "principals", "member", "members":
 			if isWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_PRINCIPAL", "observation": "Policy uses a wildcard principal."})
@@ -524,7 +528,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 			}
 		}
 		if strings.Contains(lower, "network_security_config") && strings.HasSuffix(lower, ".xml") {
-			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			raw, readErr := readMetadata(file)
 			if readErr == nil {
 				networkConfigFormat = "BINARY_OR_UNSUPPORTED"
 				if observations, ok := inspectAndroidNetworkSecurityConfigXML(raw); ok {
