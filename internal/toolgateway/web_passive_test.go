@@ -1,8 +1,12 @@
 package toolgateway
 
 import (
+	"crypto/rsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"math/big"
+	"time"
 	"net/http"
 	"strings"
 	"testing"
@@ -102,5 +106,45 @@ func TestInspectTLSConnectionReportsLegacyProtocolAndUnverifiedChain(t *testing.
 		if !codes[code] {
 			t.Errorf("expected TLS observation %s, got %v", code, codes)
 		}
+	}
+}
+
+func TestInspectTLSConnectionReportsExpiredWeakLeafCertificate(t *testing.T) {
+	certificate := &x509.Certificate{
+		NotBefore: time.Now().Add(-48 * time.Hour),
+		NotAfter: time.Now().Add(-24 * time.Hour),
+		SignatureAlgorithm: x509.SHA1WithRSA,
+		PublicKeyAlgorithm: x509.RSA,
+		PublicKey: &rsa.PublicKey{N: big.NewInt(3), E: 3},
+		DNSNames: []string{"assessment.example.test"},
+	}
+	review := inspectTLSConnection(&tls.ConnectionState{
+		Version: tls.VersionTLS12,
+		PeerCertificates: []*x509.Certificate{certificate},
+	})
+	if review == nil {
+		t.Fatal("expected TLS review")
+	}
+	observations, ok := review["observations"].([]map[string]string)
+	if !ok {
+		t.Fatalf("unexpected TLS observations type: %T", review["observations"])
+	}
+	codes := make(map[string]bool)
+	for _, item := range observations {
+		codes[item["code"]] = true
+	}
+	for _, code := range []string{
+		"TLS_CERTIFICATE_CHAIN_UNVERIFIED",
+		"TLS_CERTIFICATE_EXPIRED",
+		"TLS_CERTIFICATE_WEAK_SIGNATURE",
+		"TLS_CERTIFICATE_WEAK_RSA_KEY",
+	} {
+		if !codes[code] {
+			t.Errorf("expected TLS observation %s, got %v", code, codes)
+		}
+	}
+	metadata, ok := review["certificate"].(map[string]any)
+	if !ok || metadata["san_count"] != 1 {
+		t.Fatalf("unexpected certificate metadata: %#v", review["certificate"])
 	}
 }
