@@ -110,7 +110,12 @@ CREATE TABLE report_generation_jobs (
         )),
     stage TEXT NOT NULL DEFAULT 'QUEUED',
     progress SMALLINT NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
-    formats JSONB NOT NULL,
+    formats JSONB NOT NULL CHECK (
+        CASE WHEN jsonb_typeof(formats) = 'array' THEN
+            jsonb_array_length(formats) BETWEEN 1 AND 2
+            AND formats <@ '["MARKDOWN", "HTML"]'::jsonb
+        ELSE FALSE END
+    ),
     idempotency_key TEXT NOT NULL,
     attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     worker_id TEXT,
@@ -140,7 +145,7 @@ ALTER TABLE artifacts
     ADD COLUMN generation_job_id UUID,
     ADD COLUMN snapshot_id UUID,
     ADD COLUMN file_format TEXT
-        CHECK (file_format IS NULL OR file_format IN ('MARKDOWN', 'HTML', 'PDF', 'DOCX'));
+        CHECK (file_format IS NULL OR file_format IN ('MARKDOWN', 'HTML'));
 
 ALTER TABLE artifacts
     ADD CONSTRAINT fk_artifacts_report
