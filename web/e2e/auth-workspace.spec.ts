@@ -225,6 +225,29 @@ Use only explicitly authorized Evidence and preserve source references.
   await toolCard.getByRole("button", { name: "激活版本" }).click();
   await expect(toolCard.getByText("ACTIVE", { exact: true })).toBeVisible();
 
+  // The deployment API is backed by PostgreSQL and an isolated Executor admin
+  // socket. CI intentionally has no Docker Executor, so this proves that an
+  // offline Executor is persisted as FAILED rather than falsely shown installed.
+  const deploymentList = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/tool-deployments", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(deploymentList.status).toBe(200);
+  const deploymentCsrfBypass = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/tools/00000000-0000-4000-8000-000000000001/versions/00000000-0000-4000-8000-000000000002/install", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(deploymentCsrfBypass).toBe(403);
+  const kaliCard = page.locator(".capability-card").filter({ hasText: "builtin.kali.nmap_tcp_fingerprint" });
+  await expect(kaliCard).toBeVisible();
+  await kaliCard.getByRole("button", { name: "安装并健康检查" }).click();
+  await expect(page.getByRole("alert")).toContainText("Tool 部署");
+  await expect(kaliCard.getByText("FAILED", { exact: true })).toBeVisible();
+  await kaliCard.getByRole("button", { name: "查看部署操作历史" }).click();
+  await expect(kaliCard.locator(".tool-version-history")).toContainText("INSTALL_FAILED");
+
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
   await expect(page.getByText("暂无 Worker 实例记录")).toBeVisible();
