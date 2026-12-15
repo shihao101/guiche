@@ -78,8 +78,8 @@ func (w *OutboxWorker) RunOnce(ctx context.Context) (int, error) {
 			OR (outbox.status = 'PUBLISHING' AND outbox.locked_at < NOW() - INTERVAL '1 minute')
 		)
 		ORDER BY outbox.created_at, outbox.id
-		FOR UPDATE OF outbox SKIP LOCKED
 		LIMIT $1
+		FOR UPDATE OF outbox SKIP LOCKED
 	`, w.batchSize)
 	if err != nil {
 		return 0, fmt.Errorf("claim Activity Outbox events: %w", err)
