@@ -209,7 +209,7 @@ func summarizeWellKnownResource(resource string, body []byte) map[string]any {
 		}
 	case "sitemap.xml":
 		decoder := xml.NewDecoder(bytes.NewReader(body))
-		locCount, sameHostCount, externalHostCount, invalidURLCount := 0, 0, 0, 0
+		locCount, absoluteURLCount, invalidURLCount := 0, 0, 0
 		for {
 			token, err := decoder.Token()
 			if err == io.EOF {
@@ -234,17 +234,12 @@ func summarizeWellKnownResource(resource string, body []byte) map[string]any {
 				invalidURLCount++
 				continue
 			}
-			// Host values are not returned. They are used only for aggregate scope hints.
-			if parsed.Hostname() == "" {
-				invalidURLCount++
-			} else {
-				sameHostCount++
-			}
+			absoluteURLCount++
 		}
 		return map[string]any{
 			"parser": "SITEMAP_XML",
 			"location_count": locCount,
-			"absolute_http_url_count": sameHostCount + externalHostCount,
+			"absolute_http_url_count": absoluteURLCount,
 			"invalid_location_count": invalidURLCount,
 			"location_values_returned": false,
 		}
