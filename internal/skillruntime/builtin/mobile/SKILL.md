@@ -19,7 +19,7 @@ Index and inspect user-supplied APK or IPA package structures without executing 
 1. Verify archive Evidence hash and size.
 2. Inspect archive entries and locate manifests, network security configuration, entitlements, embedded provisioning profiles and privacy declarations.
 3. Identify package metadata, declared permissions, URL schemes, transport security settings and bundled configuration files where readable.
-4. Separate archive-name indicators from decoded semantic facts. Note binary or encrypted formats that this V1 static parser does not understand.
+4. Separate archive-name indicators from decoded semantic facts. Decode binary Android XML Manifest files within the archive metadata budget. Note binary or encrypted formats that this V1 static parser does not understand.
 5. Record missing dynamic-analysis coverage explicitly.
 
 ## Output
