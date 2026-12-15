@@ -39,7 +39,8 @@ jobs:
           docker pull alpine:3.20
           image_reference="$(docker image inspect --format='{{index .RepoDigests 0}}' alpine:3.20)"
           test -n "$image_reference"
-          GQ_DOCKER_TEST_IMAGE="$image_reference" go test -tags integration -count=1 -v ./internal/dockerexec -run '^TestToolManagerRealDockerLifecycle
+          GQ_DOCKER_TEST_IMAGE="$image_reference" go test -tags integration -count=1 -v ./internal/dockerexec -run TestToolManagerRealDockerLifecycle
+      - name: Build
         run: go build -trimpath ./...
       - name: Upload Go checksum and formatted sources
         if: always()
