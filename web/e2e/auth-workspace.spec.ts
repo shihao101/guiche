@@ -268,7 +268,7 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   await expect(delegations.first()).toContainText("COMPLETED");
   await expect(run.locator(".runtime-run-agent")).toHaveCount(2);
   await expect(run).toContainText("GENERAL_EVIDENCE_ANALYST");
-  const checkpoints = run.locator(".runtime-run-checkpoint-history");
+  const checkpoints = run.locator(".runtime-run-checkpoint-history").first();
   await expect(checkpoints).toContainText("检查点历史（2）");
   await expect(checkpoints).toContainText("PRE_TOOL");
   await expect(checkpoints).toContainText("POST_TOOL");
