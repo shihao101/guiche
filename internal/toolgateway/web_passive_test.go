@@ -6,10 +6,10 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"math/big"
-	"time"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInspectWebResponseReportsMissingHeadersAndCookieFlags(t *testing.T) {
