@@ -325,3 +325,12 @@
 
 - [x] Playwright 浏览器回归：服务端部署状态为 HEALTHCHECKING 时，Tool 管理页面显示健康检查中并禁用重复操作按钮。
 - [ ] 使用真实 API / Executor 的完整 Runtime Run 页面浏览器流程仍需单独验收。
+
+
+## 2026-12-15 报告来源可追溯性补强
+
+- [x] Markdown / HTML 报告展示稳定的 Finding ID、Coverage ID 和 Evidence ID。
+- [x] 新增完整 Evidence 索引，包含来源、内容类型、SHA-256、完整性、脱敏状态和采集时间。
+- [x] Finding 关联 Evidence 的 ID 与全局 Evidence 索引保持一致；不在报告中输出 Evidence 原始内容。
+- [x] 报告渲染单测断言两种格式保留来源标识与证据哈希。
+- [ ] AI 辅助叙述、结构化来源引用校验和报告生成模型预算控制仍待实现。

@@ -113,18 +113,29 @@ func renderMarkdown(document ReportDocument) string {
 	b.WriteString("## Coverage 矩阵\n\n")
 	fmt.Fprintf(&b, "总计 %d 项；完成率 %.1f%%。\n\n", document.CoverageSummary.Total, document.CoverageSummary.CompletionRate)
 	if len(s.Coverage) == 0 { b.WriteString("没有 Coverage 记录。\n\n") } else {
-		b.WriteString("| 领域 | 测试维度 | 状态 | 优先级 | 阻塞/适用说明 |\n|---|---|---|---:|---|\n")
+		b.WriteString("| Coverage ID | 领域 | 测试维度 | 状态 | 优先级 | 阻塞/适用说明 |\n|---|---|---|---|---|---|\n")
 		for _, item := range s.Coverage {
-			fmt.Fprintf(&b, "| %s | %s | %s | %d | %s |\n",
-				markdownCell(item.Domain), markdownCell(item.TestDimension), markdownCell(item.Status), item.Priority,
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d | %s |\n",
+				markdownCell(item.ID), markdownCell(item.Domain), markdownCell(item.TestDimension), markdownCell(item.Status), item.Priority,
 				markdownCell(firstNonEmpty(item.BlockerReason, item.ApplicabilityReason, item.Description)))
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString("## Evidence 索引\n\n")
+	if len(s.Evidence) == 0 {
+		b.WriteString("快照中没有 Evidence 记录。\n\n")
+	} else {
+		b.WriteString("| Evidence ID | 标题 | 来源 | 内容类型 | SHA-256 | 完整性 | 脱敏状态 | 采集时间 |\n|---|---|---|---|---|---|---|---|\n")
+		for _, item := range s.Evidence {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s |\n", markdownCell(item.ID), markdownCell(item.Title), markdownCell(item.SourceType), markdownCell(item.ContentType), markdownCell(item.ContentHash), markdownCell(item.IntegrityState), markdownCell(item.RedactionState), markdownCell(item.CollectedAt.UTC().Format(time.RFC3339)))
+		}
+		b.WriteString("\n")
+	}
+
 	b.WriteString("## 漏洞发现\n\n")
 	if len(s.Findings) == 0 { b.WriteString("快照中没有 Finding 记录；这不表示目标不存在漏洞。\n\n") }
 	for index, f := range s.Findings {
-		fmt.Fprintf(&b, "### %d. %s\n\n", index+1, markdownInline(f.Title))
+		fmt.Fprintf(&b, "### %d. %s (Finding ID: %s)\n\n", index+1, markdownInline(f.Title), markdownInline(f.ID))
 		fmt.Fprintf(&b, "- 状态：%s\n- 严重性：%s\n- 置信度：%s\n- 领域/类别：%s / %s\n",
 			markdownInline(f.Status), markdownInline(f.Severity), markdownInline(f.Confidence), markdownInline(f.Domain), markdownInline(f.Category))
 		if f.CWEID != "" { fmt.Fprintf(&b, "- CWE：%s\n", markdownInline(f.CWEID)) }
@@ -133,8 +144,8 @@ func renderMarkdown(document ReportDocument) string {
 		b.WriteString("**关联 Evidence**\n\n")
 		if len(f.Evidence) == 0 { b.WriteString("- 无关联 Evidence。\n") }
 		for _, e := range f.Evidence {
-			fmt.Fprintf(&b, "- %s（%s，SHA-256：%s，完整性：%s，脱敏：%s）\n",
-				markdownInline(e.Title), markdownInline(e.SourceType), markdownInline(e.ContentHash),
+			fmt.Fprintf(&b, "- Evidence ID：%s；%s（%s，SHA-256：%s，完整性：%s，脱敏：%s）\n",
+				markdownInline(e.ID), markdownInline(e.Title), markdownInline(e.SourceType), markdownInline(e.ContentHash),
 				markdownInline(e.IntegrityState), markdownInline(e.RedactionState))
 		}
 		b.WriteString("\n")
@@ -167,8 +178,9 @@ const htmlReportTemplate = `<!doctype html>
 <section><h2>执行摘要</h2><div class="summary"><div class="metric"><strong>{{.ConfirmedFindings}}</strong>已确认 Finding</div><div class="metric"><strong>{{.CandidateFindings}}</strong>候选/待复核 Finding</div><div class="metric"><strong>{{printf "%.1f" .CoverageSummary.CompletionRate}}%</strong>Coverage 完成率</div></div><p>本报告仅反映所列快照和证据支持的结果。未测试、受阻或未验证项目不会被描述为已通过。</p></section>
 <section><h2>测试范围</h2>{{if .Snapshot.Engagement}}<p>测试活动：{{.Snapshot.Engagement.Name}}（{{.Snapshot.Engagement.Status}}）</p><p>领域：{{range $i,$v := .Snapshot.Engagement.Domains}}{{if $i}}、{{end}}{{$v}}{{end}}</p>{{else}}<p>项目级快照</p>{{end}}<h3>授权范围</h3><ul>{{range .Snapshot.AuthorizationScope}}<li>{{.Action}} {{.TargetType}}：{{.TargetValue}}</li>{{else}}<li>未记录授权 Scope。</li>{{end}}</ul></section>
 <section><h2>资产</h2><table><thead><tr><th>名称</th><th>领域</th><th>类型</th><th>授权状态</th><th>重要性</th></tr></thead><tbody>{{range .Snapshot.Assets}}<tr><td>{{.Name}}</td><td>{{.Domain}}</td><td>{{.AssetType}}</td><td>{{.AuthorizationStatus}}</td><td>{{.Criticality}}</td></tr>{{else}}<tr><td colspan="5">快照中没有资产记录。</td></tr>{{end}}</tbody></table></section>
-<section><h2>Coverage 矩阵</h2><p>总计 {{.CoverageSummary.Total}} 项；完成率 {{printf "%.1f" .CoverageSummary.CompletionRate}}%。</p><table><thead><tr><th>领域</th><th>测试维度</th><th>状态</th><th>优先级</th><th>阻塞/适用说明</th></tr></thead><tbody>{{range .Snapshot.Coverage}}<tr><td>{{.Domain}}</td><td>{{.TestDimension}}</td><td>{{.Status}}</td><td>{{.Priority}}</td><td>{{if .BlockerReason}}{{.BlockerReason}}{{else if .ApplicabilityReason}}{{.ApplicabilityReason}}{{else}}{{.Description}}{{end}}</td></tr>{{else}}<tr><td colspan="5">没有 Coverage 记录。</td></tr>{{end}}</tbody></table></section>
-<section><h2>漏洞发现</h2>{{range $index,$f := .Snapshot.Findings}}<article class="finding"><h3>{{add $index 1}}. {{$f.Title}}</h3><p class="meta">状态：{{$f.Status}} · 严重性：{{$f.Severity}} · 置信度：{{$f.Confidence}} · {{$f.Domain}} / {{$f.Category}}</p><h4>描述</h4><p>{{$f.Description}}</p><h4>AI 判断依据</h4><p>{{$f.Reasoning}}</p><h4>影响</h4><p>{{$f.Impact}}</p><h4>修复建议</h4><p>{{$f.Remediation}}</p><h4>关联 Evidence</h4><ul>{{range $f.Evidence}}<li>{{.Title}}（{{.SourceType}}，SHA-256 {{.ContentHash}}，完整性 {{.IntegrityState}}，脱敏 {{.RedactionState}}）</li>{{else}}<li>无关联 Evidence。</li>{{end}}</ul></article>{{else}}<p>快照中没有 Finding 记录；这不表示目标不存在漏洞。</p>{{end}}</section>
+<section><h2>Coverage 矩阵</h2><p>总计 {{.CoverageSummary.Total}} 项；完成率 {{printf "%.1f" .CoverageSummary.CompletionRate}}%。</p><table><thead><tr><th>Coverage ID</th><th>领域</th><th>测试维度</th><th>状态</th><th>优先级</th><th>阻塞/适用说明</th></tr></thead><tbody>{{range .Snapshot.Coverage}}<tr><td>{{.ID}}</td><td>{{.Domain}}</td><td>{{.TestDimension}}</td><td>{{.Status}}</td><td>{{.Priority}}</td><td>{{if .BlockerReason}}{{.BlockerReason}}{{else if .ApplicabilityReason}}{{.ApplicabilityReason}}{{else}}{{.Description}}{{end}}</td></tr>{{else}}<tr><td colspan="6">没有 Coverage 记录。</td></tr>{{end}}</tbody></table></section>
+<section><h2>Evidence 索引</h2><table><thead><tr><th>Evidence ID</th><th>标题</th><th>来源</th><th>内容类型</th><th>SHA-256</th><th>完整性</th><th>脱敏状态</th><th>采集时间</th></tr></thead><tbody>{{range .Snapshot.Evidence}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td>{{.SourceType}}</td><td>{{.ContentType}}</td><td>{{.ContentHash}}</td><td>{{.IntegrityState}}</td><td>{{.RedactionState}}</td><td>{{.CollectedAt}}</td></tr>{{else}}<tr><td colspan="8">快照中没有 Evidence 记录。</td></tr>{{end}}</tbody></table></section>
+<section><h2>漏洞发现</h2>{{range $index,$f := .Snapshot.Findings}}<article class="finding"><h3>{{add $index 1}}. {{$f.Title}}</h3><p class="meta">Finding ID：{{$f.ID}} · 状态：{{$f.Status}} · 严重性：{{$f.Severity}} · 置信度：{{$f.Confidence}} · {{$f.Domain}} / {{$f.Category}}</p><h4>描述</h4><p>{{$f.Description}}</p><h4>AI 判断依据</h4><p>{{$f.Reasoning}}</p><h4>影响</h4><p>{{$f.Impact}}</p><h4>修复建议</h4><p>{{$f.Remediation}}</p><h4>关联 Evidence</h4><ul>{{range $f.Evidence}}<li>Evidence ID：{{.ID}} · {{.Title}}（{{.SourceType}}，SHA-256 {{.ContentHash}}，完整性 {{.IntegrityState}}，脱敏 {{.RedactionState}}）</li>{{else}}<li>无关联 Evidence。</li>{{end}}</ul></article>{{else}}<p>快照中没有 Finding 记录；这不表示目标不存在漏洞。</p>{{end}}</section>
 <section><h2>执行任务状态</h2><table><thead><tr><th>状态</th><th>数量</th></tr></thead><tbody>{{range .Snapshot.TaskSummary}}<tr><td>{{.Status}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2">快照中没有 Task 记录。</td></tr>{{end}}</tbody></table></section>
 <section><h2>限制与未完成事项</h2><ul>{{range .Limitations}}<li class="warning">{{.}}</li>{{else}}<li>本快照未记录已知未测/阻塞状态；仍应结合 Evidence、授权范围和测试边界解读。</li>{{end}}</ul></section>
 <section><h2>结论边界</h2><p>本报告反映生成时点的不可变数据快照。后续测试、修复或状态变化不会回写此版本。工具输出或候选 Finding 不会自动升级为已确认漏洞。</p></section>
