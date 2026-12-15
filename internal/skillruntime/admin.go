@@ -123,3 +123,46 @@ func (a *Admin) SetEnabled(ctx context.Context,id string,enabled bool) error {
 func ParseSkillDocument(raw []byte) (Skill,error) { return parseSkill("uploaded/SKILL.md",raw) }
 
 func contentHash(raw []byte) string { sum:=sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
+
+type AdminVersion struct {
+	ID string `json:"id"`
+	Version string `json:"version"`
+	ValidatorStatus string `json:"validator_status"`
+	ContentHash string `json:"content_hash"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (a *Admin) ListVersions(ctx context.Context,skillID string) ([]AdminVersion,error) {
+	var exists bool
+	if err:=a.pool.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM skills WHERE id=$1)`,skillID).Scan(&exists);err!=nil{return nil,err}
+	if !exists{return nil,ErrSkillNotFound}
+	rows,err:=a.pool.Query(ctx,`SELECT id::text,version,validator_status,content_hash,created_at FROM skill_versions WHERE skill_id=$1 ORDER BY created_at DESC,version DESC`,skillID)
+	if err!=nil{return nil,fmt.Errorf("list Skill versions: %w",err)}
+	defer rows.Close()
+	items:=make([]AdminVersion,0)
+	for rows.Next(){var item AdminVersion
+		if err:=rows.Scan(&item.ID,&item.Version,&item.ValidatorStatus,&item.ContentHash,&item.CreatedAt);err!=nil{return nil,fmt.Errorf("scan Skill version: %w",err)}
+		items=append(items,item)
+	}
+	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate Skill versions: %w",err)}
+	return items,nil
+}
+
+// SetCurrentVersion rolls back or selects an immutable, validated version. Every
+// version switch disables the Skill so an operator must explicitly re-enable it.
+func (a *Admin) SetCurrentVersion(ctx context.Context,skillID,versionID string) error {
+	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return err}
+	defer func(){_ = tx.Rollback(ctx)}()
+	var sourceType string
+	err=tx.QueryRow(ctx,`SELECT source_type FROM skills WHERE id=$1 FOR UPDATE`,skillID).Scan(&sourceType)
+	if errors.Is(err,pgx.ErrNoRows){return ErrSkillNotFound}
+	if err!=nil{return fmt.Errorf("lock Skill for version switch: %w",err)}
+	if sourceType!="USER_GLOBAL"{return ErrSkillState}
+	var valid bool
+	err=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM skill_versions WHERE id=$1 AND skill_id=$2 AND validator_status='VALID')`,versionID,skillID).Scan(&valid)
+	if err!=nil{return err}
+	if !valid{return ErrSkillState}
+	if _,err:=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,status='DISABLED',updated_at=NOW() WHERE id=$1`,skillID,versionID);err!=nil{return fmt.Errorf("switch Skill current version: %w",err)}
+	if err:=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit Skill version switch: %w",err)}
+	return nil
+}
