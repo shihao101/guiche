@@ -232,7 +232,9 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 			"max_concurrency": 1,
 			"max_output_bytes": 1048576,
 		}[key]
-		if !supported || value <= 0 || value > maximum {
+		minimum := int64(1)
+		if key == "max_retries" { minimum = 0 }
+		if !supported || value < minimum || value > maximum {
 			return fmt.Errorf("%w: proposed budget %s is outside the supported ceiling", ErrAgentDelegationBudget, key)
 		}
 	}
