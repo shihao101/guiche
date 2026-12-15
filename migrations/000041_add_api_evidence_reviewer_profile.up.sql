@@ -16,9 +16,22 @@ SELECT
     '{"type":"object"}'::jsonb,
     '[]'::jsonb,
     '["api.schema_review","evidence.analysis","coverage.review"]'::jsonb,
-    '{"max_model_calls":2,"max_tool_calls":2,"max_iterations":3,"max_duration_seconds":180,"max_output_bytes":262144}'::jsonb,
+    '{"max_model_calls":4,"max_tool_calls":2,"max_iterations":2,"max_duration_seconds":180,"max_output_bytes":262144}'::jsonb,
     TRUE
 WHERE NOT EXISTS (
     SELECT 1 FROM agent_profiles
     WHERE name = 'API_EVIDENCE_REVIEWER' AND project_id IS NULL
 );
+
+-- The API parent must retain enough bounded model-call budget after its first
+-- planning decision to reserve a child budget and still analyze the combined
+-- parent/child Evidence and run its independent Finding Judge.
+UPDATE agent_profiles
+SET budget_defaults = jsonb_set(
+        COALESCE(budget_defaults, '{}'::jsonb),
+        '{max_model_calls}',
+        '8'::jsonb,
+        TRUE
+    ),
+    updated_at = NOW()
+WHERE name = 'API_SECURITY_SPECIALIST' AND project_id IS NULL;
