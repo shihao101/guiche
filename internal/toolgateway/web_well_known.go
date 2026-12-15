@@ -192,7 +192,10 @@ func summarizeWellKnownResource(resource string, body []byte) map[string]any {
 			if !ok || name == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
 				continue
 			}
-			fieldCounts[strings.ToLower(strings.TrimSpace(name))]++
+			field := safeWellKnownFieldName(name)
+			if field != "" {
+				fieldCounts[field]++
+			}
 		}
 		fields := make([]string, 0, len(fieldCounts))
 		for name := range fieldCounts {
@@ -246,6 +249,20 @@ func summarizeWellKnownResource(resource string, body []byte) map[string]any {
 	default:
 		return map[string]any{"parser": "UNKNOWN"}
 	}
+}
+
+func safeWellKnownFieldName(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if len(value) == 0 || len(value) > 64 {
+		return ""
+	}
+	for _, character := range value {
+		if !((character >= 'a' && character <= 'z') ||
+			(character >= '0' && character <= '9') || character == '-') {
+			return ""
+		}
+	}
+	return value
 }
 
 func sortStrings(values []string) {
