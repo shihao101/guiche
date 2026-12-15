@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,10 @@ import (
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/runtime"
 )
+
+type runtimeRunListRepository interface {
+	ListRuns(context.Context, string, string) ([]runtime.RuntimeRun, error)
+}
 
 type runtimeRoutes struct {
 	authentication *auth.Service
@@ -27,6 +32,7 @@ func registerRuntimeRoutes(mux *http.ServeMux, authentication *auth.Service, rep
 	routes := &runtimeRoutes{authentication: authentication, repository: repository, logger: logger}
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/engagements/{engagementID}/runs", routes.startRun)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs/{runID}", routes.getRun)
+	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs", routes.listRuns)
 }
 
 func (h *runtimeRoutes) startRun(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +56,27 @@ func (h *runtimeRoutes) startRun(w http.ResponseWriter, r *http.Request) {
 	}
 	writeAPIJSON(w, http.StatusAccepted, map[string]any{
 		"data": run,
+		"meta": requestMeta(r),
+	})
+}
+
+func (h *runtimeRoutes) listRuns(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.session(w, r, false)
+	if !ok {
+		return
+	}
+	repository, ok := h.repository.(runtimeRunListRepository)
+	if !ok {
+		writeAPIError(w, http.StatusNotImplemented, "FEATURE_UNAVAILABLE", "Runtime Run 列表暂不可用", r)
+		return
+	}
+	items, err := repository.ListRuns(r.Context(), session.UserID, r.PathValue("projectID"))
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{"items": items},
 		"meta": requestMeta(r),
 	})
 }
