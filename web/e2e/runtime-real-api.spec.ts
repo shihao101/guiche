@@ -60,9 +60,11 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
   await expect(evidenceSection).toContainText("SHA-256", { timeout: 120_000 });
 
   const findingSection = run.locator(".runtime-run-detail-section").filter({ hasText: "Finding 漏洞判断" });
-  await expect(findingSection.locator(".runtime-run-task").filter({
+  const candidateFinding = findingSection.locator(".runtime-run-task").filter({
     hasText: "API operation has no declared security requirement"
-  })).toBeVisible({ timeout: 120_000 });
+  });
+  await expect(candidateFinding).toHaveCount(1, { timeout: 120_000 });
+  await expect(candidateFinding.first()).toBeVisible({ timeout: 120_000 });
   await expect(findingSection).toContainText("The supplied OpenAPI schema does not prove", { timeout: 120_000 });
 
   const candidateFinding = findingSection.locator(".runtime-run-task").filter({ hasText: "API operation has no declared security requirement" });
