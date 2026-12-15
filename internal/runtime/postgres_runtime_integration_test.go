@@ -442,6 +442,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if secondAgentLease.ResumeFromAgentRunID != firstAgentLease.AgentRunID {
 		t.Fatalf("reclaimed Agent Run did not retain checkpoint lineage: %+v", secondAgentLease)
 	}
+	if _, staleErr := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
+		AgentRunID: firstAgentLease.AgentRunID, WorkerID: firstAgentLease.WorkerID,
+		LeaseToken: firstAgentLease.Token, LeaseGeneration: firstAgentLease.Generation,
+		CheckpointType: "POST_TOOL", StateSnapshot: json.RawMessage(`{"stale":true}`),
+		PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+	}); !errors.Is(staleErr, ErrTaskLeaseLost) {
+		t.Fatalf("stale Agent lease checkpoint write error = %v, want ErrTaskLeaseLost", staleErr)
+	}
 	if _, err := repository.HeartbeatTask(ctx, *firstAgentLease, 30); !errors.Is(err, ErrTaskLeaseLost) {
 		t.Fatalf("stale Agent Task heartbeat error = %v, want ErrTaskLeaseLost", err)
 	}
