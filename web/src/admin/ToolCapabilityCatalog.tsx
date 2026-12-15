@@ -12,6 +12,13 @@ interface ToolVersion {
   id:string;version:string;status:string;image_reference:string;image_digest:string;effect_class:string;risk_class:string;
   max_duration_seconds:number;max_output_bytes:number;created_at:string;
 }
+interface Deployment {
+  id:string;tool_id:string;tool_key:string;tool_name:string;tool_version_id:string;version:string;status:string;
+  image_digest:string;last_healthcheck_at?:string;last_error:string;updated_at:string;
+}
+interface DeploymentEvent {
+  id:string;event_type:string;status:string;details:unknown;actor_user_id?:string;created_at:string;
+}
 function csrfToken():string {
   const match=document.cookie.split("; ").find(value=>value.startsWith("gq_csrf="));
   return match?decodeURIComponent(match.slice("gq_csrf=".length)):"";
@@ -33,12 +40,14 @@ export function ToolCapabilityCatalog() {
   const load=useCallback(async()=>{
     setLoading(true);setError(null);
     try {
-      const [capResponse,toolResponse]=await Promise.all([adminRequest("/api/v1/admin/capabilities"),adminRequest("/api/v1/admin/tools")]);
+      const [capResponse,toolResponse,deploymentResponse]=await Promise.all([adminRequest("/api/v1/admin/capabilities"),adminRequest("/api/v1/admin/tools"),adminRequest("/api/v1/admin/tool-deployments")]);
       const capPayload=await capResponse.json() as {data?:{items?:Capability[]};error?:{message?:string}};
       const toolPayload=await toolResponse.json() as {data?:{items?:Tool[]};error?:{message?:string}};
+      const deploymentPayload=await deploymentResponse.json() as {data?:{items?:Deployment[]};error?:{message?:string}};
       if(!capResponse.ok)throw new Error(capPayload.error?.message??"无法读取 Capability Registry。");
       if(!toolResponse.ok)throw new Error(toolPayload.error?.message??"无法读取 Tool Registry。");
-      setItems(capPayload.data?.items??[]);setTools(toolPayload.data?.items??[]);
+      if(!deploymentResponse.ok)throw new Error(deploymentPayload.error?.message??"无法读取 Tool 部署状态。");
+      setItems(capPayload.data?.items??[]);setTools(toolPayload.data?.items??[]);setDeployments(deploymentPayload.data?.items??[]);
     } catch(reason) {setError(reason instanceof Error?reason.message:"读取工具与能力目录失败。");}
     finally {setLoading(false);}
   },[]);
@@ -53,6 +62,28 @@ export function ToolCapabilityCatalog() {
   },[tools,filter]);
   const enabled=items.filter(item=>item.enabled).length;
   const executable=items.filter(item=>item.enabled&&item.handler_available).length;
+  const deploymentFor=(tool:Tool)=>deployments.find(item=>item.tool_version_id===tool.version_id);
+  const installTool=async(tool:Tool)=>{
+    if(!tool.version_id||deploymentBusy[tool.version_id])return;
+    setError(null);setNotice(null);setDeploymentBusy(current=>({...current,[tool.version_id!]:true}));
+    try{
+      const response=await adminRequest("/api/v1/admin/tools/"+encodeURIComponent(tool.id)+"/versions/"+encodeURIComponent(tool.version_id)+"/install",{method:"POST",body:JSON.stringify({})});
+      const payload=await response.json().catch(()=>null) as {data?:Deployment;error?:{message?:string}}|null;
+      if(!response.ok)throw new Error(payload?.error?.message??"Tool 部署或健康检查失败；请查看部署状态");
+      setNotice("Executor 已完成镜像校验和健康检查，部署状态已持久化。");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Tool 部署失败");await load();}
+    finally{setDeploymentBusy(current=>({...current,[tool.version_id!]:false}));}
+  };
+  const loadDeploymentEvents=async(deployment:Deployment)=>{
+    if(deploymentEvents[deployment.id]){setDeploymentEvents(current=>{const next={...current};delete next[deployment.id];return next;});return;}
+    try{
+      const response=await adminRequest("/api/v1/admin/tool-deployments/"+encodeURIComponent(deployment.id)+"/events");
+      const payload=await response.json() as {data?:{items?:DeploymentEvent[]};error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"读取部署操作历史失败");
+      setDeploymentEvents(current=>({...current,[deployment.id]:payload.data?.items??[]}));
+    }catch(reason){setError(reason instanceof Error?reason.message:"读取部署操作历史失败");}
+  };
   const setToolEnabled=async(tool:Tool)=>{
     setError(null);setNotice(null);
     try{
@@ -101,8 +132,10 @@ export function ToolCapabilityCatalog() {
       <div className="capability-card-list">{visibleTools.map(tool=><article className="capability-card" key={tool.id}>
         <div className="capability-card-heading"><div><strong>{tool.name}</strong><code>{tool.tool_key}</code></div><span className={"worker-state "+(tool.enabled?"worker-state-healthy":"worker-state-failed")}>{tool.enabled?"已启用":"已禁用"}</span></div>
         <p>{tool.description||"暂无描述"}</p><div className="capability-meta"><span>类别 <strong>{tool.category}</strong></span><span>版本 <strong>{tool.version??"未登记"}</strong></span><span>版本状态 <strong>{tool.version_status??"无版本"}</strong></span><span>风险 <strong>{tool.risk_class??"—"}</strong></span></div>
+        <div className="capability-tool-binding"><span>Executor 部署状态</span><strong>{deploymentFor(tool)?.status??"NOT_INSTALLED"}</strong>{deploymentFor(tool)?.last_healthcheck_at&&<small>最近健康检查：{new Date(deploymentFor(tool)!.last_healthcheck_at!).toLocaleString()}</small>}{deploymentFor(tool)?.last_error&&<small role="alert">{deploymentFor(tool)!.last_error}</small>}</div>
         <div className="capability-tool-binding"><span>OCI Image</span><small>{tool.image_reference??"未配置镜像引用"}</small><small>{tool.image_digest??"未登记 Digest"}</small></div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void setToolEnabled(tool)}>{tool.enabled?"禁用 Tool":"启用 Tool"}</button>
+          {tool.tool_key==="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&tool.version_status==="ACTIVE"&&<button className="primary-button" type="button" onClick={()=>void installTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"部署与健康检查中…":deploymentFor(tool)?.status==="INSTALLED"?"重新执行健康检查":"安装并健康检查"}</button>}
           {tool.version_id&&<div className="workspace-shortcut-actions">
             {tool.version_status!=="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"ACTIVE")}>激活版本</button>}
             {tool.version_status==="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"DISABLED")}>停用版本</button>}
@@ -110,6 +143,8 @@ export function ToolCapabilityCatalog() {
           </div>}
         </div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadVersionHistory(tool)} disabled={historyLoading[tool.id]}>{historyLoading[tool.id]?"读取版本中…":versionHistory[tool.id]?"收起版本历史":"查看版本历史"}</button></div>
+        {deploymentFor(tool)&&<div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadDeploymentEvents(deploymentFor(tool)!)}>{deploymentEvents[deploymentFor(tool)!.id]?"收起部署操作历史":"查看部署操作历史"}</button></div>}
+        {deploymentFor(tool)&&deploymentEvents[deploymentFor(tool)!.id]&&<div className="tool-version-history" aria-label={tool.name+" 部署操作历史"}>{deploymentEvents[deploymentFor(tool)!.id].map(event=><div className="tool-version-row" key={event.id}><div><strong>{event.event_type}</strong><span className="worker-state worker-state-restarting">{event.status}</span><small>{new Date(event.created_at).toLocaleString()}</small></div></div>)}</div>}
         {versionHistory[tool.id]&&<div className="tool-version-history" aria-label={tool.name+" 版本历史"}>
           {versionHistory[tool.id].length===0?<p>该 Tool 暂无登记版本。</p>:versionHistory[tool.id].map(version=><div className="tool-version-row" key={version.id}>
             <div><strong>v{version.version}</strong><span className="worker-state worker-state-restarting">{version.status}</span><small>{version.image_digest||version.image_reference||"未登记 OCI Digest"}</small></div>
