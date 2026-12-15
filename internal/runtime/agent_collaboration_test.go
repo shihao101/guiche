@@ -78,6 +78,7 @@ func TestValidateAgentMessageInputEnforcesTrustAndPayloadLimits(t *testing.T) {
 func TestValidateAgentCheckpointInputHashesImmutableState(t *testing.T) {
 	input := AgentCheckpointInput{
 		ProjectID: "project", RuntimeRunID: "run", TaskID: "task", AgentRunID: "agent",
+		WorkerID: "worker", LeaseToken: "opaque-token", LeaseGeneration: 1,
 		CheckpointType: "PRE_TOOL", StateSnapshot: json.RawMessage(`{"turn":2,"step":4,"pending_tool":"tool-run-1"}`),
 		CurrentTurn: 2, CurrentStep: 4, LastEventSequence: 18,
 		PendingInvocationRefs: []string{"tool-run-1"},
