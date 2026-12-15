@@ -68,8 +68,8 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 42 {
-		t.Fatalf("applied migrations = %d, want 42", count)
+	if count != 43 {
+		t.Fatalf("applied migrations = %d, want 43", count)
 	}
 
 	var pinnedBindingColumns int
@@ -111,6 +111,7 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 		t.Fatal("WEB_SECURITY_SPECIALIST must receive the bounded TCP fingerprint Skill")
 	}
 
+	assertFindingDeduplicationSchema(t, ctx, pool)
 	insertFixtureRows(t, ctx, pool)
 	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
@@ -226,5 +227,30 @@ func assertWorkerInstanceLifecycleSchema(t *testing.T, ctx context.Context, pool
 	}
 	if _, err := pool.Exec(ctx, "UPDATE worker_instances SET status='STOPPED',stopped_at=NOW() WHERE worker_id='worker-instance-test'"); err != nil {
 		t.Fatalf("persist graceful worker shutdown: %v",err)
+	}
+}
+
+func assertFindingDeduplicationSchema(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var fingerprintColumn, uniqueIndex bool
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='findings'
+			  AND column_name='fingerprint' AND is_nullable='NO'
+		)
+	`).Scan(&fingerprintColumn); err != nil {
+		t.Fatalf("inspect Finding fingerprint column: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname=current_schema() AND indexname='uq_findings_engagement_fingerprint'
+		)
+	`).Scan(&uniqueIndex); err != nil {
+		t.Fatalf("inspect Finding deduplication index: %v", err)
+	}
+	if !fingerprintColumn || !uniqueIndex {
+		t.Fatalf("Finding deduplication schema incomplete: fingerprint=%v unique_index=%v", fingerprintColumn, uniqueIndex)
 	}
 }
