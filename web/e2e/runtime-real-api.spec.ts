@@ -45,7 +45,10 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
   await expect(collaborationTimeline).toBeVisible();
   await expect(collaborationTimeline).toContainText("RESULT_READY", { timeout: 120_000 });
   await expect(collaborationTimeline).toContainText("ACKNOWLEDGED", { timeout: 120_000 });
-  await expect(collaborationTimeline).toContainText("Independent API schema review completed.", { timeout: 120_000 });
+  const resultMessage = collaborationTimeline.locator(".runtime-run-task").filter({ hasText: "RESULT_READY" });
+  await resultMessage.locator("summary").click();
+  await expect(resultMessage).toContainText("Independent API schema review completed.", { timeout: 120_000 });
+  await expect(resultMessage).toContainText("REFERENCE_ONLY");
   await expect(run.locator(".runtime-run-checkpoint-history").first()).toContainText("检查点历史");
 
   const toolSection = run.locator(".runtime-run-detail-section").filter({ hasText: "工具执行明细" });
