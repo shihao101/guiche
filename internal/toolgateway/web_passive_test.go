@@ -1,6 +1,7 @@
 package toolgateway
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -81,5 +82,25 @@ func TestInspectWebResponseNilIsSafe(t *testing.T) {
 	review := inspectWebResponse(nil)
 	if review["status"] != "UNAVAILABLE" {
 		t.Fatalf("unexpected nil response status: %#v", review["status"])
+	}
+}
+
+func TestInspectTLSConnectionReportsLegacyProtocolAndUnverifiedChain(t *testing.T) {
+	review := inspectTLSConnection(&tls.ConnectionState{Version: tls.VersionTLS10})
+	if review == nil || review["protocol"] != "TLS 1.0" {
+		t.Fatalf("unexpected TLS review: %#v", review)
+	}
+	observations, ok := review["observations"].([]map[string]string)
+	if !ok {
+		t.Fatalf("unexpected TLS observations type: %T", review["observations"])
+	}
+	codes := make(map[string]bool)
+	for _, item := range observations {
+		codes[item["code"]] = true
+	}
+	for _, code := range []string{"TLS_PROTOCOL_LEGACY", "TLS_CERTIFICATE_CHAIN_UNVERIFIED"} {
+		if !codes[code] {
+			t.Errorf("expected TLS observation %s, got %v", code, codes)
+		}
 	}
 }
