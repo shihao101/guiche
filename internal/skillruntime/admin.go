@@ -98,7 +98,7 @@ func (a *Admin) Import(ctx context.Context, raw []byte) (AdminItem,error) {
 		if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
 		return AdminItem{},fmt.Errorf("persist immutable Skill version: %w",err)
 	}
-	_,err=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,status='DISABLED',updated_at=NOW() WHERE id=$1`,skillID,versionID)
+	_,err=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,domain=$3,description=$4,status='DISABLED',updated_at=NOW() WHERE id=$1`,skillID,versionID,skill.Domain,skill.Description)
 	if err!=nil{return AdminItem{},fmt.Errorf("set current Skill version: %w",err)}
 	if err:=tx.Commit(ctx);err!=nil{return AdminItem{},fmt.Errorf("commit Skill import: %w",err)}
 	return AdminItem{ID:skillID,Name:skill.Name,Domain:skill.Domain,Description:skill.Description,SourceType:"USER_GLOBAL",TrustLevel:"T3",Status:"DISABLED",Version:skill.Version,ValidatorStatus:"VALID",ContentHash:hash,CreatedAt:time.Now().UTC(),UpdatedAt:time.Now().UTC()},nil
