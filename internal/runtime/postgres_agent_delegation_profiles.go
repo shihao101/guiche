@@ -25,6 +25,7 @@ func (r *PostgresRepository) ListAvailableDelegationProfiles(ctx context.Context
 		FROM agent_profiles
 		WHERE enabled=TRUE AND domain IN ($1,'GENERAL')
 		  AND (project_id IS NULL OR (project_id=$2 AND created_by_run_id=$3))
+		  AND jsonb_array_length(requested_capabilities)>0
 		  AND $4::jsonb @> requested_capabilities
 		ORDER BY CASE WHEN project_id IS NULL THEN 0 ELSE 1 END,name
 		LIMIT 40
