@@ -4,7 +4,6 @@ package reporting
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/database/migrate"
@@ -119,7 +117,8 @@ func TestPostgres18ReportGenerationWorkerProducesImmutableArtifacts(t *testing.T
 	if _, err := pool.Exec(ctx, "UPDATE report_snapshots SET snapshot_payload='{}'::jsonb WHERE id=$1", *versions[0].SnapshotID); err == nil {
 		t.Fatal("immutable report snapshot accepted an UPDATE")
 	}
-	if _, err := pool.Exec(ctx, "SELECT 1 FROM report_generation_jobs WHERE id=$1", job.ID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		t.Fatalf("report job should remain queryable: %v", err)
+	var persistedJobCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM report_generation_jobs WHERE id=$1", job.ID).Scan(&persistedJobCount); err != nil || persistedJobCount != 1 {
+		t.Fatalf("report job should remain queryable, count=%d error=%v", persistedJobCount, err)
 	}
 }
