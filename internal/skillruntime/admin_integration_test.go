@@ -39,7 +39,7 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if items[0].Status!="ACTIVE" {t.Fatalf("Skill status=%s, want ACTIVE",items[0].Status)}
 	if err:=admin.SetEnabled(ctx,item.ID,false);err!=nil{t.Fatalf("disable Skill: %v",err)}
 	if _,err:=admin.Import(ctx,document);!errors.Is(err,ErrSkillConflict){t.Fatalf("duplicate Skill import error=%v, want ErrSkillConflict",err)}
-	versionTwo:=[]byte("---\\nname: custom-web-review\\ndescription: Review authorized web evidence and coverage gaps.\\ndomain: WEB\\ncapability: web.passive_review\\nversion: 1.0.1\\n---\\n\\n# Review v2\\n\\nUse only authorized evidence and identify missing coverage.\\n")
+	versionTwo:=[]byte("---\nname: custom-web-review\ndescription: Review authorized web evidence and coverage gaps.\ndomain: WEB\ncapability: web.passive_review\nversion: 1.0.1\n---\n\n# Review v2\n\nUse only authorized evidence and identify missing coverage.\n")
 	updated,err:=admin.Import(ctx,versionTwo);if err!=nil{t.Fatalf("import immutable Skill version upgrade: %v",err)}
 	if updated.ID!=item.ID||updated.Version!="1.0.1"||updated.Status!="DISABLED"{t.Fatalf("Skill upgrade result=%+v; expected same Skill ID, v1.0.1 and disabled",updated)}
 	versions,err:=admin.ListVersions(ctx,item.ID);if err!=nil{t.Fatal(err)}
