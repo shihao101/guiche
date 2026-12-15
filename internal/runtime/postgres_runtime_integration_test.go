@@ -585,6 +585,22 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, sentMessage.ID, secondAgentLease.WorkerID, inbox[0].LeaseGeneration); err != nil {
 		t.Fatalf("acknowledge durably processed Agent message: %v", err)
 	}
+	redeliveryCorrelationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	redeliveryInput := messageInput
+	redeliveryInput.CorrelationID = redeliveryCorrelationID
+	redeliveryInput.IdempotencyKey = "runtime-agent-message-redelivery-001"
+	redeliveryInput.Content = json.RawMessage(`{"summary":"redelivery lease test","evidence_refs":[]}`)
+	redeliveryMessage, err := repository.SendAgentMessage(ctx, redeliveryInput)
+	if err != nil { t.Fatalf("send redelivery test message: %v", err) }
+	firstDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(firstDelivery) != 1 || firstDelivery[0].LeaseGeneration != 1 { t.Fatalf("first message delivery: %+v error=%v", firstDelivery, err) }
+	if _, err := pool.Exec(ctx, "UPDATE agent_messages SET lease_until=NOW()-INTERVAL '1 second' WHERE id=$1", redeliveryMessage.ID); err != nil { t.Fatal(err) }
+	secondDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(secondDelivery) != 1 || secondDelivery[0].LeaseGeneration != 2 || secondDelivery[0].Attempts != 2 {
+		t.Fatalf("expired Agent message was not safely redelivered: %+v error=%v", secondDelivery, err)
+	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, redeliveryMessage.ID, secondAgentLease.WorkerID, secondDelivery[0].LeaseGeneration); err != nil { t.Fatalf("acknowledge redelivered Agent message: %v", err) }
 	inbox, err = repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
 	if err != nil || len(inbox) != 0 {
 		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
@@ -611,6 +627,9 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	latestCheckpoint, err := repository.LatestAgentCheckpoint(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
 	if err != nil || latestCheckpoint.ID != checkpoint.ID || len(latestCheckpoint.StateHash) != 64 {
 		t.Fatalf("verify latest Agent checkpoint: checkpoint=%+v error=%v", latestCheckpoint, err)
+	}
+	if _, immutableErr := pool.Exec(ctx, "UPDATE agent_checkpoints SET state_snapshot='{}'::jsonb WHERE id=$1", checkpoint.ID); immutableErr == nil {
+		t.Fatal("immutable Agent checkpoint accepted an in-place state mutation")
 	}
 
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
