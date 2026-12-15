@@ -6,7 +6,7 @@ SET status = COALESCE(reasoning::jsonb #>> '{deduplication,previous_status}', 'C
     updated_at = NOW()
 WHERE status = 'DUPLICATE'
   AND reasoning LIKE '%engagement-domain-category-title-assets-v1%'
-  AND reasoning::jsonb #>> '{deduplication,method}' = 'engagement-domain-category-title-assets-v1';
+;
 
 ALTER TABLE findings
     DROP COLUMN fingerprint;
