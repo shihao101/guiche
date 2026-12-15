@@ -54,6 +54,8 @@ func TestReviewCloudConfigurationSelfGeneratedDataset(t *testing.T) {
 			"Principal":"*"
 		},
 		"network":{"CidrBlock":"0.0.0.0/0"},
+		"bindings":{"role":"roles/owner","members":["allUsers"]},
+		"kubernetes":{"verbs":["*"],"clusterRole":"cluster-admin","privileged":true,"hostNetwork":true},
 		"storage":{
 			"publicAccess":false,
 			"public_access_enabled":true,
@@ -73,7 +75,7 @@ func TestReviewCloudConfigurationSelfGeneratedDataset(t *testing.T) {
 	for _, observation := range observations {
 		categories[observation["category"]]++
 	}
-	for _, category := range []string{"WILDCARD_ACTION", "WILDCARD_RESOURCE", "WILDCARD_PRINCIPAL", "WORLD_OPEN_NETWORK", "PUBLIC_ACCESS_SETTING"} {
+	for _, category := range []string{"WILDCARD_ACTION", "WILDCARD_RESOURCE", "WILDCARD_PRINCIPAL", "WORLD_OPEN_NETWORK", "PUBLIC_ACCESS_SETTING", "PUBLIC_IDENTITY_BINDING", "PRIVILEGED_ROLE_ASSIGNMENT", "WILDCARD_VERB", "CLUSTER_ADMIN_BINDING", "PRIVILEGED_CONTAINER", "HOST_NETWORK"} {
 		if categories[category] == 0 {
 			t.Errorf("expected synthetic cloud fixture to trigger %s; categories=%v", category, categories)
 		}
