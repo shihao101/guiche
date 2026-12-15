@@ -564,8 +564,8 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 		add("MINIPROGRAM_PRIVATE_API_DECLARED", "app.json.requiredPrivateInfos", "The mini-program declares privacy-sensitive platform APIs; verify user notice, consent and least-privilege feature use.")
 	}
 	permissions, _ := appConfig["permission"].(map[string]any)
+	permissionNames := make([]string, 0, len(permissions))
 	if len(permissions) > 0 {
-		permissionNames := make([]string, 0, len(permissions))
 		for name := range permissions { permissionNames = append(permissionNames, name) }
 		sort.Strings(permissionNames)
 		add("MINIPROGRAM_PERMISSION_DECLARATIONS", "app.json.permission", "The mini-program declares platform permission prompts; review each requested permission against actual feature necessity.")
