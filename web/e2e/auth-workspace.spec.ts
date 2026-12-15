@@ -53,7 +53,19 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       console.log("[runtime-fixture] intercepted execution snapshot", normalizedPath);
       const createdAt = "2026-12-15T12:00:30Z";
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
-        run_id: "60000000-0000-4000-8000-000000000001", plan_revisions: [], tasks: [], delegations: [], tool_runs: [], evidence: [], findings: [], coverage: [],
+        run_id: "60000000-0000-4000-8000-000000000001", plan_revisions: [], tasks: [],
+        delegations: [{
+          id: "c0000000-0000-4000-8000-000000000001",
+          parent_agent_run_id: "70000000-0000-4000-8000-000000000001",
+          child_agent_run_id: "70000000-0000-4000-8000-000000000002",
+          parent_task_id: "80000000-0000-4000-8000-000000000001",
+          child_task_id: "80000000-0000-4000-8000-000000000002",
+          child_role: "GENERAL_EVIDENCE_ANALYST", depth: 1, status: "COMPLETED",
+          objective: "Independently correlate the supplied API Evidence and report coverage gaps.",
+          result_summary: { summary: "Independent Evidence review completed.", evidence_refs: ["evidence-1"] },
+          created_at: "2026-12-15T12:00:20Z", completed_at: "2026-12-15T12:00:50Z"
+        }],
+        tool_runs: [], evidence: [], findings: [], coverage: [],
         agents: [{ id: "70000000-0000-4000-8000-000000000001", task_id: "80000000-0000-4000-8000-000000000001",
           task_title: "Review API Evidence", profile_name: "API_SECURITY_SPECIALIST", status: "COMPLETED", output_summary: {}, steps: [],
           checkpoints: [
@@ -65,6 +77,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
         messages: [{ id: "a0000000-0000-4000-8000-000000000001", sender_agent_run_id: "70000000-0000-4000-8000-000000000001",
           sender_profile_name: "API_SECURITY_SPECIALIST", receiver_agent_run_id: "70000000-0000-4000-8000-000000000002",
           receiver_profile_name: "GENERAL_EVIDENCE_ANALYST", message_type: "RESULT_READY", correlation_id: "b0000000-0000-4000-8000-000000000001",
+          delegation_id: "c0000000-0000-4000-8000-000000000001",
           content_schema: "agent_message_v1", content: { summary: "Independent review is ready", evidence_refs: ["evidence-1"] },
           trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" }, status: "ACKNOWLEDGED",
           attempts: 1, created_at: createdAt, acknowledged_at: "2026-12-15T12:00:40Z" }]
@@ -237,10 +250,18 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   await run.getByRole("button", { name: "运行详情" }).click();
   const messages = run.locator('section[aria-label="Agent 消息协作时间线"]');
   await expect(messages).toContainText("API_SECURITY_SPECIALIST");
+  await expect(messages).toContainText("GENERAL_EVIDENCE_ANALYST");
   await expect(messages).toContainText("RESULT_READY");
+  await expect(messages).toContainText("ACKNOWLEDGED");
+  await expect(messages).toContainText("已确认");
+  await expect(messages).toContainText("关联委派：c0000000-0000-4000-8000-000000000001");
   await messages.getByText("查看结构化消息与信任分类").click();
   await expect(messages).toContainText("Independent review is ready");
   await expect(messages).toContainText("UNVERIFIED");
+  const delegations = run.locator(".runtime-run-delegation");
+  await expect(delegations).toContainText("GENERAL_EVIDENCE_ANALYST");
+  await expect(delegations).toContainText("Independently correlate the supplied API Evidence");
+  await expect(delegations).toContainText("COMPLETED");
   const checkpoints = run.locator(".runtime-run-checkpoint-history");
   await expect(checkpoints).toContainText("检查点历史（2）");
   await expect(checkpoints).toContainText("PRE_TOOL");
