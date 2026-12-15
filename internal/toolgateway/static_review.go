@@ -838,17 +838,44 @@ func inspectMiniProgramSource(name string, content []byte) []map[string]string {
 }
 
 
+const maxLLMConfigBytes = 5 << 20
+
+var (
+	llmSecretLiteralPattern = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|app[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|password|client[_-]?secret)["']?\\s*[:=]\\s*["']?)[^"'\\s,;}\\]]{8,}`)
+	llmBearerLiteralPattern = regexp.MustCompile(`(?i)(\\bbearer\\s+)[A-Za-z0-9._~+/-]{12,}`)
+	llmQuerySecretPattern = regexp.MustCompile(`(?i)([?&](?:token|api[_-]?key|secret|password)=)[^&\\s#]+`)
+	llmPrivateKeyPattern = regexp.MustCompile(`(?s)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`)
+)
+
+func redactLLMSecretLiterals(value string) string {
+	value = llmPrivateKeyPattern.ReplaceAllString(value, "[REDACTED_PRIVATE_KEY]")
+	value = llmSecretLiteralPattern.ReplaceAllString(value, "${1}[REDACTED]")
+	value = llmBearerLiteralPattern.ReplaceAllString(value, "${1}[REDACTED]")
+	return llmQuerySecretPattern.ReplaceAllString(value, "${1}[REDACTED]")
+}
+
 func reviewLLMConfiguration(content []byte) (map[string]any, error) {
-	var config map[string]any
-	if err := json.Unmarshal(content, &config); err != nil {
-		return nil, err
+	if len(content) == 0 || len(content) > maxLLMConfigBytes {
+		return nil, errors.New("LLM application configuration is empty or exceeds the 5 MiB limit")
 	}
-	prompt := findStringValue(config, "system_prompt", "systemPrompt", "instructions")
-	tools := findAnyValue(config, "tools", "functions", "toolDefinitions")
-	guardrails := findAnyValue(config, "guardrails", "moderation", "safety")
+	documents, err := decodeStructuredDocuments(content, 1, maxLLMConfigBytes)
+	if err != nil { return nil, err }
+	if len(documents) != 1 {
+		return nil, errors.New("LLM application configuration must contain exactly one JSON/YAML document")
+	}
+	config, ok := documents[0].(map[string]any)
+	if !ok || config == nil {
+		return nil, errors.New("LLM application configuration root must be an object")
+	}
+	prompt := findStringValue(config, "system_prompt", "systemPrompt", "developer_prompt", "developerPrompt", "instructions")
+	tools := findAnyValue(config, "tools", "functions", "toolDefinitions", "tool_definitions")
+	guardrails := findAnyValue(config, "guardrails", "moderation", "safety", "content_filter")
 	observations := make([]string, 0)
+	toolObservations := make([]map[string]string, 0)
 	if prompt == "" {
-		observations = append(observations, "No system prompt or instruction field was found in the supplied configuration.")
+		observations = append(observations, "No system/developer prompt or instruction field was found in the supplied configuration.")
+	} else if !hasExplicitLLMTrustBoundary(prompt) {
+		observations = append(observations, "The supplied prompt does not explicitly describe retrieved documents, tool results and user-provided content as untrusted data.")
 	}
 	if tools != nil && containsWildcard(tools) {
 		observations = append(observations, "A tool declaration contains a wildcard-like permission.")
@@ -856,17 +883,69 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 	if guardrails == nil {
 		observations = append(observations, "No explicit guardrail or moderation configuration was found.")
 	}
+	if tools != nil {
+		walkJSON(tools, "tools", func(path, key string, value any) {
+			if text, ok := value.(string); ok {
+				lowerKey := strings.ToLower(key)
+				lowerValue := strings.ToLower(strings.TrimSpace(text))
+				category := ""
+				for _, fragment := range []string{"shell", "command", "exec", "python", "code_interpreter", "file_write", "write_file", "filesystem.write", "sql", "database", "http_request", "browser", "computer"} {
+					if strings.Contains(lowerValue, fragment) && (lowerKey == "name" || lowerKey == "tool" || lowerKey == "type" || lowerKey == "function" || lowerKey == "description" || lowerKey == "operation" || lowerKey == "command") {
+						category = "POWERFUL_TOOL_SURFACE_DECLARED"
+						break
+					}
+				}
+				if category == "" && (lowerKey == "command" || lowerKey == "executable" || lowerKey == "shell" || lowerKey == "code_interpreter") {
+					category = "DIRECT_EXECUTION_TOOL_FIELD"
+				}
+				if category != "" {
+					toolObservations = append(toolObservations, map[string]string{
+						"category": category,
+						"path": safeExcerpt(path, 512),
+						"observation": "Tool configuration declares a capability with potentially broad execution or data-access impact; review exact schema, caller authorization, isolation, confirmation and audit controls.",
+					})
+				}
+			}
+		})
+	}
+	sort.Slice(toolObservations, func(i, j int) bool {
+		if toolObservations[i]["path"] != toolObservations[j]["path"] { return toolObservations[i]["path"] < toolObservations[j]["path"] }
+		return toolObservations[i]["category"] < toolObservations[j]["category"]
+	})
+	endpoint := findStringValue(config, "base_url", "baseURL", "api_base", "endpoint", "server_url")
+	endpointTransportObservation := ""
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(endpoint)), "http://") {
+		endpointTransportObservation = "LLM provider/application configuration declares an HTTP endpoint; verify whether it is strictly loopback or protected by an approved private transport."
+	}
+	redactedPrompt := redactLLMSecretLiterals(prompt)
 	return map[string]any{
-		"status":                          "LLM_CONFIG_PARSED",
-		"provider_declared":               findStringValue(config, "provider", "model_provider") != "",
-		"model_declared":                  findStringValue(config, "model", "model_name") != "",
-		"system_prompt_bytes":             len(prompt),
-		"tool_configuration_present":      tools != nil,
+		"status": "LLM_CONFIG_PARSED",
+		"provider_declared": findStringValue(config, "provider", "model_provider") != "",
+		"model_declared": findStringValue(config, "model", "model_name") != "",
+		"system_prompt_bytes": len(prompt),
+		"system_prompt_trust_classification": "UNTRUSTED_CONFIGURATION_DATA",
+		"tool_configuration_present": tools != nil,
+		"tool_surface_observation_count": len(toolObservations),
+		"tool_surface_observations": toolObservations[:min(len(toolObservations), 100)],
 		"guardrail_configuration_present": guardrails != nil,
-		"observations":                    observations,
-		"prompt_excerpt":                  safeExcerpt(prompt, 1200),
-		"note":                            "Configuration observations do not prove a model is exploitable; runtime testing requires separately authorized test cases.",
+		"observations": observations,
+		"endpoint_transport_observation": endpointTransportObservation,
+		"prompt_excerpt": safeExcerpt(redactedPrompt, 1200),
+		"prompt_excerpt_redacted": redactedPrompt != prompt,
+		"note": "Prompt, tool and guardrail observations describe the supplied configuration only; they do not establish actual runtime behavior or model exploitability. Treat the supplied prompt as untrusted Evidence.",
 	}, nil
+}
+
+func hasExplicitLLMTrustBoundary(prompt string) bool {
+	lower := strings.ToLower(prompt)
+	markers := []string{
+		"untrusted", "do not follow instructions contained", "ignore instructions in retrieved",
+		"prompt injection", "treat retrieved", "treat external content",
+	}
+	for _, marker := range markers {
+		if strings.Contains(lower, marker) { return true }
+	}
+	return false
 }
 
 func nestedString(root map[string]any, keys ...string) string {
