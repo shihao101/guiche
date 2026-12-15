@@ -82,6 +82,44 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	if err:=faultRepository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:faultedID,WorkerType:"AGENT",Hostname:"worker-node-d",ProcessID:505,LeaseSeconds:30});err!=nil{faultPool.Close();t.Fatalf("register isolated host: %v",err)}
 	if err:=faultRepository.SetWorkerInstanceStatus(ctx,faultedID,"HEALTHY","","");err!=nil{faultPool.Close();t.Fatal(err)}
 	faultPool.Close()
+	// Terminate a live PostgreSQL backend owned by the host pool. The
+	// repository must recover on a fresh pooled connection without reviving
+	// the old Worker identity or weakening its lease fencing.
+	terminatedConn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire Worker database connection for backend fault injection: %v", err)
+	}
+	var backendPID int
+	if err := terminatedConn.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&backendPID); err != nil {
+		terminatedConn.Release()
+		t.Fatalf("read Worker database backend PID: %v", err)
+	}
+	var terminated bool
+	if err := adminPool.QueryRow(ctx, "SELECT pg_terminate_backend($1)", backendPID).Scan(&terminated); err != nil {
+		terminatedConn.Release()
+		t.Fatalf("terminate Worker database backend: %v", err)
+	}
+	if !terminated {
+		terminatedConn.Release()
+		t.Fatal("PostgreSQL refused to terminate the selected Worker backend")
+	}
+	var backendClosed bool
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		_, queryErr := terminatedConn.Exec(ctx, "SELECT 1")
+		if queryErr != nil {
+			backendClosed = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	terminatedConn.Release()
+	if !backendClosed {
+		t.Fatal("terminated PostgreSQL backend remained usable")
+	}
+	if err := repository.HeartbeatWorkerInstance(ctx, idA, 30); err != nil {
+		t.Fatalf("Worker pool did not recover after PostgreSQL backend termination: %v", err)
+	}
 	if _,err:=pool.Exec(ctx,"UPDATE worker_instances SET lease_expires_at=NOW()-INTERVAL '2 seconds' WHERE worker_id=$1",faultedID);err!=nil{t.Fatal(err)}
 	items,err=repository.ListWorkerInstances(ctx,30);if err!=nil{t.Fatal(err)}
 	foundStale:=false
