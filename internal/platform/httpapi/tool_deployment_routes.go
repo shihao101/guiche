@@ -62,7 +62,7 @@ func (h *toolDeploymentRoutes) install(w http.ResponseWriter,r *http.Request) {
 	item,err:=h.deployments.Install(r.Context(),r.PathValue("toolID"),r.PathValue("versionID"),actor)
 	switch {
 	case errors.Is(err,tooldeployment.ErrToolNotDeployable):
-		writeAPIError(w,http.Status409Conflict,"TOOL_NOT_DEPLOYABLE","该 Tool Version 未启用、非当前活动版本或没有受信任的内置部署 Manifest",r)
+		writeAPIError(w,http.StatusConflict,"TOOL_NOT_DEPLOYABLE","该 Tool Version 未启用、非当前活动版本或没有受信任的内置部署 Manifest",r)
 	case errors.Is(err,tooldeployment.ErrDeploymentBusy):
 		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_BUSY","该 Tool 正在部署，请稍后刷新状态",r)
 	case err!=nil:
