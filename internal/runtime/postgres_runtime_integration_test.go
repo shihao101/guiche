@@ -742,10 +742,12 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	delegationRaceWG.Wait()
 	close(raceResults)
 	raceAccepted, raceBudgetRejected := 0,0
+	raceAcceptedIDs := make([]string,0,1)
 	for result := range raceResults {
 		switch {
 		case result.err == nil:
 			raceAccepted++
+			raceAcceptedIDs = append(raceAcceptedIDs,result.item.ID)
 		case errors.Is(result.err,ErrAgentDelegationBudget):
 			raceBudgetRejected++
 		default:
@@ -915,6 +917,11 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT status FROM agent_delegations WHERE id=$1", grandchildDelegation.ID).Scan(&cancelledGrandchildDelegation); err != nil { t.Fatal(err) }
 	if cancelledParentDelegation != "CANCELLED" || cancelledGrandchildDelegation != "CANCELLED" {
 		t.Fatalf("cascading delegation statuses parent=%s grandchild=%s; want both CANCELLED", cancelledParentDelegation, cancelledGrandchildDelegation)
+	}
+	for _, raceDelegationID := range raceAcceptedIDs {
+		var raceStatus string
+		if err := pool.QueryRow(ctx,"SELECT status FROM agent_delegations WHERE id=$1",raceDelegationID).Scan(&raceStatus); err != nil { t.Fatal(err) }
+		if raceStatus!="CANCELLED" { t.Fatalf("accepted concurrency-race proposal status=%s; want CANCELLED with parent subtree",raceStatus) }
 	}
 	var cancelledChildTask, cancelledGrandchildTask, cancelledChildAgent string
 	if err := pool.QueryRow(ctx, "SELECT status FROM tasks WHERE id=$1", childLease.TaskID).Scan(&cancelledChildTask); err != nil { t.Fatal(err) }
