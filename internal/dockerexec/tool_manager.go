@@ -30,6 +30,7 @@ type ToolManifest struct {
 	Version             string
 	ImageReference      string
 	ImageDigest         string
+	SharedRuntimeImage  bool
 	HealthcheckCommand  []string
 	HealthcheckTimeout  time.Duration
 	MemoryBytes         int64
@@ -149,6 +150,9 @@ func (m *ToolManager) Uninstall(ctx context.Context, toolKey, version string) er
 	manifest, ok := m.lookup(toolKey, version)
 	if !ok {
 		return ErrInvalidExecution
+	}
+	if manifest.SharedRuntimeImage {
+		return fmt.Errorf("%w: Tool image is a shared executor runtime and cannot be uninstalled independently", ErrInvalidExecution)
 	}
 	if err := m.engine.RemoveImage(ctx, manifest.ImageReference); err != nil {
 		return fmt.Errorf("uninstall digest-pinned Tool image: %w", err)

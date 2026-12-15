@@ -118,3 +118,20 @@ func TestToolManagerFailedHealthcheckIsNotReportedHealthy(t *testing.T) {
 		t.Fatal("failed healthcheck container was not cleaned up")
 	}
 }
+
+
+func TestToolManagerRefusesToRemoveSharedExecutorRuntimeImage(t *testing.T) {
+	engine := &fakeLifecycleEngine{}
+	manifest := testToolManifest()
+	manifest.SharedRuntimeImage = true
+	manager, err := NewToolManager(engine, filepath.Join(t.TempDir(), "work"), []ToolManifest{manifest})
+	if err != nil {
+		t.Fatalf("NewToolManager() error = %v", err)
+	}
+	if err := manager.Uninstall(context.Background(), manifest.ToolKey, manifest.Version); !errors.Is(err, ErrInvalidExecution) {
+		t.Fatalf("Uninstall() error = %v, want ErrInvalidExecution for shared runtime", err)
+	}
+	if engine.removedImage != "" {
+		t.Fatalf("shared runtime image removal was attempted: %q", engine.removedImage)
+	}
+}
