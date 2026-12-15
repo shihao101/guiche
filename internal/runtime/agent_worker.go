@@ -99,6 +99,7 @@ type agentToolResult struct {
 	EvidenceID    string          `json:"evidence_id,omitempty"`
 	Output        json.RawMessage `json:"output,omitempty"`
 	BlockedReason string          `json:"blocked_reason,omitempty"`
+	Fingerprint string            `json:"fingerprint,omitempty"`
 }
 
 func NewAgentTaskWorker(
@@ -440,7 +441,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			if _, duplicate := executedCalls[fingerprint]; duplicate {
 				blocked = appendUnique(blocked, "An identical Capability call was already executed or blocked; the repeated call was skipped.")
 				toolResults = append(toolResults, agentToolResult{
-					CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs,
+					CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs, Fingerprint: fingerprint,
 					Status: "SKIPPED", BlockedReason: "Identical call fingerprint already seen in this Agent Run.",
 				})
 				continue
@@ -483,7 +484,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				}
 				blocked = appendUnique(blocked, blockedReason)
 				toolResults = append(toolResults, agentToolResult{
-					CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs,
+					CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs, Fingerprint: fingerprint,
 					Status: "BLOCKED", BlockedReason: blockedReason,
 				})
 				if checkpointErr := w.saveAgentCheckpoint(ctx, lease, taskContext, "POST_TOOL", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); checkpointErr != nil {
@@ -492,7 +493,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				continue
 			}
 			toolResults = append(toolResults, agentToolResult{
-				CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs,
+				CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs, Fingerprint: fingerprint,
 				Status: "COMPLETED", EvidenceID: result.EvidenceID, Output: result.Output,
 			})
 			toolRunIDs = appendUnique(toolRunIDs, result.ToolRunID)
