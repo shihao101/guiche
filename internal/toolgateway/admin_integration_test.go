@@ -52,4 +52,7 @@ func TestPostgres18ToolInventoryAndVersionLifecycle(t *testing.T) {
 	if err:=pool.QueryRow(ctx,"SELECT COUNT(*) FROM tool_versions WHERE tool_id=(SELECT tool_id FROM tool_versions WHERE id=$1) AND status='ACTIVE'",selected.VersionID).Scan(&activeCount);err!=nil{t.Fatal(err)}
 	if activeCount!=1{t.Fatalf("active Tool versions=%d; expected exactly one",activeCount)}
 	if err:=service.SetToolVersionStatus(ctx,selected.VersionID,"INVALID");err!=ErrToolStateInvalid{t.Fatalf("invalid Tool version transition error=%v",err)}
+	if err:=service.SetToolEnabled(ctx,"missing-tool-id",false);err!=ErrToolNotFound{t.Fatalf("missing Tool state update error=%v; want ErrToolNotFound",err)}
+	if _,err:=service.ListToolVersions(ctx,"missing-tool-id");err!=ErrToolNotFound{t.Fatalf("missing Tool version history error=%v; want ErrToolNotFound",err)}
+	if err:=service.SetToolVersionStatus(ctx,"missing-version-id","ACTIVE");err!=ErrToolVersionNotFound{t.Fatalf("missing Tool version state update error=%v; want ErrToolVersionNotFound",err)}
 }
