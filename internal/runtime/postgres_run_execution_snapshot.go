@@ -63,7 +63,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		       task.description, COALESCE(task.domain,''), task.status, task.priority,
 		       COALESCE(task.suggested_agent_role,''), task.target_refs,
 		       task.required_capabilities, task.completion_criteria,
-		       task.attempt_count, task.created_at,
+		       task.attempt_count, task.next_attempt_at, task.created_at,
 		       (SELECT COUNT(*)::int FROM agent_runs agent
 		        WHERE agent.task_id=task.id AND agent.project_id=task.project_id
 		          AND agent.runtime_run_id=task.runtime_run_id)
@@ -78,7 +78,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		var targets, capabilities, criteria []byte
 		if err := taskRows.Scan(&item.ID,&item.PlanRevisionID,&item.Title,&item.Description,
 			&item.Domain,&item.Status,&item.Priority,&item.AgentRole,&targets,&capabilities,
-			&criteria,&item.AttemptCount,&item.CreatedAt,&item.AgentExecutionCount); err != nil {
+			&criteria,&item.AttemptCount,&item.NextAttemptAt,&item.CreatedAt,&item.AgentExecutionCount); err != nil {
 			taskRows.Close()
 			return result, fmt.Errorf("scan Runtime Run task: %w",err)
 		}

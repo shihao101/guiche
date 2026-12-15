@@ -66,6 +66,7 @@ type RuntimeTaskSnapshot struct {
 	RequiredCapabilities []string `json:"required_capabilities"`
 	CompletionCriteria []string `json:"completion_criteria"`
 	AttemptCount int `json:"attempt_count"`
+	NextAttemptAt time.Time `json:"next_attempt_at"`
 	CreatedAt time.Time `json:"created_at"`
 	AgentExecutionCount int `json:"agent_execution_count"`
 }

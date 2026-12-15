@@ -1484,6 +1484,53 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if err != nil || len(secondRunTasks) != 1 {
 		t.Fatalf("plan second Coverage assessment Run: tasks=%+v error=%v", secondRunTasks, err)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE task_budgets SET max_retries=2 WHERE task_id=$1 AND project_id=$2", secondRunTasks[0].ID, createdProject.ID); err != nil {
+		t.Fatalf("configure bounded transient model retry budget: %v", err)
+	}
+	retryLease1, err := repository.ClaimNextTask(ctx, "agent-retry-worker-1", 30)
+	if err != nil || retryLease1 == nil || retryLease1.TaskID != secondRunTasks[0].ID {
+		t.Fatalf("claim first retry-policy Agent attempt: lease=%+v error=%v", retryLease1, err)
+	}
+	if err := repository.FailTask(ctx, *retryLease1, "AGENT_MODEL_UNAVAILABLE", "temporary model provider connection failure"); err != nil {
+		t.Fatalf("schedule retry after transient model selection failure: %v", err)
+	}
+	var retryTaskStatus string
+	var retryAttemptCount int
+	var retryAt time.Time
+	if err := pool.QueryRow(ctx, "SELECT status,attempt_count,next_attempt_at FROM tasks WHERE id=$1", secondRunTasks[0].ID).Scan(&retryTaskStatus,&retryAttemptCount,&retryAt); err != nil { t.Fatal(err) }
+	if retryTaskStatus != "READY" || retryAttemptCount != 1 || !retryAt.After(time.Now()) {
+		t.Fatalf("first transient failure did not schedule a delayed retry: status=%s attempts=%d next=%s",retryTaskStatus,retryAttemptCount,retryAt)
+	}
+	if runState, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, secondRun.ID); err != nil || runState.Status != RunRunning {
+		t.Fatalf("transient model failure prematurely terminated Runtime Run: run=%+v error=%v",runState,err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW() WHERE id=$1", secondRunTasks[0].ID); err != nil { t.Fatal(err) }
+	retryLease2, err := repository.ClaimNextTask(ctx, "agent-retry-worker-2", 30)
+	if err != nil || retryLease2 == nil || retryLease2.ResumeFromAgentRunID != retryLease1.AgentRunID {
+		t.Fatalf("claim resumed second Agent attempt: lease=%+v error=%v",retryLease2,err)
+	}
+	if err := repository.FailTask(ctx, *retryLease2, "AGENT_PLAN_MODEL_FAILED", "temporary Planner model transport failure"); err != nil {
+		t.Fatalf("schedule second transient model retry: %v",err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW() WHERE id=$1", secondRunTasks[0].ID); err != nil { t.Fatal(err) }
+	retryLease3, err := repository.ClaimNextTask(ctx, "agent-retry-worker-3", 30)
+	if err != nil || retryLease3 == nil || retryLease3.ResumeFromAgentRunID != retryLease2.AgentRunID {
+		t.Fatalf("claim final budgeted Agent attempt: lease=%+v error=%v",retryLease3,err)
+	}
+	if err := repository.FailTask(ctx, *retryLease3, "AGENT_ANALYSIS_MODEL_FAILED", "temporary analysis model transport failure after retry budget exhausted"); err != nil {
+		t.Fatalf("persist terminal failure after exhausting retry budget: %v",err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT status,attempt_count FROM tasks WHERE id=$1", secondRunTasks[0].ID).Scan(&retryTaskStatus,&retryAttemptCount); err != nil { t.Fatal(err) }
+	if retryTaskStatus != "FAILED" || retryAttemptCount != 3 {
+		t.Fatalf("exhausted retry policy task state=%s attempts=%d, want FAILED after three attempts",retryTaskStatus,retryAttemptCount)
+	}
+	if runState, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, secondRun.ID); err != nil || runState.Status != RunFailed {
+		t.Fatalf("exhausted retry policy did not terminate Runtime Run: run=%+v error=%v",runState,err)
+	}
+	var retryEvents int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM activity_events WHERE project_id=$1 AND event_type='AGENT_TASK_RETRY_SCHEDULED'", createdProject.ID).Scan(&retryEvents); err != nil { t.Fatal(err) }
+	if retryEvents != 2 { t.Fatalf("scheduled retry event count=%d, want 2",retryEvents) }
+
 	var reopenedStatus, latestCoverageTaskID string
 	if err := pool.QueryRow(ctx, "SELECT status, latest_task_id::text FROM coverage_items WHERE project_id=$1 AND engagement_id=$2 AND test_case_key=$3", createdProject.ID, readyEngagement.ID, coverageKey).Scan(&reopenedStatus, &latestCoverageTaskID); err != nil {
 		t.Fatalf("load Coverage after a new Run plan: %v", err)

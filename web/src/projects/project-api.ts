@@ -246,7 +246,7 @@ export interface RuntimePlanRevisionSnapshot {
 export interface RuntimeTaskSnapshot {
   id: string; plan_revision_id: string; title: string; description: string; domain: string;
   status: string; priority: number; agent_role: string; target_refs: string[];
-  required_capabilities: string[]; completion_criteria: string[]; attempt_count: number;
+  required_capabilities: string[]; completion_criteria: string[]; attempt_count: number; next_attempt_at: string;
   created_at: string; agent_execution_count: number;
 }
 export interface RuntimeAgentStepSnapshot {

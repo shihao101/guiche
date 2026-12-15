@@ -224,6 +224,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             <div className="runtime-run-task-heading"><b>{task.title}</b><span>{task.status}</span></div>
                             <p>{task.description}</p>
                             <small>{task.domain} · Agent 角色：{task.agent_role || "待分配"} · 尝试次数：{task.attempt_count} · Agent 执行：{task.agent_execution_count}</small>
+                            {task.status === "READY" && task.attempt_count > 0 && <small>计划重试时间：{timeLabel(task.next_attempt_at)}</small>}
                             <small>目标：{task.target_refs.length ? task.target_refs.join("、") : "未指定"} </small>
                             <small>所需能力：{task.required_capabilities.length ? task.required_capabilities.join("、") : "未记录"}</small>
                             {task.completion_criteria.length > 0 && <small>完成标准：{task.completion_criteria.join("；")}</small>}

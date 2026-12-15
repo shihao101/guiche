@@ -102,6 +102,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 			LIMIT 1
 		) parent_agent ON TRUE
 		WHERE task.runtime_run_id IS NOT NULL
+		  AND task.next_attempt_at <= NOW()
 		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
 		  AND (
 			task.status IN ('READY', 'CREATED')
@@ -813,6 +814,56 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
 		return err
 	}
+	if lease.TaskType != "AGENT_DELEGATION" && retryableTaskFailureCode(errorCode) {
+		var attemptCount, maxRetries int
+		if err := tx.QueryRow(ctx, `
+			SELECT task.attempt_count, COALESCE(budget.max_retries, 0)
+			FROM tasks task
+			LEFT JOIN task_budgets budget ON budget.task_id=task.id AND budget.project_id=task.project_id
+			WHERE task.id=$1 AND task.project_id=$2
+			FOR UPDATE OF task
+		`, lease.TaskID, lease.ProjectID).Scan(&attemptCount, &maxRetries); err != nil {
+			return fmt.Errorf("load Task retry budget: %w", err)
+		}
+		if attemptCount <= maxRetries {
+			_, err = tx.Exec(ctx, `
+				UPDATE tasks SET status='READY',
+					result_summary=jsonb_build_object('error_code',$3::text,'summary',$4::text,'retry_scheduled',TRUE),
+					completed_at=NULL,
+					next_attempt_at=NOW()+make_interval(secs => LEAST(30, POWER(2, LEAST($5::int,5))::int)),
+					updated_at=NOW()
+				WHERE id=$1 AND project_id=$2 AND status='RUNNING'
+			`, lease.TaskID, lease.ProjectID, errorCode, errorSummary, attemptCount)
+			if err != nil { return fmt.Errorf("schedule transient Task retry: %w", err) }
+			if _, err := tx.Exec(ctx, `
+				UPDATE agent_runs SET status='FAILED',error_code=$2,error_summary=$3,completed_at=NOW()
+				WHERE id=$1 AND project_id=$4
+			`, lease.AgentRunID, errorCode, errorSummary, lease.ProjectID); err != nil {
+				return fmt.Errorf("persist failed Agent attempt before retry: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE control_agent_dispatches SET status='FAILED',completed_at=NOW()
+				WHERE agent_execution_id=$1 AND project_id=$2 AND status IN ('CREATED','QUEUED','RUNNING')
+			`, lease.AgentRunID, lease.ProjectID); err != nil {
+				return fmt.Errorf("fail Control Agent Dispatch before retry: %w", err)
+			}
+			if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.AgentRunID); err != nil { return err }
+			if _, err := tx.Exec(ctx, `
+				UPDATE task_leases SET leased_until=NOW()
+				WHERE task_id=$1 AND project_id=$2 AND worker_id=$3 AND lease_token_hash=$4 AND lease_generation=$5
+			`, lease.TaskID, lease.ProjectID, lease.WorkerID, hash[:], lease.Generation); err != nil {
+				return fmt.Errorf("expire failed Task attempt lease for retry: %w", err)
+			}
+			if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+				"AGENT_TASK_RETRY_SCHEDULED", "Agent 遇到可重试的模型服务故障，Runtime 已按 Task Retry Budget 安排延迟重试。",
+				map[string]any{"runtime_run_id":lease.RuntimeRunID,"task_id":lease.TaskID,"agent_run_id":lease.AgentRunID,
+					"error_code":errorCode,"attempt_count":attemptCount,"max_retries":maxRetries}); err != nil {
+				return err
+			}
+			if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit scheduled Task retry: %w", err) }
+			return nil
+		}
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE tasks SET status = 'FAILED',
 			result_summary = jsonb_build_object('error_code', $3::text, 'summary', $4::text),
@@ -881,6 +932,15 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		return fmt.Errorf("commit Agent Task failure: %w", err)
 	}
 	return nil
+}
+
+func retryableTaskFailureCode(code string) bool {
+	switch code {
+	case "AGENT_MODEL_UNAVAILABLE", "AGENT_PLAN_MODEL_FAILED", "AGENT_ANALYSIS_MODEL_FAILED":
+		return true
+	default:
+		return false
+	}
 }
 
 func verifyTaskLease(ctx context.Context, tx pgx.Tx, lease TaskLease, tokenHash []byte) error {
