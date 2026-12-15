@@ -7,8 +7,6 @@ type Format string
 const (
 	FormatMarkdown Format = "MARKDOWN"
 	FormatHTML     Format = "HTML"
-	FormatPDF      Format = "PDF"
-	FormatDOCX     Format = "DOCX"
 )
 
 type ReportType string
