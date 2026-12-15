@@ -615,3 +615,11 @@
 - [x] Cap APK/IPA matching metadata extraction at 16 entries and 4 MiB aggregate uncompressed bytes; report skipped metadata.
 - [x] Add synthetic regression tests for YAML schemas, Kubernetes manifests and archive read limits.
 - [ ] Verify latest Go checks and database/browser regression Actions; no local builds/tests were run by request.
+
+## 2026-12-16 Mini-program source evidence static review
+
+- [x] Analyze bounded JS/WXML/WXSS source files in mini-program ZIP packages for dynamic code, credential-like literals, HTML sinks, debugger, HTTP URLs, WebView and wx.request patterns.
+- [x] Never return source excerpts or credential-like values; emit only path, pattern category and match count.
+- [x] Enforce 200-file, 1 MiB-per-file and 5 MiB aggregate source read budgets, with skipped file counts.
+- [x] Fix Cloud YAML subject principal detection and route all Android network security config reads through the aggregate mobile metadata budget.
+- [ ] Verify Go and PostgreSQL/browser Actions on latest HEAD; local builds/tests were not run by request.
