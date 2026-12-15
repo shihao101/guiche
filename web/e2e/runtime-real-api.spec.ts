@@ -36,7 +36,7 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
     .toBeVisible({ timeout: 120_000 });
   await expect(run.locator(".runtime-run-agent").filter({ hasText: "API_SECURITY_SPECIALIST" }))
     .toBeVisible({ timeout: 120_000 });
-  const delegation = run.locator(".runtime-run-delegation").filter({ hasText: "API_EVIDENCE_REVIEWER" });
+  const delegation = run.locator(".runtime-run-delegation").filter({ hasText: "API_EVIDENCE_REVIEWER" }).first();
   await expect(delegation).toBeVisible({ timeout: 120_000 });
   await expect(delegation).toContainText("COMPLETED", { timeout: 120_000 });
   await expect(run.locator(".runtime-run-agent").filter({ hasText: "API_EVIDENCE_REVIEWER" }))
