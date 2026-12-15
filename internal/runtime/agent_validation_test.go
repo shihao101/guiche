@@ -236,6 +236,24 @@ func TestDelegatedChildAnalysisReceivesNoCoverageOwnership(t *testing.T) {
 	}
 }
 
+func TestParentAnalysisRetainsCoverageOwnership(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{
+		Run: RuntimeRun{ID:"run-1",ProjectID:"project-1"},
+		AgentProfileSnapshot:AgentProfileSnapshot{InputRequirements:[]string{"coverage_test_cases"}},
+		Task:PlannedTask{
+			ID:"parent-task",Domain:"API",TargetRefs:[]string{"DOMAIN:api.example.test"},
+			CompletionCriteria:[]string{"Review API schema security requirements"},
+		},
+	}
+	request,err:=buildAgentAnalysisRequest(task,ModelReference{ProviderID:"provider-1",ModelID:"model-1"},"request-parent",nil,nil,nil,nil,nil)
+	if err!=nil { t.Fatalf("buildAgentAnalysisRequest: %v",err) }
+	var payload map[string]any
+	if err:=json.Unmarshal([]byte(request.Messages[1].Content),&payload);err!=nil { t.Fatal(err) }
+	coverage,ok:=payload["coverage_test_cases"].([]any)
+	if !ok || len(coverage)!=1 { t.Fatalf("parent Task lost its Coverage ownership: %#v",payload["coverage_test_cases"]) }
+}
+
 func TestAgentPlanAndAnalysisPromptsReceiveSkillsAsUntrustedGuidance(t *testing.T) {
 	task := AgentTaskContext{
 		Run: RuntimeRun{ID: "run-1", ProjectID: "project-1", Objective: "Review one authorized Web origin"},
