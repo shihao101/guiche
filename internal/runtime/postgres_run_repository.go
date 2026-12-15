@@ -283,8 +283,12 @@ func scanRuntimeRun(row interface{ Scan(...any) error }) (RuntimeRun, error) {
 
 func appendRuntimeEvent(ctx context.Context, tx pgx.Tx, projectID, engagementID, taskID, eventType, summary string, detail map[string]any, references ...string) error {
 	agentRunID, toolRunID := "", ""
-	if len(references) > 0 { agentRunID = references[0] }
-	if len(references) > 1 { toolRunID = references[1] }
+	if len(references) > 0 {
+		agentRunID = references[0]
+	}
+	if len(references) > 1 {
+		toolRunID = references[1]
+	}
 	encoded, err := json.Marshal(detail)
 	if err != nil {
 		return fmt.Errorf("encode runtime activity event: %w", err)
