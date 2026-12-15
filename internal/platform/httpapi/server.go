@@ -23,6 +23,7 @@ import (
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/internal/reporting"
 )
 
 type BuildInfo struct {
@@ -45,6 +46,7 @@ type Dependencies struct {
 	Activity       *activity.Service
 	Assessment     *assessment.Service
 	Assets         *asset.Service
+	Reporting      *reporting.Service
 }
 
 type Server struct {
@@ -104,6 +106,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Assets != nil {
 		registerAssetRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Assets, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Reporting != nil {
+		registerReportingRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Reporting, logger)
 	}
 
 	server.httpServer = &http.Server{
