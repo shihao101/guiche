@@ -95,26 +95,31 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 	if errors.Is(err, pgx.ErrNoRows) {
 		var existing AgentMessage
 		var existingCreated, existingExpiry time.Time
+		var samePayload bool
 		err = tx.QueryRow(ctx, `
 			SELECT id::text,project_id::text,runtime_run_id::text,
 			       sender_agent_run_id::text,receiver_agent_run_id::text,
 			       COALESCE(delegation_id::text,''),message_type,correlation_id::text,
-			       content_schema,content,trust_classification,status,attempts,created_at,expires_at
+			       content_schema,content,trust_classification,status,attempts,created_at,expires_at,
+			       (receiver_agent_run_id=$4 AND COALESCE(delegation_id::text,'')=$5
+			        AND message_type=$6 AND content_schema=$7
+			        AND content=$8::jsonb AND trust_classification=$9::jsonb) AS same_payload
 			FROM agent_messages
 			WHERE runtime_run_id=$1 AND sender_agent_run_id=$2 AND idempotency_key=$3
-		`, input.RuntimeRunID, input.SenderAgentRunID, input.IdempotencyKey).Scan(
+		`, input.RuntimeRunID, input.SenderAgentRunID, input.IdempotencyKey,
+			input.ReceiverAgentRunID, input.DelegationID, string(input.MessageType), input.ContentSchema,
+			[]byte(input.Content), []byte(trust)).Scan(
 			&existing.ID, &existing.ProjectID, &existing.RuntimeRunID,
 			&existing.SenderAgentRunID, &existing.ReceiverAgentRunID,
 			&existing.DelegationID, &existing.MessageType, &existing.CorrelationID,
 			&existing.ContentSchema, &existing.Content, &existing.TrustClassification,
 			&existing.Status, &existing.Attempts, &existingCreated, &existingExpiry,
+			&samePayload,
 		)
 		if err != nil {
 			return AgentMessage{}, fmt.Errorf("load idempotent Agent message: %w", err)
 		}
-		if existing.ProjectID != input.ProjectID || existing.ReceiverAgentRunID != input.ReceiverAgentRunID ||
-			existing.MessageType != input.MessageType || existing.DelegationID != input.DelegationID || existing.ContentSchema != input.ContentSchema ||
-			string(existing.Content) != string(input.Content) || string(existing.TrustClassification) != string(trust) {
+		if existing.ProjectID != input.ProjectID || !samePayload {
 			return AgentMessage{}, ErrAgentCollaborationInvalid
 		}
 		existing.CreatedAt = existingCreated.UTC().Format(time.RFC3339Nano)
