@@ -312,3 +312,12 @@
 - [x] 修正过期操作回收时旧状态丢失的问题，避免卸载/健康检查超时被误记为安装失败。
 - [x] Tool 管理页面识别服务端 INSTALLING / UNINSTALLING / HEALTHCHECKING，避免刷新页面后重复发起操作。
 - [ ] GitHub Actions Go / PostgreSQL 18 / Web / 真实 Docker IPC 健康检查验收；以本阶段最新 HEAD 的工作流结果为准。
+
+
+## 2026-12-15 Runtime Execution API 路由权限验收补强
+
+- [x] 增加已登录用户读取 Run Execution Snapshot 的路由层测试，验证响应携带目标 Run ID。
+- [x] 验证项目/Run 不可访问时返回 404，并且在 GetRun 权限检查通过前不会查询 Execution Snapshot。
+- [x] 将 Migration 000037 纳入嵌入迁移数量和顺序校验。
+- [x] 扩展过期 Tool 操作 PostgreSQL 测试，分别断言 UNINSTALL_FAILED 与 HEALTHCHECK_FAILED，不再只验证 FAILED 终态。
+- [ ] 新增测试由最新 GitHub Actions 验证；浏览器端完整 Runtime Run 真实执行流程仍未完成。

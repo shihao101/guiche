@@ -278,9 +278,16 @@ func TestDeploymentServiceReconcilesAbandonedLifecycleOperations(t *testing.T) {
 	ctx:=context.Background()
 	if _,err:=f.pool.Exec(ctx,`
 		INSERT INTO tool_deployments(tool_id,tool_version_id,status,image_digest,updated_at)
-		VALUES($1,$2,'UNINSTALLING',$3,NOW()-INTERVAL '10 minutes')
-	`,f.toolID,f.oldVersionID,f.oldDigest);err!=nil{t.Fatal(err)}
+		VALUES($1,$2,'UNINSTALLING',$3,NOW()-INTERVAL '10 minutes'),
+		      ($1,$4,'HEALTHCHECKING',$5,NOW()-INTERVAL '10 minutes')
+	`,f.toolID,f.oldVersionID,f.oldDigest,f.newVersionID,f.newDigest);err!=nil{t.Fatal(err)}
 	if _,err:=f.service.List(ctx);err!=nil{t.Fatalf("List stale deployment state: %v",err)}
 	if f.status(t,f.oldVersionID)!="FAILED"{t.Fatalf("stale UNINSTALLING deployment was not reconciled: %s",f.status(t,f.oldVersionID))}
-	if f.eventCount(t,f.oldVersionID)!=1{t.Fatalf("stale operation event count=%d, want 1",f.eventCount(t,f.oldVersionID))}
+	if f.status(t,f.newVersionID)!="FAILED"{t.Fatalf("stale HEALTHCHECKING deployment was not reconciled: %s",f.status(t,f.newVersionID))}
+	if f.eventCount(t,f.oldVersionID)!=1{t.Fatalf("stale uninstall event count=%d, want 1",f.eventCount(t,f.oldVersionID))}
+	if f.eventCount(t,f.newVersionID)!=1{t.Fatalf("stale healthcheck event count=%d, want 1",f.eventCount(t,f.newVersionID))}
+	var uninstallEvent, healthcheckEvent string
+	if err:=f.pool.QueryRow(ctx,`SELECT event_type FROM tool_deployment_events e JOIN tool_deployments d ON d.id=e.deployment_id WHERE d.tool_version_id=$1`,f.oldVersionID).Scan(&uninstallEvent);err!=nil{t.Fatal(err)}
+	if err:=f.pool.QueryRow(ctx,`SELECT event_type FROM tool_deployment_events e JOIN tool_deployments d ON d.id=e.deployment_id WHERE d.tool_version_id=$1`,f.newVersionID).Scan(&healthcheckEvent);err!=nil{t.Fatal(err)}
+	if uninstallEvent!="UNINSTALL_FAILED"||healthcheckEvent!="HEALTHCHECK_FAILED"{t.Fatalf("stale operation events were misclassified: uninstall=%s healthcheck=%s",uninstallEvent,healthcheckEvent)}
 }
