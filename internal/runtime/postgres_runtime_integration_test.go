@@ -419,7 +419,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	priorCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
-		AgentRunID: firstAgentLease.AgentRunID, CheckpointType: "PERIODIC",
+		AgentRunID: firstAgentLease.AgentRunID, WorkerID: firstAgentLease.WorkerID, LeaseToken: firstAgentLease.Token, LeaseGeneration: firstAgentLease.Generation, CheckpointType: "PERIODIC",
 		StateSnapshot: json.RawMessage(`{"decision_round":1,"tool_results":[{"capability_key":"api.schema_review","target_refs":[],"status":"COMPLETED","output":{"summary":"restored prior decision"}}],"tool_run_ids":[],"evidence_ids":[],"pending_delegation_ids":[]}`),
 		CurrentTurn: 1, CurrentStep: 1, PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
 		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6}`),
@@ -591,7 +591,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 
 	checkpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: secondAgentLease.TaskID,
-		AgentRunID: secondAgentLease.AgentRunID, CheckpointType: "PERIODIC",
+		AgentRunID: secondAgentLease.AgentRunID, WorkerID: secondAgentLease.WorkerID, LeaseToken: secondAgentLease.Token, LeaseGeneration: secondAgentLease.Generation, CheckpointType: "PERIODIC",
 		StateSnapshot: json.RawMessage(`{"decision_round":1,"tool_results":[],"pending_delegation_ids":[]}`),
 		CurrentTurn: 1, CurrentStep: 0, LastEventSequence: 0,
 		PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
