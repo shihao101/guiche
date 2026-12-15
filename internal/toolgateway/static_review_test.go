@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/shihao101/guiche/internal/evidence"
+	"howett.net/plist"
 )
 
 func TestReviewAPISchemaSelfGeneratedDataset(t *testing.T) {
@@ -522,6 +523,58 @@ func TestReviewMobilePackageBoundsAggregateMetadataReads(t *testing.T) {
 		t.Fatalf("aggregate metadata limit not reflected: %#v",result)
 	}
 	if result["metadata_bytes_read"].(int64)>4<<20 { t.Fatalf("metadata byte budget exceeded: %#v",result["metadata_bytes_read"]) }
+}
+
+func TestReviewMobilePackageParsesBinaryIOSPlistAndEntitlements(t *testing.T) {
+	infoPlist := map[string]interface{}{
+		"CFBundleIdentifier": "test.example.binary",
+		"NSAppTransportSecurity": map[string]interface{}{
+			"NSAllowsArbitraryLoads": true,
+			"NSAllowsArbitraryLoadsInWebContent": true,
+			"NSExceptionDomains": map[string]interface{}{
+				"api.example.test": map[string]interface{}{
+					"NSExceptionAllowsInsecureHTTPLoads": true,
+					"NSExceptionMinimumTLSVersion": "TLSv1.0",
+				},
+			},
+		},
+	}
+	infoBytes, err := plist.Marshal(infoPlist, plist.BinaryFormat)
+	if err != nil { t.Fatalf("marshal binary Info.plist: %v", err) }
+	entitlements := map[string]interface{}{
+		"get-task-allow": true,
+		"aps-environment": "development",
+		"keychain-access-groups": []interface{}{"*"},
+	}
+	entitlementBytes, err := plist.Marshal(entitlements, plist.BinaryFormat)
+	if err != nil { t.Fatalf("marshal binary Entitlements: %v", err) }
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for name, raw := range map[string][]byte{
+		"Payload/Test.app/Info.plist": infoBytes,
+		"Payload/Test.app/archived-expanded-entitlements.xcent": entitlementBytes,
+	} {
+		file, createErr := writer.Create(name)
+		if createErr != nil { t.Fatal(createErr) }
+		if _, writeErr := file.Write(raw); writeErr != nil { t.Fatal(writeErr) }
+	}
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	result, err := reviewMobilePackage(evidence.Record{Title:"binary.ipa",ContentType:"application/octet-stream"},buffer.Bytes())
+	if err != nil { t.Fatalf("reviewMobilePackage: %v",err) }
+	if result["ios_plist_format"] != "Binary" || result["entitlement_files_read"] != 1 {
+		t.Fatalf("binary plist or entitlement metadata was not parsed: %#v",result)
+	}
+	observations, ok := result["security_observations"].([]map[string]string)
+	if !ok { t.Fatalf("unexpected iOS observations type: %T",result["security_observations"]) }
+	codes:=make(map[string]bool); for _, item := range observations { codes[item["code"]]=true }
+	for _, code := range []string{
+		"IOS_ATS_ARBITRARY_LOADS_ENABLED","IOS_ATS_WEB_CONTENT_ARBITRARY_LOADS_ENABLED",
+		"IOS_ATS_DOMAIN_HTTP_EXCEPTION","IOS_ATS_LEGACY_TLS_EXCEPTION",
+		"IOS_DEBUG_ENTITLEMENT_ENABLED","IOS_PUSH_DEVELOPMENT_ENTITLEMENT",
+		"IOS_KEYCHAIN_ACCESS_GROUP_WILDCARD",
+	} {
+		if !codes[code] { t.Errorf("expected binary plist observation %s; got %v",code,codes) }
+	}
 }
 
 func TestReviewMobilePackageExtractsIOSAppTransportSecurityMetadata(t *testing.T) {
