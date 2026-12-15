@@ -58,7 +58,14 @@ type agentDelegationCall struct {
 	ContextReferences []map[string]any `json:"context_references"`
 	ExpectedOutput map[string]any `json:"expected_output"`
 	ProposedBudget map[string]int64 `json:"proposed_budget"`
-	CompletionCriteria []string `json:"completion_criteria"
+	CompletionCriteria []string `json:"completion_criteria"`
+}
+
+type agentDelegationRepository interface {
+	ListAvailableDelegationProfiles(context.Context, string, string, string, []string) ([]AgentDelegationProfile, error)
+	ProposeAgentDelegation(context.Context, AgentDelegationProposal) (AgentDelegation, error)
+	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
+	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
 }
 
 type agentToolCall struct {
