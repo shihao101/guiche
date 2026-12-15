@@ -42,7 +42,7 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
 		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
 		WHERE agent.id=$1 AND agent.project_id=$2 AND agent.runtime_run_id=$3
-		  AND task.id=$4 AND agent.status IN ('RUNNING','WAITING_APPROVAL','PAUSED')
+		  AND task.id=$4 AND agent.status IN ('INITIALIZING','RUNNING','WAITING_MODEL','WAITING_TOOL','WAITING_APPROVAL','PAUSED')
 		  AND task.status IN ('RUNNING','WAITING_APPROVAL','PAUSED')
 		  AND run.status='RUNNING'
 		FOR UPDATE OF agent,task,run
