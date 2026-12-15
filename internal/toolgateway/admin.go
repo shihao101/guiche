@@ -40,7 +40,7 @@ func (s *Service) ListToolInventory(ctx context.Context) ([]ToolInventoryItem,er
 		       COALESCE(v.image_digest,''),COALESCE(v.status,''),COALESCE(v.effect_class,''),
 		       COALESCE(v.risk_class,''),t.updated_at
 		FROM tools t
-		LEFT JOIN LATERAL(SELECT * FROM tool_versions WHERE tool_id=t.id ORDER BY created_at DESC,version DESC LIMIT 1)v ON TRUE
+		LEFT JOIN LATERAL(SELECT * FROM tool_versions WHERE tool_id=t.id ORDER BY CASE WHEN status='ACTIVE' THEN 0 ELSE 1 END,created_at DESC,version DESC LIMIT 1)v ON TRUE
 		ORDER BY t.category,t.name
 	`)
 	if err!=nil{return nil,fmt.Errorf("list Tool inventory: %w",err)}
@@ -67,7 +67,7 @@ func (s *Service) SetToolVersionStatus(ctx context.Context,versionID,status stri
 	tx,err:=s.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return err}
 	defer func(){_ = tx.Rollback(ctx)}()
 	var toolID string
-	err=tx.QueryRow(ctx,`SELECT tool_id::text FROM tool_versions WHERE id=$1 FOR UPDATE`,versionID).Scan(&toolID)
+	err=tx.QueryRow(ctx,`SELECT version.tool_id::text FROM tool_versions version JOIN tools tool ON tool.id=version.tool_id WHERE version.id=$1 FOR UPDATE OF tool`,versionID).Scan(&toolID)
 	if errors.Is(err,pgx.ErrNoRows){return ErrToolVersionNotFound}
 	if err!=nil{return fmt.Errorf("lock Tool version: %w",err)}
 	if status=="ACTIVE" {
