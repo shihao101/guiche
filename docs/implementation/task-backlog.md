@@ -632,3 +632,10 @@
 - [x] Redact API keys, client secrets, passwords, access/refresh tokens, Bearer tokens, URL query credentials and PEM private-key blocks before emitting prompt excerpts.
 - [x] Mark supplied prompt text as untrusted configuration data and add synthetic regression tests.
 - [ ] Verify latest Go, PostgreSQL 18 and real API/browser Actions; no local build/tests were run by request.
+
+## 2026-12-16 LLM configuration redaction and Cloud IAM action review
+
+- [x] Verify LLM configuration YAML/tool-surface/prompt-redaction phase with full Actions matrix (run `49674401240`: Go, Python, PostgreSQL 18 and real API/browser all successful).
+- [x] Detect cross-cloud IAM identity mutation/escalation actions, secret/decryption reads and storage policy/write actions.
+- [x] Add synthetic AWS IAM action-family regression coverage and extend Cloud Skill review guidance.
+- [ ] Verify latest Cloud IAM action changes on latest HEAD Actions; local builds/tests were not run by request.
