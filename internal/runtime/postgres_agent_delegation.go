@@ -317,12 +317,21 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		FROM tasks task
 		JOIN agent_delegations delegation ON delegation.id=$1 AND delegation.project_id=task.project_id
 		JOIN agent_runs agent ON agent.id=COALESCE((
-			SELECT resumed.id FROM agent_runs resumed
-			WHERE resumed.resumes_agent_run_id=delegation.parent_agent_run_id
-			  AND resumed.task_id=task.id AND resumed.project_id=task.project_id
-			  AND resumed.runtime_run_id=task.runtime_run_id
-			  AND resumed.status IN ('RUNNING','WAITING_MODEL','WAITING_TOOL')
-			ORDER BY resumed.created_at DESC LIMIT 1
+			WITH RECURSIVE parent_lineage(id,depth) AS (
+				SELECT delegation.parent_agent_run_id,0
+				UNION ALL
+				SELECT resumed.id,parent_lineage.depth+1
+				FROM agent_runs resumed
+				JOIN parent_lineage ON resumed.resumes_agent_run_id=parent_lineage.id
+				WHERE resumed.task_id=task.id AND resumed.project_id=task.project_id
+				  AND resumed.runtime_run_id=task.runtime_run_id AND parent_lineage.depth<8
+			)
+			SELECT candidate.id
+			FROM parent_lineage
+			JOIN agent_runs candidate ON candidate.id=parent_lineage.id
+			WHERE candidate.status='RUNNING'
+			ORDER BY parent_lineage.depth DESC,candidate.created_at DESC
+			LIMIT 1
 		),delegation.parent_agent_run_id) AND agent.task_id=task.id AND agent.project_id=task.project_id
 		JOIN runtime_runs run ON run.id=task.runtime_run_id AND run.project_id=task.project_id
 		WHERE task.id=$2 AND task.project_id=$3 AND task.runtime_run_id=$4
