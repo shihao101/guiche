@@ -856,7 +856,7 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_FAILED", "Agent Task 执行失败，Runtime 已停止继续派发。",
 		map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
-			"agent_run_id": lease.AgentRunID, "error_code": errorCode}); err != nil {
+			"agent_run_id": lease.AgentRunID, "error_code": errorCode}, lease.AgentRunID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
