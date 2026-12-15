@@ -757,6 +757,49 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if raceAccepted!=1 || raceBudgetRejected!=1 {
 		t.Fatalf("concurrent nested delegation race accepted=%d budget_rejected=%d; want one winner and one rejection",raceAccepted,raceBudgetRejected)
 	}
+
+	// Materialize both accepted children and verify that sibling Agents can
+	// discover and exchange a durable peer message without claiming a parent
+	// delegation relationship between themselves.
+	if len(raceAcceptedIDs)!=1 { t.Fatalf("concurrency race winner IDs=%v",raceAcceptedIDs) }
+	peerDelegation, err := repository.AcceptAgentDelegation(ctx,createdProject.ID,run.ID,raceAcceptedIDs[0])
+	if err!=nil || peerDelegation.Status!="ACCEPTED" {
+		t.Fatalf("accept second sibling Agent delegation: %+v error=%v",peerDelegation,err)
+	}
+	peerA,err:=repository.ClaimNextTask(ctx,"peer-agent-worker-a",30)
+	if err!=nil || peerA==nil { t.Fatalf("claim first sibling Agent Task: lease=%+v error=%v",peerA,err) }
+	peerB,err:=repository.ClaimNextTask(ctx,"peer-agent-worker-b",30)
+	if err!=nil || peerB==nil { t.Fatalf("claim second sibling Agent Task: lease=%+v error=%v",peerB,err) }
+	peerAgentA,peerAgentB:=peerA.AgentRunID,peerB.AgentRunID
+	if peerAgentA==peerAgentB || !((peerA.TaskID==acceptedGrandchild.ChildTaskID && peerB.TaskID==peerDelegation.ChildTaskID) ||
+		(peerB.TaskID==acceptedGrandchild.ChildTaskID && peerA.TaskID==peerDelegation.ChildTaskID)) {
+		t.Fatalf("claimed sibling Agent Tasks do not match accepted delegations: A=%+v B=%+v",peerA,peerB)
+	}
+	relatedPeers,err:=repository.ListRelatedAgentRuns(ctx,createdProject.ID,run.ID,peerAgentA)
+	if err!=nil { t.Fatalf("discover sibling Agent peers: %v",err) }
+	foundPeer:=false
+	for _,related:=range relatedPeers { if related.AgentRunID==peerAgentB { foundPeer=true } }
+	if !foundPeer { t.Fatalf("Agent collaboration discovery omitted sibling peer %s: %+v",peerAgentB,relatedPeers) }
+	peerCorrelationID,err:=identity.NewUUID()
+	if err!=nil { t.Fatal(err) }
+	peerMessage,err:=repository.SendAgentMessage(ctx,AgentMessageInput{
+		ProjectID:createdProject.ID,RuntimeRunID:run.ID,
+		SenderAgentRunID:peerAgentA,ReceiverAgentRunID:peerAgentB,
+		MessageType:AgentMessageReviewRequest,CorrelationID:peerCorrelationID,
+		ContentSchema:"agent_message_v1",
+		Content:json.RawMessage(`{"summary":"Please independently review the evidence references from your sibling task.","evidence_refs":["integration-evidence-1"]}`),
+		TrustClassification:json.RawMessage(`{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"}`),
+		IdempotencyKey:"runtime-peer-agent-review-request-001",
+	})
+	if err!=nil { t.Fatalf("persist peer-to-peer Agent message: %v",err) }
+	peerInbox,err:=repository.ReceiveAgentMessages(ctx,createdProject.ID,run.ID,peerAgentB,peerB.WorkerID,10)
+	if err!=nil || len(peerInbox)!=1 || peerInbox[0].ID!=peerMessage.ID {
+		t.Fatalf("receive peer Agent message: inbox=%+v error=%v",peerInbox,err)
+	}
+	if err:=repository.AcknowledgeAgentMessage(ctx,createdProject.ID,run.ID,peerAgentB,
+		peerMessage.ID,peerB.WorkerID,peerInbox[0].LeaseGeneration);err!=nil {
+		t.Fatalf("acknowledge peer Agent message: %v",err)
+	}
 	var persistedParentAgentRunID, persistedChildAgentRunID string
 	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
