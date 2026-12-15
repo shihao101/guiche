@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -165,4 +166,126 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	for i:=range items{if items[i].WorkerID==supervisorID{recovered=&items[i];break}}
 	if recovered==nil||recovered.RestartCount!=1||recovered.Status!="STOPPED"{t.Fatalf("supervised crash recovery state=%+v; want one restart then STOPPED",recovered)}
 	if err:=repository.HeartbeatWorkerInstance(ctx,supervisorID,5);!errors.Is(err,ErrWorkerInstanceNotFound){t.Fatalf("stopped Worker heartbeat error=%v; expected lease fencing",err)}
+}
+
+
+// TestWorkerProcessCrashHelper is a child-process fixture used by the
+// PostgreSQL multi-host fault test. The parent terminates this OS process;
+// no graceful STOPPED transition or supervisor callback is executed.
+func TestWorkerProcessCrashHelper(t *testing.T) {
+	if os.Getenv("GQ_WORKER_PROCESS_HELPER") != "1" {
+		return
+	}
+	ctx := context.Background()
+	databaseURL := os.Getenv("GQ_TEST_DATABASE_URL")
+	schema := os.Getenv("GQ_TEST_SCHEMA")
+	workerID := os.Getenv("GQ_TEST_WORKER_ID")
+	hostname := os.Getenv("GQ_TEST_WORKER_HOST")
+	if databaseURL == "" || schema == "" || workerID == "" || hostname == "" {
+		t.Fatal("worker process helper environment is incomplete")
+	}
+	cfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil { t.Fatal(err) }
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	cfg.MaxConns = 2
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil { t.Fatal(err) }
+	defer pool.Close()
+	repository, err := NewPostgresRepository(pool)
+	if err != nil { t.Fatal(err) }
+	if err := repository.RegisterWorkerInstance(ctx, WorkerInstanceRegistration{
+		WorkerID: workerID, WorkerType: "AGENT", Hostname: hostname,
+		ProcessID: os.Getpid(), LeaseSeconds: 3,
+	}); err != nil { t.Fatal(err) }
+	if err := repository.SetWorkerInstanceStatus(ctx, workerID, "HEALTHY", "", ""); err != nil { t.Fatal(err) }
+	select {}
+}
+
+func TestPostgres18WorkerOSProcessKillExpiresLease(t *testing.T) {
+	databaseURL := os.Getenv("GQ_TEST_DATABASE_URL")
+	if databaseURL == "" { t.Skip("GQ_TEST_DATABASE_URL is not configured") }
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	adminPool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil { t.Fatal(err) }
+	defer adminPool.Close()
+	schema := fmt.Sprintf("gq_worker_os_kill_%d", time.Now().UnixNano())
+	quoted := pgx.Identifier{schema}.Sanitize()
+	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil { t.Fatal(err) }
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_, _ = adminPool.Exec(cleanup, "DROP SCHEMA "+quoted+" CASCADE")
+	}()
+	if err := migrate.Run(ctx, adminPool, migrations.Files); err != nil { t.Fatal(err) }
+	cfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil { t.Fatal(err) }
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil { t.Fatal(err) }
+	defer pool.Close()
+	repository, err := NewPostgresRepository(pool)
+	if err != nil { t.Fatal(err) }
+	crashedID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	hostname := "worker-node-os-kill"
+	command := exec.Command(os.Args[0], "-test.run=^TestWorkerProcessCrashHelper$")
+	command.Env = append(os.Environ(),
+		"GQ_WORKER_PROCESS_HELPER=1",
+		"GQ_TEST_DATABASE_URL="+databaseURL,
+		"GQ_TEST_SCHEMA="+schema,
+		"GQ_TEST_WORKER_ID="+crashedID,
+		"GQ_TEST_WORKER_HOST="+hostname,
+	)
+	if err := command.Start(); err != nil { t.Fatalf("start Worker child process: %v", err) }
+	t.Cleanup(func() {
+		if command.Process != nil {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+		}
+	})
+	registered := false
+	readyDeadline := time.Now().Add(5*time.Second)
+	for time.Now().Before(readyDeadline) {
+		items, listErr := repository.ListWorkerInstances(ctx, 20)
+		if listErr == nil {
+			for _, item := range items {
+				if item.WorkerID == crashedID && item.Status == "HEALTHY" { registered = true; break }
+			}
+		}
+		if registered { break }
+		time.Sleep(25*time.Millisecond)
+	}
+	if !registered { t.Fatal("child Worker process did not register a healthy lease") }
+	if err := command.Process.Kill(); err != nil { t.Fatalf("kill Worker OS process: %v", err) }
+	if err := command.Wait(); err == nil { t.Fatal("killed Worker child process exited without a signal error") }
+	command.Process = nil
+	stale := false
+	staleDeadline := time.Now().Add(6*time.Second)
+	for time.Now().Before(staleDeadline) {
+		items, listErr := repository.ListWorkerInstances(ctx, 20)
+		if listErr == nil {
+			for _, item := range items {
+				if item.WorkerID == crashedID && item.Status == "STALE" { stale = true; break }
+			}
+		}
+		if stale { break }
+		time.Sleep(50*time.Millisecond)
+	}
+	if !stale { t.Fatal("Worker lease did not become STALE after the OS process was killed") }
+	replacementID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if err := repository.RegisterWorkerInstance(ctx, WorkerInstanceRegistration{
+		WorkerID: replacementID, WorkerType: "AGENT", Hostname: hostname,
+		ProcessID: os.Getpid(), LeaseSeconds: 10,
+	}); err != nil { t.Fatalf("register replacement Worker process: %v", err) }
+	if err := repository.SetWorkerInstanceStatus(ctx, replacementID, "HEALTHY", "", ""); err != nil { t.Fatal(err) }
+	if err := repository.HeartbeatWorkerInstance(ctx, replacementID, 10); err != nil { t.Fatal(err) }
+	items, err := repository.ListWorkerInstances(ctx, 20)
+	if err != nil { t.Fatal(err) }
+	states := map[string]string{}
+	for _, item := range items { states[item.WorkerID] = item.Status }
+	if states[crashedID] != "STALE" || states[replacementID] != "HEALTHY" {
+		t.Fatalf("OS process crash recovery states=%v; want old lease STALE and replacement HEALTHY", states)
+	}
 }

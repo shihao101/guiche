@@ -2,6 +2,7 @@ package tooldeployment
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -47,7 +48,7 @@ type Event struct {
 	ID string `json:"id"`
 	EventType string `json:"event_type"`
 	Status string `json:"status"`
-	Details []byte `json:"details"`
+	Details json.RawMessage `json:"details"`
 	ActorUserID string `json:"actor_user_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
