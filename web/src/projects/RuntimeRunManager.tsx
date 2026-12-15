@@ -49,13 +49,23 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
     let active = true;
     let source: EventSource | null = null;
     let refreshing = false;
+    let refreshQueued = false;
     api.listProjectActivityEvents(projectID, 0).then((result) => {
       if (!active) return;
       source = new EventSource(api.projectActivityStreamURL(projectID, result.next_sequence));
       const refresh = () => {
-        if (refreshing) return;
+        if (refreshing) {
+          refreshQueued = true;
+          return;
+        }
         refreshing = true;
-        void load().finally(() => { refreshing = false; });
+        void load().finally(() => {
+          refreshing = false;
+          if (refreshQueued && active) {
+            refreshQueued = false;
+            refresh();
+          }
+        });
       };
       source.addEventListener("activity", refresh as EventListener);
     }).catch(() => undefined);
