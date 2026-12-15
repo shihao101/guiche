@@ -1,0 +1,175 @@
+import { createServer } from "node:http";
+
+const port = Number(process.env.GQ_E2E_OLLAMA_PORT ?? 11434);
+const modelName = "guiche-e2e:latest";
+
+function json(response, status, payload) {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(payload));
+}
+
+function answer(system, user) {
+  if (system.includes("You are the Guiche AI security assessment Planner.")) {
+    return {
+      plan_title: "Authorized API schema assessment",
+      objective: "Review the exact authorized API schema fixture.",
+      reasoning_summary: "The plan uses only the exact included API endpoint and a read-only schema review capability.",
+      tasks: [{
+        temp_id: "api-schema-review",
+        title: "Review supplied OpenAPI schema",
+        description: "Parse the user-supplied OpenAPI JSON document and record observed operations and declared security requirements.",
+        domain: "API",
+        target_refs: ["API_ENDPOINT:https://api.example.com/openapi.json"],
+        priority: "HIGH",
+        suggested_agent_role: "API_SECURITY_SPECIALIST",
+        required_capabilities: ["api.schema_review"],
+        dependencies: [],
+        completion_criteria: [
+          "Record declared operations and security requirements from the supplied schema.",
+          "Identify untested areas and limitations in the supplied schema."
+        ]
+      }],
+      coverage_goals: ["API"],
+      blocked_questions: [],
+      completion_conditions: ["The supplied OpenAPI fixture has been parsed and every criterion has a recorded status."]
+    };
+  }
+
+  if (system.includes("You are a Guiche specialist security Agent executing one bounded Task.")) {
+    const payload = JSON.parse(user);
+    if (!payload.task?.id || !Array.isArray(payload.existing_evidence) ||
+        payload.existing_evidence.length === 0 || payload.decision_round < 1) {
+      throw new Error("Agent context lacks the assigned Task, Evidence or decision round");
+    }
+    const completed = (payload.prior_tool_results ?? []).some(
+      item => item.status === "COMPLETED" && item.evidence_id
+    );
+    if (completed) {
+      return {
+        reasoning_summary: "The new Tool Evidence answers the assigned schema-review question; no additional approved Capability call is useful for this Task.",
+        capability_calls: [],
+        blocked_reasons: []
+      };
+    }
+    return {
+      reasoning_summary: "No completed Tool Evidence exists yet; call the approved static API schema review capability on the supplied Evidence.",
+      capability_calls: [{
+        capability_key: "api.schema_review",
+        target_refs: payload.task.target_refs,
+        evidence_ids: [payload.existing_evidence[0].evidence_id],
+        parameters: {}
+      }],
+      blocked_reasons: []
+    };
+  }
+
+  if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.")) {
+    const payload = JSON.parse(user);
+    if (!payload.task?.id || !payload.tool_results?.length ||
+        (payload.coverage_test_cases ?? []).length < 2) {
+      throw new Error("Evidence Analyst context lacks completed Tool Evidence or Coverage cases");
+    }
+    const completed = payload.tool_results.find(
+      item => item.status === "COMPLETED" && item.evidence_id
+    );
+    if (!completed) throw new Error("Evidence Analyst has no completed Tool Evidence");
+    const evidenceID = completed.evidence_id;
+    return {
+      status: "COMPLETED",
+      summary: "The supplied OpenAPI fixture was parsed and a candidate observation was recorded for independent review.",
+      facts: [{
+        statement: "The OpenAPI document declares GET /profile but does not declare an operation-level or global security requirement.",
+        evidence_ids: [evidenceID],
+        confidence: "HIGH"
+      }],
+      hypotheses: [],
+      candidate_findings: [{
+        title: "API operation has no declared security requirement",
+        domain: "API",
+        category: "AUTHENTICATION",
+        severity: "LOW",
+        confidence: "MEDIUM",
+        description: "The supplied API schema does not declare an authentication or authorization requirement for GET /profile.",
+        impact: "The schema alone cannot establish whether the running endpoint enforces authentication.",
+        remediation: "Verify runtime authentication controls under separate authorization and document the intended requirement in the API schema.",
+        evidence_ids: [evidenceID]
+      }],
+      evidence_ids: [evidenceID],
+      coverage_updates: [
+        {
+          domain: "API",
+          test_case_key: payload.coverage_test_cases[0].test_case_key,
+          status: "CANDIDATE_FOUND",
+          reason: "Schema Evidence supports a candidate requiring independent runtime review.",
+          evidence_id: evidenceID
+        },
+        {
+          domain: "API",
+          test_case_key: payload.coverage_test_cases[1].test_case_key,
+          status: "BLOCKED",
+          reason: "No authenticated runtime API test credentials were included in this synthetic fixture.",
+          evidence_id: ""
+        }
+      ],
+      limitations: ["This CI test analyzed a synthetic OpenAPI file and did not contact an API endpoint."],
+      recommendations: ["Perform runtime authentication testing only under a separately confirmed authorization."]
+    };
+  }
+
+  if (system.includes("You are the independent Guiche V1.0 Finding Judge.")) {
+    const payload = JSON.parse(user);
+    const candidates = payload.candidate_findings ?? [];
+    if (candidates.length !== 1 || !candidates[0].evidence_ids?.length) {
+      throw new Error("Finding Judge context lacks a single Evidence-backed candidate");
+    }
+    return {
+      judgments: [{
+        candidate_index: 0,
+        decision: "NEEDS_REVIEW",
+        reasoning: "The supplied OpenAPI schema does not prove whether the running endpoint enforces authentication. A separately authorized runtime check is required before confirmation.",
+        severity: "LOW",
+        confidence: "HIGH",
+        evidence_ids: candidates[0].evidence_ids
+      }]
+    };
+  }
+
+  throw new Error("Unexpected Guiche model prompt: " + system.slice(0, 240));
+}
+
+const server = createServer(async (request, response) => {
+  if (request.method === "GET" && request.url === "/api/tags") {
+    return json(response, 200, {
+      models: [{ name: modelName, model: modelName }]
+    });
+  }
+  if (request.method !== "POST" || request.url !== "/api/chat") {
+    return json(response, 404, { error: "not found" });
+  }
+  try {
+    let raw = "";
+    for await (const chunk of request) raw += chunk;
+    const payload = JSON.parse(raw);
+    if (!Array.isArray(payload.messages) || payload.messages.length < 2 || payload.stream) {
+      return json(response, 400, { error: "unexpected Ollama request" });
+    }
+    const system = payload.messages[0].content;
+    const user = payload.messages[payload.messages.length - 1].content;
+    const content = JSON.stringify(answer(system, user));
+    return json(response, 200, {
+      model: payload.model ?? modelName,
+      message: { role: "assistant", content },
+      done: true,
+      done_reason: "stop",
+      prompt_eval_count: 120,
+      eval_count: 180
+    });
+  } catch (error) {
+    process.stderr.write("Deterministic Guiche Ollama error: " + String(error) + "\n");
+    return json(response, 500, { error: String(error) });
+  }
+});
+
+server.listen(port, "127.0.0.1", () => {
+  process.stdout.write("Deterministic Guiche E2E Ollama listening on 127.0.0.1:" + port + "\n");
+});

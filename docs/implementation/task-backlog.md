@@ -324,7 +324,8 @@
 
 
 - [x] Playwright 浏览器回归：服务端部署状态为 HEALTHCHECKING 时，Tool 管理页面显示健康检查中并禁用重复操作按钮。
-- [ ] 使用真实 API / Executor 的完整 Runtime Run 页面浏览器流程仍需单独验收。
+- [x] 新增真实 API Runtime Run 浏览器 E2E：真实登录、授权校验、AI 计划、Agent 执行、只读 API Schema Tool、Evidence、独立 Finding Judge 与 Coverage。
+- [ ] 新增 Runtime Run 浏览器闭环须通过 GitHub Actions 的真实 PostgreSQL/API/Worker Job 后才能验收；本测试使用仅 loopback 的确定性 Ollama，不访问真实目标。
 
 
 ## 2026-12-15 报告来源可追溯性补强
@@ -376,3 +377,13 @@
 - [x] Corrected migration 000038 after PostgreSQL exposed the pre-existing project_skill_bindings table from migration 000005; up/down now add/remove only the binding actor column.
 
 - [x] Fix direct-handler route test to populate the Go 1.22+ PathValue used by the project-scoped handler; verify through the next Go Actions run.
+
+
+## 2026-12-15 Runtime AI Commander 真实浏览器闭环
+
+- [x] 新增 CI 专用确定性 Ollama 协议服务，只监听 127.0.0.1，覆盖 Planner、Agent、Evidence Analyst、独立 Finding Judge。
+- [x] 扩展 E2E seed：创建真实 Project、有效授权 Scope、READY Engagement、合成 OpenAPI Evidence、Ollama Provider 与 Model。
+- [x] Web E2E Job 启动真实 Orchestrator / Agent / Report / Activity Outbox Worker，不再仅依赖 REST API Mock。
+- [x] Playwright 通过真实 API 登录并提交 Runtime Run，检查 Plan Revision、Agent、api.schema_review Tool、Evidence、Finding Judge 结论与 Coverage。
+- [x] 所有目标数据均为合成 fixture；Ollama 仅 loopback，API Schema Review 仅解析已上传 Evidence，不发起网络扫描。
+- [ ] 由下一轮 GitHub Actions 验证真实 Worker 运行链路；若启动或模型协议失败，按日志修复后继续推送。

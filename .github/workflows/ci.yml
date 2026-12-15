@@ -128,6 +128,7 @@ jobs:
       GQ_TEST_CAPTCHA_ANSWER: E2E2E
       GQ_E2E_USERNAME: e2e-admin
       GQ_E2E_PASSWORD: e2e-password-strong-2026
+      GQ_E2E_OLLAMA_URL: http://127.0.0.1:11434
       GQ_PROJECT_STORAGE_ROOTS: /tmp/guiche-e2e-projects
       GQ_HTTP_ADDR: 127.0.0.1:8080
     defaults:
@@ -143,6 +144,16 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: true
+      - name: Start deterministic loopback Ollama
+        run: |
+          node ./e2e/mock-ollama.mjs >/tmp/guiche-e2e-ollama.log 2>&1 &
+          echo $! >/tmp/guiche-e2e-ollama.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/guiche-e2e-ollama.log
+          exit 1
       - name: Migrate and seed real PostgreSQL API
         working-directory: .
         run: |
@@ -160,6 +171,24 @@ jobs:
           done
           cat /tmp/guiche-api-e2e.log
           exit 1
+      - name: Start real Orchestrator, Agent, Report and Activity Workers
+        working-directory: .
+        run: |
+          nohup go run ./cmd/guiche-worker >/tmp/guiche-worker-e2e.log 2>&1 &
+          echo $! >/tmp/guiche-worker-e2e.pid
+          for attempt in $(seq 1 60); do
+            if grep -q "Guiche Orchestrator, Agent, Report and Activity Outbox Workers started" /tmp/guiche-worker-e2e.log 2>/dev/null; then
+              sleep 2
+              if kill -0 "$(cat /tmp/guiche-worker-e2e.pid)" 2>/dev/null; then exit 0; fi
+            fi
+            if ! kill -0 "$(cat /tmp/guiche-worker-e2e.pid)" 2>/dev/null; then
+              cat /tmp/guiche-worker-e2e.log
+              exit 1
+            fi
+            sleep 2
+          done
+          cat /tmp/guiche-worker-e2e.log
+          exit 1
       - name: Install dependencies
         run: |
           test -f package-lock.json
@@ -174,6 +203,16 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser end-to-end tests
         run: npm run test:e2e
+      - name: Upload real API and Worker E2E logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guiche-runtime-e2e-logs
+          path: |
+            /tmp/guiche-api-e2e.log
+            /tmp/guiche-worker-e2e.log
+            /tmp/guiche-e2e-ollama.log
+          if-no-files-found: warn
       - name: Upload npm dependency lock
         if: always()
         uses: actions/upload-artifact@v4
