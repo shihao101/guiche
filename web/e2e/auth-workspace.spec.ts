@@ -259,6 +259,18 @@ Use only explicitly authorized Evidence and preserve source references.
     return response.status;
   });
   expect(sharedRuntimeUninstallStatus).toBe(409);
+  const upgradeWithoutPriorVersionStatus = await page.evaluate(async () => {
+    const inventoryResponse = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
+    const inventory = await inventoryResponse.json() as { data?: { items?: Array<{ id:string; version_id:string; tool_key:string }> } };
+    const kali = inventory.data?.items?.find(item => item.tool_key === "builtin.kali.nmap_tcp_fingerprint");
+    if (!kali) return 0;
+    const csrf = document.cookie.split("; ").find(value => value.startsWith("gq_csrf="))?.slice("gq_csrf=".length) ?? "";
+    const response = await fetch("/api/v1/admin/tools/"+encodeURIComponent(kali.id)+"/versions/"+encodeURIComponent(kali.version_id)+"/upgrade", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf) }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(upgradeWithoutPriorVersionStatus).toBe(409);
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
