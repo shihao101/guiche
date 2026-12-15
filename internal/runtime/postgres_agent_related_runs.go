@@ -21,7 +21,10 @@ func (r *PostgresRepository) ListRelatedAgentRuns(ctx context.Context, projectID
 		WHERE current.id=$1 AND current.project_id=$2 AND current.runtime_run_id=$3
 		  AND (
 			related.id=current.parent_agent_run_id
+			OR related.id=current.resumes_agent_run_id
 			OR related.parent_agent_run_id=current.id
+			OR related.parent_agent_run_id=current.resumes_agent_run_id
+			OR related.resumes_agent_run_id=current.parent_agent_run_id
 			OR (current.parent_agent_run_id IS NOT NULL AND related.parent_agent_run_id=current.parent_agent_run_id)
 		  )
 		ORDER BY related.created_at,related.id
