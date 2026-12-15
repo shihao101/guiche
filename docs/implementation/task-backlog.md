@@ -508,3 +508,11 @@
 - [x] 为 Agent snapshot mock route 增加明确的 intercepted Run/Execution 日志，定位最近运行列表未加载的真实请求路径与 fixture 命中情况。
 
 - [x] 修正 Runtime Message/Checkpoint UI 测试的导航入口：`Agent 运行` 映射 Activity Timeline，RuntimeRunManager 实际挂载在 `测试任务` 页面；测试改为进入正确页面后选择项目。
+## 2026-12-15 Tool deployment operation fencing
+
+- [x] Add a monotonic `operation_generation` to every Tool deployment record; installation, upgrade, healthcheck and uninstall each advance the generation before contacting the isolated Executor.
+- [x] Stale-operation reconciliation advances the generation before marking the abandoned transition FAILED, fencing any delayed Executor response from the expired operation.
+- [x] Completion transactions update status and append terminal events only when the operation generation still matches; superseded completions return a conflict instead of overwriting newer lifecycle state.
+- [x] Add PostgreSQL 18 integration coverage for an abandoned install, stale reconciliation, a replacement install and the late first completion; assert the replacement remains INSTALLED and event history is consistent.
+- [x] Add Migration 000040 and update migration-count assertions and deployment API conflict mapping.
+- [ ] Verify Go, PostgreSQL 18 and Web jobs on the latest branch HEAD; no local build or test was run by request.
