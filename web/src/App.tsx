@@ -7,11 +7,12 @@ import { ModelProviderSettings } from "./models/ModelProviderSettings";
 import { AgentConsole } from "./agent-console/AgentConsole";
 import { WorkerFleetPanel } from "./admin/WorkerFleetPanel";
 import { ToolCapabilityCatalog } from "./admin/ToolCapabilityCatalog";
+import { SkillManager } from "./admin/SkillManager";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
   { section: "安全评估", items: ["资产中心", "测试任务", "Agent 运行", "漏洞与证据", "测试覆盖", "报告交付"] },
-  { section: "平台", items: ["工具与能力", "模型配置", "系统管理"] }
+  { section: "平台", items: ["技能管理", "工具与能力", "模型配置", "系统管理"] }
 ];
 
 function Icon({ name }: { name: string }) {
@@ -130,6 +131,8 @@ function Dashboard() {
             <ModelProviderSettings />
           ) : activePage === "AI 对话控制台" ? (
             <AgentConsole />
+          ) : activePage === "技能管理" ? (
+            <SkillManager />
           ) : activePage === "系统管理" ? (
             <WorkerFleetPanel />
           ) : activePage === "工具与能力" ? (
