@@ -37,6 +37,13 @@ async function mockBackend(page: Page, failFirstLogin = false) {
       await route.fulfill({ status: 204, headers: { "set-cookie": "gq_csrf=; Path=/; Max-Age=0; SameSite=Lax" } });
       return;
     }
+    if (pathname === "/api/v1/admin/workers") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { worker_id: "worker-e2e-agent-001", worker_type: "AGENT", hostname: "worker-node-a", process_id: 101, status: "HEALTHY", started_at: new Date().toISOString(), heartbeat_at: new Date().toISOString(), lease_expires_at: new Date(Date.now()+30000).toISOString(), restart_count: 1 },
+        { worker_id: "worker-e2e-report-001", worker_type: "REPORT", hostname: "worker-node-b", process_id: 202, status: "STALE", started_at: new Date().toISOString(), heartbeat_at: new Date(Date.now()-60000).toISOString(), lease_expires_at: new Date(Date.now()-30000).toISOString(), restart_count: 0 }
+      ] } }) });
+      return;
+    }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
   });
   return {
@@ -70,7 +77,9 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
-  await expect(page.getByText("暂无 Worker 实例记录")).toBeVisible();
+  await expect(page.getByText("worker-node-a")).toBeVisible();
+  await expect(page.getByText("健康", { exact: true })).toBeVisible();
+  await expect(page.getByText("心跳过期", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
