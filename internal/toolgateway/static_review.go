@@ -10,13 +10,56 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/shihao101/guiche/internal/evidence"
 )
+
+var miniProgramSourceRules = []struct {
+	code, observation string
+	pattern *regexp.Regexp
+}{
+	{
+		code: "MINIPROGRAM_DYNAMIC_CODE_EXECUTION",
+		observation: "Source contains eval or dynamic Function construction; verify whether untrusted input can reach this execution sink.",
+		pattern: regexp.MustCompile(`(?i)\\beval\\s*\\(|\\bnew\\s+Function\\s*\\(`),
+	},
+	{
+		code: "MINIPROGRAM_POSSIBLE_HARDCODED_CREDENTIAL",
+		observation: "Source contains a credential-like key assigned a string literal. The value is deliberately withheld; verify secret management and rotation.",
+		pattern: regexp.MustCompile(`(?i)\\b(?:appsecret|api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key)\\b\\s*[:=]\\s*["'][^"'\\r\\n]{8,}["']`),
+	},
+	{
+		code: "MINIPROGRAM_UNSAFE_HTML_SINK",
+		observation: "Source assigns to innerHTML or outerHTML; trace the value source and required output encoding.",
+		pattern: regexp.MustCompile(`(?i)\\b(?:innerHTML|outerHTML)\\s*=`),
+	},
+	{
+		code: "MINIPROGRAM_DEBUGGER_STATEMENT",
+		observation: "Source contains a debugger statement; verify production build removal.",
+		pattern: regexp.MustCompile(`(?i)\\bdebugger\\s*;?`),
+	},
+	{
+		code: "MINIPROGRAM_PLAINTEXT_HTTP_LITERAL",
+		observation: "Source contains an HTTP URL literal; verify whether the endpoint carries sensitive data and can use HTTPS.",
+		pattern: regexp.MustCompile(`(?i)https?://[^\\s"'<>]+`),
+	},
+	{
+		code: "MINIPROGRAM_WEBVIEW_COMPONENT",
+		observation: "WXML source declares a WebView component; review allowed domains, navigation restrictions and message bridging.",
+		pattern: regexp.MustCompile(`(?is)<web-view\\b`),
+	},
+	{
+		code: "MINIPROGRAM_WX_REQUEST_USAGE",
+		observation: "Source invokes wx.request; inventory the destination and authentication requirements using the supplied source and project configuration.",
+		pattern: regexp.MustCompile(`(?i)\\bwx\\s*\\.\\s*request\\s*\\(`),
+	},
+}
 
 type EvidenceReader interface {
 	Read(ctx context.Context, projectID, evidenceID string) (evidence.Record, []byte, error)
@@ -637,6 +680,28 @@ func isSensitiveAndroidPermission(permission string) bool {
 func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, error) {
 	configs := make(map[string]map[string]any)
 	configPaths := make(map[string]string)
+	sourceFilesRead, sourceFilesSkipped := 0, 0
+	sourceBytesRead := int64(0)
+	sourceObservations := make([]map[string]string, 0)
+	archive, archiveErr := zip.NewReader(bytes.NewReader(content), int64(len(content)))
+	if archiveErr == nil {
+		for _, file := range archive.File {
+			if !isMiniProgramSourceFile(file.Name) { continue }
+			if sourceFilesRead >= 200 || file.UncompressedSize64 > 1<<20 ||
+				file.UncompressedSize64 > uint64((5<<20)-sourceBytesRead) {
+				sourceFilesSkipped++
+				continue
+			}
+			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			if readErr != nil {
+				sourceFilesSkipped++
+				continue
+			}
+			sourceFilesRead++
+			sourceBytesRead += int64(len(raw))
+			sourceObservations = append(sourceObservations, inspectMiniProgramSource(file.Name, raw)...)
+		}
+	}
 	var rawConfig map[string]any
 	jsonErr := json.Unmarshal(content, &rawConfig)
 	if jsonErr == nil && rawConfig != nil {
@@ -649,8 +714,7 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 		configs[base] = rawConfig
 		configPaths[base] = record.Title
 	} else {
-		archive, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
-		if err != nil { return nil, errors.New("mini-program configuration JSON or ZIP archive is required") }
+		if archiveErr != nil { return nil, errors.New("mini-program configuration JSON or ZIP archive is required") }
 		for _, file := range archive.File {
 			base := strings.ToLower(filepath.Base(file.Name))
 			if base != "app.json" && base != "project.config.json" && base != "project.private.config.json" { continue }
@@ -712,6 +776,10 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	configFiles := make([]string, 0, len(configPaths))
 	for _, path := range configPaths { configFiles = append(configFiles, path) }
 	sort.Strings(configFiles)
+	sort.Slice(sourceObservations, func(i, j int) bool {
+		if sourceObservations[i]["path"] != sourceObservations[j]["path"] { return sourceObservations[i]["path"] < sourceObservations[j]["path"] }
+		return sourceObservations[i]["code"] < sourceObservations[j]["code"]
+	})
 	return map[string]any{
 		"status": "MINI_PROGRAM_CONFIG_PARSED",
 		"page_count": len(pages), "pages": pages[:min(len(pages), 100)],
@@ -724,15 +792,47 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 		"permission_declaration_count": len(permissions),
 		"permission_names": permissionNames[:min(len(permissionNames), 100)],
 		"config_files": configFiles,
+		"source_files_read": sourceFilesRead,
+		"source_files_skipped": sourceFilesSkipped,
+		"source_bytes_read": sourceBytesRead,
+		"source_observation_count": len(sourceObservations),
+		"source_observations": sourceObservations[:min(len(sourceObservations), 200)],
 		"security_observation_count": len(observations),
 		"security_observations": observations[:min(len(observations), 100)],
 		"limitations": []string{
 			"Project and private project settings are development-time configuration; production platform-side request-domain allowlists are not included in supplied files.",
 			"Static configuration observations do not establish runtime exploitability or production release settings.",
+			"Source analysis is capped at 200 matching files, 1 MiB per file and 5 MiB aggregate uncompressed bytes; skipped files remain unreviewed. Credential-like literal values are never emitted.",
 		},
 		"source_evidence": record.ID,
 	}, nil
 }
+
+func isMiniProgramSourceFile(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".js", ".wxml", ".wxss":
+		return true
+	default:
+		return false
+	}
+}
+
+func inspectMiniProgramSource(name string, content []byte) []map[string]string {
+	observations := make([]map[string]string, 0)
+	text := string(content)
+	for _, rule := range miniProgramSourceRules {
+		matches := rule.pattern.FindAllIndex([]byte(text), -1)
+		if len(matches) == 0 { continue }
+		observations = append(observations, map[string]string{
+			"code": rule.code,
+			"path": safeExcerpt(filepath.ToSlash(name), 512),
+			"count": strconv.Itoa(len(matches)),
+			"observation": rule.observation,
+		})
+	}
+	return observations
+}
+
 
 func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 	var config map[string]any
