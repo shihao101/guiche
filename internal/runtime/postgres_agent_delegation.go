@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -44,12 +43,9 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	var parentStatus, taskStatus, runStatus, parentRole, domain string
 	var parentCapabilitiesJSON, parentTargetsJSON []byte
 	var parentStartedAt time.Time
-	var parentTaskPriority int
-	var parentProfileID string
 	err = tx.QueryRow(ctx, `
 		SELECT agent.status,task.status,run.status,parent_profile.name,task.domain,
 		       agent.capability_snapshot,task.target_refs,COALESCE(agent.started_at,NOW()),
-		       task.priority,agent.agent_profile_id::text
 		FROM agent_runs agent
 		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
 		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
@@ -60,7 +56,6 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	`, input.ParentAgentRunID, input.ProjectID, input.RuntimeRunID, input.ParentTaskID).Scan(
 		&parentStatus, &taskStatus, &runStatus, &parentRole, &domain,
 		&parentCapabilitiesJSON, &parentTargetsJSON, &parentStartedAt,
-		&parentTaskPriority, &parentProfileID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentDelegation{}, ErrTaskNotFound
@@ -310,21 +305,22 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		return AgentDelegation{}, ErrAgentMessageUnavailable
 	}
 	var parentTaskStatus, parentAgentStatus, runStatus string
-	var engagementID, commandID, planRevisionID, domain, taskType string
+	var engagementID, commandID, planRevisionID, domain string
 	var priority int
-	var parentPlan []byte
+	var contextRefsJSON []byte
 	err = tx.QueryRow(ctx, `
 		SELECT task.status,agent.status,run.status,task.engagement_id::text,
 		       COALESCE(task.command_id::text,''),COALESCE(task.plan_revision_id::text,''),
-		       COALESCE(task.domain,''),task.priority,task.plan,task.task_type
+		       COALESCE(task.domain,''),task.priority,delegation.context_references
 		FROM tasks task
+		JOIN agent_delegations delegation ON delegation.id=$5 AND delegation.project_id=task.project_id
 		JOIN agent_runs agent ON agent.id=$1 AND agent.task_id=task.id AND agent.project_id=task.project_id
 		JOIN runtime_runs run ON run.id=task.runtime_run_id AND run.project_id=task.project_id
 		WHERE task.id=$2 AND task.project_id=$3 AND task.runtime_run_id=$4
 		FOR UPDATE OF task,agent,run
-	`, parentAgentRunID, parentTaskID, projectID, runtimeRunID).Scan(
+	`, parentAgentRunID, parentTaskID, projectID, runtimeRunID, delegationID).Scan(
 		&parentTaskStatus, &parentAgentStatus, &runStatus, &engagementID,
-		&commandID, &planRevisionID, &domain, &priority, &parentPlan, &taskType,
+		&commandID, &planRevisionID, &domain, &priority, &contextRefsJSON,
 	)
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("verify parent Agent and Task before acceptance: %w", err)
@@ -348,19 +344,15 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	if !childProfileAvailable {
 		return AgentDelegation{}, ErrAgentCollaborationInvalid
 	}
-	var childTaskID string
-	if err := identity.ScanUUID(&childTaskID); err != nil {
+	childTaskID, err := identity.NewUUID()
+	if err != nil {
 		return AgentDelegation{}, err
 	}
-	var childPlan []byte
-	if err := json.Unmarshal(parentPlan, &map[string]any{}); err != nil {
-		return AgentDelegation{}, fmt.Errorf("decode parent plan: %w", err)
-	}
-	childPlan, err = json.Marshal(map[string]any{
+	childPlan, err := json.Marshal(map[string]any{
 		"delegation_id": delegationID,
 		"parent_task_id": parentTaskID,
 		"expected_output": json.RawMessage(expectedJSON),
-		"context_references": json.RawMessage(mustJSON(contextJSONOrEmpty(nil))),
+		"context_references": json.RawMessage(contextRefsJSON),
 	})
 	if err != nil {
 		return AgentDelegation{}, err
@@ -553,14 +545,3 @@ func stringSubset(requested, allowed []string) bool {
 	return true
 }
 
-func contextJSONOrEmpty(value []map[string]any) []map[string]any {
-	if value == nil { return []map[string]any{} }
-	return value
-}
-
-func mustJSON(value any) []byte {
-	encoded, _ := json.Marshal(value)
-	return encoded
-}
-
-var _ = strings.TrimSpace
