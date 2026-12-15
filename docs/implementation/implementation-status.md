@@ -1,7 +1,7 @@
 # 鬼車 V1.0 实施状态
 
 最后更新：2026-12-15  
-当前研发分支：`integration/v1.0-consolidated`（HEAD `38c5a91`）；合并基线：`main`（HEAD `fbf4b97`）  
+当前研发分支：`integration/v1.0-consolidated`；合并基线：`main`（HEAD `fbf4b97`）  
 整合记录：PR [#11](https://github.com/shihao101/guiche/pull/11) 已合并；后续稳定 Coverage 校验与部署配置修复直接提交到 main。  
 当前结论：**Run 级 Coverage 自动重规划和 Markdown/HTML 报告生成/下载链路已通过 PostgreSQL 18 集成验证；完整 V1.0 仍 NOT READY。** 当前分支 CI [Run #978](https://github.com/shihao101/guiche/actions/runs/49450520543) 对提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。
 
