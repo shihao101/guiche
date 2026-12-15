@@ -24,6 +24,7 @@ import (
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/reporting"
+	"github.com/shihao101/guiche/internal/toolgateway"
 )
 
 type BuildInfo struct {
@@ -47,6 +48,7 @@ type Dependencies struct {
 	Assessment     *assessment.Service
 	Assets         *asset.Service
 	Reporting      *reporting.Service
+	ToolGateway    *toolgateway.Service
 }
 
 type Server struct {
@@ -97,6 +99,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.Runtime != nil {
 		registerWorkerAdminRoutes(mux, dependencies.Authentication, dependencies.Runtime, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.ToolGateway != nil {
+		registerToolAdminRoutes(mux, dependencies.Authentication, dependencies.ToolGateway, logger)
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.AgentConsole != nil {
 		registerAgentConsoleRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.AgentConsole, logger)
