@@ -71,6 +71,7 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 				err := repository.HeartbeatWorkerInstance(callCtx, config.WorkerID, config.LeaseSeconds)
 				cancel()
 				if err != nil {
+					if heartbeatCtx.Err() != nil { return }
 					select { case heartbeatErrors <- err: default: }
 					return
 				}
