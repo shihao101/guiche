@@ -827,6 +827,17 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if toolRunCount != 1 {
 		t.Fatalf("completed API schema Tool Runs = %d, want 1", toolRunCount)
 	}
+	var toolActivityEventCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM activity_events
+		WHERE project_id=$1 AND task_id=$2 AND agent_run_id=$3
+		  AND tool_run_id IS NOT NULL AND event_type='TOOL_RUN_COMPLETED'
+	`, createdProject.ID, tasks[0].ID, secondAgentLease.AgentRunID).Scan(&toolActivityEventCount); err != nil {
+		t.Fatalf("load Tool Run activity event: %v", err)
+	}
+	if toolActivityEventCount != 1 {
+		t.Fatalf("completed Tool Run activity events = %d, want 1", toolActivityEventCount)
+	}
 	executionSnapshot, err = repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
 	if err != nil {
 		t.Fatalf("load complete Runtime execution graph: %v", err)
