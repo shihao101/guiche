@@ -498,16 +498,16 @@ func isSensitiveAndroidPermission(permission string) bool {
 func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, error) {
 	configs := make(map[string]map[string]any)
 	configPaths := make(map[string]string)
-	if json.Unmarshal(content, new(map[string]any)) == nil {
-		var raw map[string]any
-		if err := json.Unmarshal(content, &raw); err != nil { return nil, err }
+	var rawConfig map[string]any
+	jsonErr := json.Unmarshal(content, &rawConfig)
+	if jsonErr == nil && rawConfig != nil {
 		base := strings.ToLower(filepath.Base(record.Title))
-		if base != "project.config.json" && base != "project.private.config.json" && raw["setting"] == nil {
-			base = "app.json"
-		} else if base == "" || base == "." {
-			base = "app.json"
+		switch base {
+		case "project.config.json", "project.private.config.json":
+		default:
+			if rawConfig["setting"] != nil { base = "project.config.json" } else { base = "app.json" }
 		}
-		configs[base] = raw
+		configs[base] = rawConfig
 		configPaths[base] = record.Title
 	} else {
 		archive, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
