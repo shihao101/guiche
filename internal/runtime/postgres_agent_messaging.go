@@ -59,15 +59,32 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 	if input.DelegationID != "" {
 		var related bool
 		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (
-				SELECT 1 FROM agent_delegations
+			WITH RECURSIVE parent_lineage(id,depth) AS (
+				SELECT parent_agent_run_id,0 FROM agent_delegations
 				WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
-				  AND parent_agent_run_id IN ($4,$5,
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$4),
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$5))
-				  AND (child_agent_run_id IS NULL OR child_agent_run_id IN ($4,$5,
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$4),
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$5)))
+				UNION ALL
+				SELECT resumed.id,parent_lineage.depth+1
+				FROM agent_runs resumed
+				JOIN parent_lineage ON resumed.resumes_agent_run_id=parent_lineage.id
+				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3 AND parent_lineage.depth<8
+			),
+			child_lineage(id,depth) AS (
+				SELECT child_agent_run_id,0 FROM agent_delegations
+				WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND child_agent_run_id IS NOT NULL
+				UNION ALL
+				SELECT resumed.id,child_lineage.depth+1
+				FROM agent_runs resumed
+				JOIN child_lineage ON resumed.resumes_agent_run_id=child_lineage.id
+				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3 AND child_lineage.depth<8
+			)
+			SELECT EXISTS (
+				SELECT 1 FROM agent_delegations delegation
+				WHERE delegation.id=$1 AND delegation.project_id=$2 AND delegation.runtime_run_id=$3
+				  AND delegation.child_agent_run_id IS NOT NULL
+				  AND (
+					($4 IN (SELECT id FROM parent_lineage) AND $5 IN (SELECT id FROM child_lineage))
+					OR ($5 IN (SELECT id FROM parent_lineage) AND $4 IN (SELECT id FROM child_lineage))
+				  )
 			)
 		`, input.DelegationID, input.ProjectID, input.RuntimeRunID,
 			input.SenderAgentRunID, input.ReceiverAgentRunID).Scan(&related); err != nil {
