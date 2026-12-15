@@ -209,10 +209,14 @@ func (a *Admin) SetAgentProfileSkills(ctx context.Context,profileID string,names
 	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return err}
 	defer func(){_ = tx.Rollback(ctx)}()
 	var domain string
-	err=tx.QueryRow(ctx,`SELECT domain FROM agent_profiles WHERE id=$1 AND project_id IS NULL AND is_dynamic=FALSE FOR UPDATE`,profileID).Scan(&domain)
+	var requestedRaw []byte
+	err=tx.QueryRow(ctx,`SELECT domain,requested_capabilities FROM agent_profiles WHERE id=$1 AND project_id IS NULL AND is_dynamic=FALSE FOR UPDATE`,profileID).Scan(&domain,&requestedRaw)
 	if errors.Is(err,pgx.ErrNoRows){return ErrSkillNotFound};if err!=nil{return err}
 	domain=strings.ToUpper(domain)
-	for _,name:=range normalized{skill,ok:=available[name];if !ok{return fmt.Errorf("%w: unknown or disabled Skill %q",ErrSkillState,name)};if skill.Domain!="GENERAL"&&skill.Domain!=domain{return fmt.Errorf("%w: Skill %q domain %s does not match profile %s",ErrSkillState,name,skill.Domain,domain)}}
+	var requested []string
+	if err:=json.Unmarshal(requestedRaw,&requested);err!=nil{return fmt.Errorf("decode Agent Profile requested Capabilities: %w",err)}
+	requestedSet:=make(map[string]struct{},len(requested));for _,capability:=range requested{requestedSet[capability]=struct{}{}}
+	for _,name:=range normalized{skill,ok:=available[name];if !ok{return fmt.Errorf("%w: unknown or disabled Skill %q",ErrSkillState,name)};if skill.Domain!="GENERAL"&&skill.Domain!=domain{return fmt.Errorf("%w: Skill %q domain %s does not match profile %s",ErrSkillState,name,skill.Domain,domain)};if _,ok:=requestedSet[skill.Capability];!ok{return fmt.Errorf("%w: Skill %q requires Capability %q not requested by Profile",ErrSkillState,name,skill.Capability)}}
 	raw,err:=json.Marshal(normalized);if err!=nil{return err}
 	if _,err:=tx.Exec(ctx,`UPDATE agent_profiles SET allowed_skills=$2::jsonb,updated_at=NOW() WHERE id=$1`,profileID,string(raw));err!=nil{return fmt.Errorf("update Agent Profile Skill allowlist: %w",err)}
 	if err:=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit Agent Profile Skill allowlist: %w",err)}
