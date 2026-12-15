@@ -24,6 +24,8 @@ type ServiceConfig struct {
 	CaptchaMaxAttempts int
 	SessionTTL         time.Duration
 	SessionIdleTimeout time.Duration
+	// TestCaptchaAnswer is only wired by the API when GQ_ENV=test.
+	TestCaptchaAnswer string
 }
 
 type Service struct {
@@ -109,6 +111,11 @@ func (s *Service) CreateCaptcha(ctx context.Context, clientBinding string, ipAdd
 		return CaptchaChallenge{}, err
 	}
 	answer, pngData, err := GenerateCaptcha()
+	if s.config.TestCaptchaAnswer != "" {
+		answer = strings.ToUpper(strings.TrimSpace(s.config.TestCaptchaAnswer))
+		if len(answer) != 5 { return CaptchaChallenge{}, errors.New("test CAPTCHA answer must contain five characters") }
+		pngData, err = RenderCaptcha(answer)
+	}
 	if err != nil {
 		return CaptchaChallenge{}, fmt.Errorf("generate CAPTCHA image: %w", err)
 	}
