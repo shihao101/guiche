@@ -161,7 +161,7 @@ function Dashboard() {
                 <p>{activePage === "工作台" ? "从目标理解、测试规划到证据分析，由 AI 驱动安全评估流程。" : "查看并管理当前项目的真实业务数据与执行结果。"}</p>
               </div>
               <div className="welcome-actions">
-                <button className="secondary-button" onClick={() => setActivePage("项目空间")}>查看项目工作区 <Icon name="arrow" /></button>
+                <button className="secondary-button" onClick={() => setWorkspaceOpen(true)}>查看项目工作区 <Icon name="arrow" /></button>
               </div>
             </div>
           </section>
@@ -201,29 +201,38 @@ function Dashboard() {
         <div className="workspace-panel-header">
           <div>
             <div className="section-kicker">PROJECT WORKSPACE</div>
-            <h2>实时项目工作区</h2>
+            <h2>项目工作区快捷入口</h2>
           </div>
           <button className="icon-button workspace-close" onClick={() => setWorkspaceOpen(false)} aria-label="关闭项目工作区">×</button>
         </div>
 
         <section className="workspace-card">
-          <div className="workspace-card-heading"><strong>当前项目</strong><span className="muted-chip">未选择</span></div>
-          <EmptyState title="尚未选择项目" detail="创建或选择项目后，这里显示资产、测试活动、授权范围和项目文件。" />
+          <div className="workspace-card-heading"><strong>项目与授权</strong></div>
+          <p className="workspace-shortcut-copy">管理项目、测试活动和授权范围。</p>
+          <button className="secondary-button" type="button" onClick={() => { setActivePage("项目空间"); setWorkspaceOpen(false); }}>打开项目空间</button>
         </section>
 
         <section className="workspace-card">
-          <div className="workspace-card-heading"><strong>测试覆盖</strong><span className="muted-chip">等待数据</span></div>
-          <EmptyState title="暂无覆盖数据" detail="覆盖矩阵由实际测试计划和任务结果动态建立，不以静态数字代替。" />
+          <div className="workspace-card-heading"><strong>资产与测试覆盖</strong></div>
+          <p className="workspace-shortcut-copy">查看资产清单、漏洞证据和未完成测试项。</p>
+          <div className="workspace-shortcut-actions">
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("资产中心"); setWorkspaceOpen(false); }}>资产中心</button>
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("测试覆盖"); setWorkspaceOpen(false); }}>测试覆盖</button>
+          </div>
         </section>
 
         <section className="workspace-card">
-          <div className="workspace-card-heading"><strong>最近输出物</strong><span className="muted-chip">0 项</span></div>
-          <EmptyState title="暂无交付物" detail="报告和证据将在真实生成并持久化后展示。" />
+          <div className="workspace-card-heading"><strong>执行与报告</strong></div>
+          <p className="workspace-shortcut-copy">提交 AI 测试任务、查看运行状态并交付报告。</p>
+          <div className="workspace-shortcut-actions">
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("测试任务"); setWorkspaceOpen(false); }}>测试任务</button>
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("报告交付"); setWorkspaceOpen(false); }}>报告交付</button>
+          </div>
         </section>
 
         <div className="workspace-panel-foot">
-          <span className="state-dot state-dot-muted" />
-          <span>项目数据面板等待 API 联调</span>
+          <span className="state-dot" />
+          <span>入口连接项目工作区中的真实业务 API</span>
         </div>
       </aside>
 
