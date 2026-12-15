@@ -97,3 +97,14 @@
 - 多代委派测试改为使用真实租约激活生命周期入口，避免把不完整的测试动态 Profile 元数据当成被测对象。
 - [ ] 最新 PostgreSQL 18 Actions 验证。
 - 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 Agent Collaboration Acceptance
+
+- [x] Parent / Child 多代委派谱系实现与 depth=2 持久化断言。
+- [x] 并发委派提案竞争最后一个 Child concurrency 额度的 PG18 集成测试。
+- [x] 邮箱并发领取唯一获胜者、租约过期重投、ACK 代次 fencing、最大投递次数失败终态。
+- [x] Parent 取消级联清理全部未完成后代、Task Lease、Agent concurrency reservation 和关联消息。
+- [ ] 最新 HEAD Actions 全部通过。
+- [ ] 多实例/高并发压力测试和 Web E2E。
+- 发布状态仍为 NOT READY。

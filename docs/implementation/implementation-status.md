@@ -136,3 +136,13 @@
 - 上一版多代测试通过 GetAgentTaskContext 激活专用测试动态 Profile 时，被动态 Profile 输入要求校验拒绝；该测试 Profile 是通过 SQL 克隆创建的，不具备动态工厂的完整已验证输入元数据。
 - 测试现改为调用同包内的 markAgentRunRunning，保留租约校验和真实 Agent Run 状态迁移；将测试重点限定为深度 2 的委派谱系、父委派关系与预算验证。
 - 等待最新 PostgreSQL 18 CI。
+
+
+## 2026-12-15 Parent / Child / Peer 协作生命周期实现
+
+- 新增委派子树原子取消：从目标委派递归枚举未完成后代，锁定并取消对应 Task / Agent Run，释放并发预算，移除 Task Lease，过期相关消息；终态状态不会被覆盖。
+- Parent Agent 在等待子委派期间被取消时，自动对未完成委派执行有界级联清理。
+- CompleteAgentDelegation 保留 CANCELLED 终态，不再把取消错误归类为 FAILED。
+- PG18 集成测试补充真实并发竞争、邮箱重投/ACK fencing、投递次数耗尽和多代取消清理断言。
+- 新增 migration 000032：委派父链和待投递邮箱索引。
+- 最新代码尚未通过 Actions 全量验证，状态维持 IN_PROGRESS。

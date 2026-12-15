@@ -232,3 +232,15 @@
 
 - [x] 多代委派集成测试改为通过带租约校验的 markAgentRunRunning 激活 Child Agent，再验证第二代委派；测试不再依赖该专用测试动态 Profile 的额外动态输入元数据解析，因为本测试目标是持久化谱系与预算合同，而非动态 Profile 构造流程。
 - [ ] 最新 PostgreSQL 18 集成测试验证修复后的多代委派链路。
+
+
+## 2026-12-15 追加研发记录：Parent / Child / Peer 协作生命周期补齐
+
+- [x] 新增 CancelAgentDelegation：同一 PostgreSQL 事务内取消目标委派及所有未完成后代委派、Child Tasks 和 Agent Runs。
+- [x] 取消时释放所有后代 Agent 的 CONCURRENCY 预算预留，删除 Task Lease，并将后代 Agent 消息邮箱中的 PENDING / PROCESSING 消息置为 EXPIRED。
+- [x] 取消事件写入 Runtime 活动流；重复取消幂等；已完成/失败/拒绝的终态委派不允许被改写为取消。
+- [x] 修复 CompleteAgentDelegation 将 CANCELLED 错误映射成 FAILED 的状态转换。
+- [x] Parent Agent 等待子委派时收到取消信号，会使用有界清理上下文级联取消未完成的专家执行，避免孤儿子任务。
+- [x] 增加 PG18 集成测试：第二代 depth=2 / parent_delegation_id 谱系、两个并发子委派竞争最后一个 max_concurrency 槽位、同一邮箱消息的并发领取仅一个获胜、旧 lease_generation ACK 被拒绝、过期租约重投、最大投递次数耗尽转 FAILED、父委派级联取消及预算/租约/消息清理。
+- [x] 新增委派祖先和消息重试领取查询索引。
+- [ ] 最新 HEAD Go / Web / PostgreSQL 18 Actions 通过；真实多 worker 压力测试和浏览器 E2E 仍待执行。
