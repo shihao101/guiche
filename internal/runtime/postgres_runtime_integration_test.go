@@ -646,8 +646,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if childLease.ParentAgentRunID != secondAgentLease.AgentRunID {
 		t.Fatalf("delegated child Agent Run parent = %s, want %s", childLease.ParentAgentRunID, secondAgentLease.AgentRunID)
 	}
-	childContext, err := repository.GetAgentTaskContext(ctx, *childLease)
-	if err != nil {
+	if err := repository.markAgentRunRunning(ctx, *childLease); err != nil {
 		t.Fatalf("activate delegated child Agent for nested delegation: %v", err)
 	}
 	grandchildProfileID, err := identity.NewUUID()
@@ -672,8 +671,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		ParentAgentRunID: childLease.AgentRunID, ParentTaskID: childLease.TaskID,
 		ChildRole: grandchildRole,
 		Objective: "Independently review the specialist result for evidence traceability.",
-		RequiredCapabilities: []string{childContext.AgentAllowedCapabilities[0]},
-		TargetRefs: append([]string(nil), childContext.Task.TargetRefs...),
+		RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
+		TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
 		ContextReferences: []map[string]any{},
 		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
 		ProposedBudget: map[string]int64{
