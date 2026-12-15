@@ -50,7 +50,7 @@ func (r *PostgresRepository) ListRelatedAgentRuns(ctx context.Context, projectID
 		JOIN agent_profiles profile ON profile.id=related.agent_profile_id
 		JOIN tasks task ON task.id=related.task_id AND task.project_id=related.project_id
 		WHERE related.id NOT IN (SELECT id FROM current_lineage)
-		ORDER BY related.id
+		ORDER BY related.id::text
 		LIMIT 20
 
 	`, agentRunID, projectID, runtimeRunID)
