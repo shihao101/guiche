@@ -105,6 +105,17 @@
 - [x] 并发委派提案竞争最后一个 Child concurrency 额度的 PG18 集成测试。
 - [x] 邮箱并发领取唯一获胜者、租约过期重投、ACK 代次 fencing、最大投递次数失败终态。
 - [x] Parent 取消级联清理全部未完成后代、Task Lease、Agent concurrency reservation 和关联消息。
-- [ ] 最新 HEAD Actions 全部通过。
-- [ ] 多实例/高并发压力测试和 Web E2E。
+- [x] 最新 HEAD Actions 全部通过：Run #1077，Go / Python / Web / PostgreSQL 18 四个 Job 成功。
+- [x] PostgreSQL 集成场景 12 Worker 并发领取 24 条消息，无重复领取或消息丢失；显式 NACK 指数退避与代次 fencing 通过 PG18 测试。\n- [ ] 多主机/多实例长时压力与故障注入测试、浏览器 Web E2E。
+- 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 单个委派控制与消息退避阶段验收
+
+- [x] 单个专家委派独立取消 API（项目/Run 可见性校验、CSRF、取消原因校验、幂等/终态冲突处理）。
+- [x] Runtime 工作台逐条委派取消操作、确认和原因录入、取消后详情刷新。
+- [x] Agent Message 显式 NACK、lease owner + generation fencing、指数退避（5 秒起、上限 15 分钟）、最大投递次数终态。
+- [x] 12 Worker / 24 Message PostgreSQL 并发邮箱领取测试，确认无重复领取与无消息丢失。
+- [x] Run #1077：Go、Python、Web、PostgreSQL 18 全部通过。
+- [ ] 浏览器端真实交互 E2E、跨主机多实例长时压力测试、故障注入仍未完成。
 - 发布状态仍为 NOT READY。
