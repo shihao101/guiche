@@ -54,6 +54,12 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	for i:=range profiles{if profiles[i].Name=="WEB_SECURITY_SPECIALIST"{webProfile=&profiles[i];break}}
 	if webProfile==nil{t.Fatal("base WEB_SECURITY_SPECIALIST profile missing")}
 	if err:=admin.SetAgentProfileSkills(ctx,webProfile.ID,[]string{"web-passive-surface-review","evidence-analysis","custom-web-review"});err!=nil{t.Fatalf("bind managed Skill to Agent Profile allowlist: %v",err)}
+	if err:=admin.SetAgentProfileSkills(ctx,webProfile.ID,[]string{"custom-web-review","custom-web-review"});!errors.Is(err,ErrSkillState){t.Fatalf("duplicate Skill allowlist error=%v, want ErrSkillState",err)}
+	if err:=admin.SetAgentProfileSkills(ctx,webProfile.ID,[]string{"unknown-managed-skill"});!errors.Is(err,ErrSkillState){t.Fatalf("unknown Skill allowlist error=%v, want ErrSkillState",err)}
+	var apiProfile *AgentProfileAdminItem
+	for i:=range profiles{if profiles[i].Name=="API_SECURITY_SPECIALIST"{apiProfile=&profiles[i];break}}
+	if apiProfile==nil{t.Fatal("base API_SECURITY_SPECIALIST profile missing")}
+	if err:=admin.SetAgentProfileSkills(ctx,apiProfile.ID,[]string{"custom-web-review"});!errors.Is(err,ErrSkillState){t.Fatalf("cross-domain Skill binding error=%v, want ErrSkillState",err)}
 	registry,err:=NewPostgresRegistry(ctx,pool);if err!=nil{t.Fatalf("load built-in and managed Skill registry: %v",err)}
 	guidance,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_surface_review"})
 	if err!=nil||!strings.Contains(guidance,"Use only authorized evidence"){t.Fatalf("managed Skill guidance=%q error=%v",guidance,err)}
