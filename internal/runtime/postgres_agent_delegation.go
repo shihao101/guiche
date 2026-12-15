@@ -40,12 +40,12 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	var parentStatus, taskStatus, runStatus, parentRole, domain string
+	var parentStatus, taskStatus, runStatus, parentRole, domain, parentEngagementID string
 	var parentCapabilitiesJSON, parentTargetsJSON []byte
 	var parentStartedAt time.Time
 	err = tx.QueryRow(ctx, `
 		SELECT agent.status,task.status,run.status,parent_profile.name,task.domain,
-		       agent.capability_snapshot,task.target_refs,COALESCE(agent.started_at,NOW()),
+		       agent.capability_snapshot,task.target_refs,task.engagement_id::text,COALESCE(agent.started_at,NOW())
 		FROM agent_runs agent
 		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
 		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
@@ -55,7 +55,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		FOR UPDATE OF agent,task,run
 	`, input.ParentAgentRunID, input.ProjectID, input.RuntimeRunID, input.ParentTaskID).Scan(
 		&parentStatus, &taskStatus, &runStatus, &parentRole, &domain,
-		&parentCapabilitiesJSON, &parentTargetsJSON, &parentStartedAt,
+		&parentCapabilitiesJSON, &parentTargetsJSON, &parentEngagementID, &parentStartedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentDelegation{}, ErrTaskNotFound
@@ -245,7 +245,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("persist Agent delegation proposal: %w", err)
 	}
-	if err := appendRuntimeEvent(ctx, tx, input.ProjectID, "", input.ParentTaskID,
+	if err := appendRuntimeEvent(ctx, tx, input.ProjectID, parentEngagementID, input.ParentTaskID,
 		"AGENT_DELEGATION_PROPOSED", "Agent 提出了一项受预算和授权范围约束的专业委派。",
 		map[string]any{"delegation_id": delegationID, "parent_agent_run_id": input.ParentAgentRunID,
 			"child_role": input.ChildRole, "depth": depth}); err != nil {
@@ -373,7 +373,7 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("create delegated child Task: %w", err)
 	}
-	_, err = tx.Exec(ctx, `
+	budgetCommand, err := tx.Exec(ctx, `
 		INSERT INTO task_budgets (
 			task_id,project_id,max_duration_seconds,max_iterations,max_tool_calls,
 			max_model_calls,max_retries,max_concurrency,max_output_bytes,
@@ -395,6 +395,9 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	`, childTaskID, projectID, delegationID)
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("create delegated child Task budget: %w", err)
+	}
+	if budgetCommand.RowsAffected() != 1 {
+		return AgentDelegation{}, ErrAgentDelegationBudget
 	}
 	if len(dependenciesJSON) > 2 && string(dependenciesJSON) != "[]" {
 		_, err = tx.Exec(ctx, `
