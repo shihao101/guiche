@@ -185,9 +185,32 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			if containsWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_RESOURCE", "observation": "Policy includes wildcard resource."})
 			}
-		case "principal":
+		case "principal", "principals", "member", "members":
 			if isWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_PRINCIPAL", "observation": "Policy uses a wildcard principal."})
+			}
+			if containsPublicIdentity(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "PUBLIC_IDENTITY_BINDING", "observation": "Policy or role binding includes a public or broadly authenticated identity."})
+			}
+		case "role", "roles", "rolearn", "rolename", "roledefinitionid":
+			if containsHighPrivilegeRole(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "PRIVILEGED_ROLE_ASSIGNMENT", "observation": "Configuration references a broadly privileged cloud role."})
+			}
+		case "verbs":
+			if containsWildcard(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_VERB", "observation": "Kubernetes-style rule grants wildcard verbs."})
+			}
+		case "clusterrole", "clusterrolebinding":
+			if containsToken(value, "cluster-admin") {
+				warnings = append(warnings, map[string]string{"path": path, "category": "CLUSTER_ADMIN_BINDING", "observation": "Configuration references the Kubernetes cluster-admin role."})
+			}
+		case "privileged":
+			if publicAccessEnabled(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "PRIVILEGED_CONTAINER", "observation": "Container configuration enables privileged execution."})
+			}
+		case "hostnetwork", "host_network":
+			if publicAccessEnabled(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "HOST_NETWORK", "observation": "Container configuration enables host network access."})
 			}
 		case "acl":
 			if strings.Contains(strings.ToLower(fmt.Sprint(value)), "public") {
@@ -336,6 +359,33 @@ func nestedMapLength(root map[string]any, keys ...string) int {
 	}
 	item, _ := current.(map[string]any)
 	return len(item)
+}
+
+
+func containsPublicIdentity(value any) bool {
+	return containsToken(value, "allusers") || containsToken(value, "allauthenticatedusers") ||
+		containsToken(value, "system:unauthenticated")
+}
+
+func containsHighPrivilegeRole(value any) bool {
+	for _, role := range []string{"roles/owner", "roles/editor", "administratoraccess", "poweruseraccess", "cluster-admin", "owner", "contributor"} {
+		if containsToken(value, role) { return true }
+	}
+	return false
+}
+
+func containsToken(value any, token string) bool {
+	switch item := value.(type) {
+	case string:
+		return strings.EqualFold(strings.TrimSpace(item), token)
+	case []any:
+		for _, child := range item { if containsToken(child, token) { return true } }
+	case map[string]any:
+		for key, child := range item {
+			if strings.EqualFold(strings.TrimSpace(key), token) || containsToken(child, token) { return true }
+		}
+	}
+	return false
 }
 
 func publicAccessEnabled(value any) bool {
