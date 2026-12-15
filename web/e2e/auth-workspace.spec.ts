@@ -240,7 +240,7 @@ Use only explicitly authorized Evidence and preserve source references.
     return response.status;
   });
   expect(deploymentCsrfBypass).toBe(403);
-  const kaliCard = page.locator(".capability-card").filter({ hasText: "builtin.kali.nmap_tcp_fingerprint" });
+  const kaliCard = page.locator(".capability-card").filter({ hasText: "builtin.kali.nmap_tcp_fingerprint" }).first();
   await expect(kaliCard).toBeVisible();
   await kaliCard.getByRole("button", { name: "安装并健康检查" }).click();
   await expect(page.getByRole("alert")).toContainText("Tool 部署");
