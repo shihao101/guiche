@@ -68,8 +68,8 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 41 {
-		t.Fatalf("applied migrations = %d, want 41", count)
+	if count != 42 {
+		t.Fatalf("applied migrations = %d, want 42", count)
 	}
 
 	var pinnedBindingColumns int
@@ -99,6 +99,16 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	}
 	if skillProfileCount != 7 {
 		t.Fatalf("Agent profiles with Evidence Analysis Skill = %d, want 7", skillProfileCount)
+	}
+	var webTCPGuidanceEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT allowed_skills @> '["web-tcp-service-fingerprint"]'::jsonb
+		FROM agent_profiles WHERE name='WEB_SECURITY_SPECIALIST'
+	`).Scan(&webTCPGuidanceEnabled); err != nil {
+		t.Fatalf("verify Web TCP fingerprint Skill allowlist: %v", err)
+	}
+	if !webTCPGuidanceEnabled {
+		t.Fatal("WEB_SECURITY_SPECIALIST must receive the bounded TCP fingerprint Skill")
 	}
 
 	insertFixtureRows(t, ctx, pool)
