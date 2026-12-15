@@ -179,6 +179,15 @@ Use only explicitly authorized Evidence and preserve source references.
     await expect(toolCard.getByText("已启用")).toBeVisible();
   }
 
+  // Exercise the persisted Tool Version lifecycle through the real Go API.
+  const stopVersion = toolCard.getByRole("button", { name: "停用版本" });
+  if (await stopVersion.count()) {
+    await stopVersion.click();
+    await expect(toolCard.getByText("DISABLED", { exact: true })).toBeVisible();
+    await toolCard.getByRole("button", { name: "激活版本" }).click();
+    await expect(toolCard.getByText("ACTIVE", { exact: true })).toBeVisible();
+  }
+
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
   await expect(page.getByText("暂无 Worker 实例记录")).toBeVisible();
