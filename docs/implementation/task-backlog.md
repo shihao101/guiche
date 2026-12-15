@@ -262,3 +262,26 @@
 - [x] Capability Catalog 查询别名修复提交 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df` 与 PG18 Capability → Tool Version → Handler 映射断言由 Run #1126（提交 `2d2c79cfdc0e08df3f8085af0ed838ceb0d44355`）验证通过；Go / Python / Web（Playwright）/ PostgreSQL 18 四个 Job 全部成功。
 - [ ] 多主机长时间负载、真实进程 kill -9 / 网络分区 / PostgreSQL failover 故障注入尚未完成；当前 PG 测试验证了登记租约恢复和既有 Runtime Run / Task Lease fencing，不等于生产容量测试。
 - [ ] 浏览器 E2E 目前对 HTTP API 使用 Playwright route mock；尚未完成浏览器通过真实 API + PostgreSQL + 真实登录/授权数据的端到端系统验收。
+
+
+## 2026-12-15 追加研发记录：多主机 Worker 故障注入、真实 API E2E、Skill / Tool 管理
+
+### 本阶段实现
+- [x] Migration 000034 为 Skill Version 增加 BYTEA 内容存储和 20 KiB 数据库约束；历史 Migration 不修改。
+- [x] 新增 PostgreSQL Skill Admin：严格复用 Skill Runtime Front Matter / Domain / Capability / UTF-8 / 大小校验，导入内容以 SHA-256 标识并保存不可变版本。
+- [x] 用户导入 Skill 默认 DISABLED；平台管理员可在 CSRF + RBAC 校验后启用/停用。Skill 指导仍受 Agent Profile allowlist、Task Capability 与 Tool Gateway 约束。
+- [x] 新增 Skill 管理 API 与 Web UI：导入、校验、版本元数据、内容哈希、启停。
+- [x] 新增 Tool Inventory API / UI：读取 Tool、OCI Image Reference / Digest、Tool Version、Effect / Risk；支持 Tool 启停和 Tool Version ACTIVE / DISABLED / RETIRED 生命周期操作。
+- [x] Tool Version 激活在 PostgreSQL 事务中退役同一 Tool 的旧活动版本，并锁定 Tool 父行串行化版本切换。
+- [x] 增加 PostgreSQL 18 Skill 导入/重复冲突/非法文档/启停集成测试，以及 Tool Inventory / Tool Version 状态转换集成测试。
+- [x] 增加多主机 Worker 故障注入：模拟一台主机进程无 graceful stop 后租约过期，验证另一台实例保持 HEALTHY、故障实例 STALE、新进程以新 ID 恢复；并通过 PostgreSQL-backed Supervisor 注入 Worker loop crash，验证 RESTARTING、restart_count 和 graceful STOPPED。
+- [x] 增加测试环境专用 CAPTCHA 固定答案开关，仅在 GQ_ENV=test 时由 API 读取 GQ_TEST_CAPTCHA_ANSWER；测试仍使用真实 CAPTCHA challenge / image / one-time consumption / PostgreSQL Session。
+- [x] Playwright Web Job 增加 PostgreSQL 18、Migration、受限测试管理员初始化和真实 Go API 服务；Vite 将浏览器 API 请求代理至真实 Go API。
+- [x] 增加真实浏览器登录、真实数据库 Skill 导入/启停、Tool/Capability 目录读取、真实登出 E2E。原有 Mock UI 测试保留用于前端错误态与交互覆盖。
+
+### 明确验收边界
+- “多主机故障注入”覆盖 PostgreSQL 租约过期、存活 Peer、替换进程和 Supervisor loop crash；尚不等同于真实云主机 kill -9、网络分区、PostgreSQL 主备切换或跨机房长期压测。
+- 真实 API E2E 使用独立 PostgreSQL 18 与真实 Go API；测试 CAPTCHA 固定答案只用于 GQ_ENV=test，生产/开发默认仍生成随机 CAPTCHA。
+- Tool 管理目前覆盖数据库 Tool 开关和已登记版本状态；尚未接通从镜像仓库拉取、签名验证、Kali 节点安装、Digest 运行态探测和回滚的完整 Executor 安装流水线。
+- Skill 当前支持全局用户导入和启停；项目级 Skill Binding、版本升级/回滚、审核工作流与 Agent Runtime 动态热加载仍待实现。
+- 本阶段没有进行最终安全加固；安全审计仍留在最后阶段。
