@@ -4,8 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/jackc/pgx/v5"
+	"time"
 )
 
 // GetRunExecutionSnapshot returns the persisted execution graph for one Run.
@@ -194,4 +193,3 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 	return result,nil
 }
 
-var _ = pgx.ErrNoRows
