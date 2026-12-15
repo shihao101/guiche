@@ -124,7 +124,7 @@
 
 ### 报告模块剩余工作
 - [x] V1.0 报告范围限定为 Markdown/HTML；PDF/DOCX 不作为待完成项。
-- [ ] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯。
+- [x] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯（当前新增了受约束模型叙述、引用 ID 校验和模型调用预算；待最新 Actions 验收）。
 - [ ] 任务取消、失败重试策略、租约过期恢复与并发竞争测试。
 - [ ] 浏览器端报告管理与下载 E2E。
 
@@ -334,7 +334,7 @@
 - [x] 新增完整 Evidence 索引，包含来源、内容类型、SHA-256、完整性、脱敏状态和采集时间。
 - [x] Finding 关联 Evidence 的 ID 与全局 Evidence 索引保持一致；不在报告中输出 Evidence 原始内容。
 - [x] 报告渲染单测断言两种格式保留来源标识与证据哈希。
-- [ ] AI 辅助叙述、结构化来源引用校验和报告生成模型预算控制仍待实现。
+- [x] AI 辅助叙述、结构化来源引用校验和报告生成模型预算控制已实现：最多单次模型调用、75 秒超时、输入 48 KiB、输出上限 1600 token，Evidence ID 必须属于当前快照且完整性/脱敏有效；Finding 关联 Evidence 必须是真实关联。
 
 
 ## 2026-12-15 Activity Outbox PostgreSQL NOTIFY 实测补强
@@ -423,3 +423,17 @@
 - [ ] Verify the corrected SSE interception and report downloads in the next GitHub Actions browser job.
 
 - [x] #1299 SSE reconnect browser test passed end-to-end with the real loopback proxy; the only browser failure was a strict-mode ambiguity between duplicate Report navigation buttons. The navigation locator now selects the primary sidebar item; report download and final browser rerun remain pending.
+
+
+## 2026-12-15 Evidence-constrained AI report narrative
+
+- [x] Report Worker selects a text-capable model through Model Gateway and makes at most one bounded narrative request for each report generation attempt.
+- [x] Narrative context contains only immutable snapshot metadata and Finding/Evidence/Coverage records; raw Evidence bodies are never sent to the model.
+- [x] Require structured JSON executive summary, risk analysis and prioritized actions. Every claim must cite exact Finding, Evidence or Coverage IDs from this report snapshot.
+- [x] Validate every cited ID; Evidence references must be integrity VALID and redaction NOT_REQUIRED/REDACTED; when a Finding is cited alongside Evidence, the Evidence must be explicitly linked to that Finding.
+- [x] Reject malformed, oversized, uncited, unknown-ID, unlinked-Evidence or non-approved-Evidence output; rejected model text is not rendered.
+- [x] Model unavailability, no source data or budget overflow falls back to static report with an explicit narrative status instead of blocking artifact delivery.
+- [x] Model invocation ID and model identity are visible in the generated report artifact; actual invocation/usage is recorded by Model Gateway.
+- [x] Unit tests cover valid citations, unknown IDs, unlinked Evidence, absent citations, bad integrity state and token bounds.
+- [x] Real API/browser E2E asserts the generated Markdown and HTML contain the AI narrative and model provenance, using only the CI loopback deterministic Ollama server.
+- [ ] Verify this AI narrative integration and the browser report download workflow in the next GitHub Actions run.

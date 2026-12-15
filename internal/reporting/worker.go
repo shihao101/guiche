@@ -18,6 +18,7 @@ type Worker struct {
 	pollInterval time.Duration
 	leaseDuration time.Duration
 	logger *slog.Logger
+	narrativeGateway NarrativeModelGateway
 }
 
 func NewWorker(service *Service, workerID string, pollInterval time.Duration, logger *slog.Logger) (*Worker, error) {
@@ -27,6 +28,9 @@ func NewWorker(service *Service, workerID string, pollInterval time.Duration, lo
 	return &Worker{repository:service.repository, service:service, workerID:workerID, pollInterval:pollInterval, leaseDuration:15*time.Minute, logger:logger}, nil
 }
 
+func (w *Worker) SetNarrativeGateway(gateway NarrativeModelGateway) {
+	w.narrativeGateway = gateway
+}
 func (w *Worker) Run(ctx context.Context) error {
 	ticker:=time.NewTicker(w.pollInterval); defer ticker.Stop()
 	for {
@@ -54,6 +58,22 @@ func (w *Worker) RunOnce(ctx context.Context)(bool,error) {
 func (w *Worker) process(ctx context.Context,job GenerationJob)error {
 	document,snapshotID,err:=w.repository.captureReportSnapshot(ctx,job)
 	if err!=nil{return err}
+	narrative, narrativeErr := generateReportNarrative(ctx, w.narrativeGateway, job.ProjectID, document)
+	if narrativeErr != nil {
+		w.logger.WarnContext(ctx, "AI report narrative unavailable; keeping source-grounded static report",
+			slog.String("report_id", job.ReportID), slog.Any("error", narrativeErr))
+		document.Narrative = ReportNarrative{Status: "UNAVAILABLE", StatusMessage: "AI 叙述未完成；报告保留静态快照与来源索引。"}
+	} else {
+		document.Narrative = narrative
+		if narrative.Status != "GENERATED" {
+			w.logger.InfoContext(ctx, "report generated without AI narrative",
+				slog.String("report_id", job.ReportID), slog.String("narrative_status", narrative.Status))
+		} else {
+			w.logger.InfoContext(ctx, "evidence-constrained AI report narrative generated",
+				slog.String("report_id", job.ReportID), slog.String("model_id", narrative.ModelID),
+				slog.String("invocation_id", narrative.InvocationID))
+		}
+	}
 	statuses:=make(map[Format]string,len(job.Formats))
 	var firstError error
 	for _,format:=range job.Formats {

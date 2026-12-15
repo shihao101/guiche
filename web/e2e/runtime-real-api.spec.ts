@@ -194,7 +194,7 @@ test("real report worker freezes source data and browser downloads verified Mark
   await manager.getByRole("button", { name: "创建报告" }).click();
   const reportRow = manager.locator(".report-list-item").filter({ hasText: title });
   await expect(reportRow).toBeVisible({ timeout: 30_000 });
-  await expect(reportRow).toContainText("PROJECT_REPORT");
+  await expect(reportRow).toContainText("项目报告");
 
   await manager.getByRole("button", { name: "生成 Markdown + HTML" }).click();
   await expect(manager.locator(".report-job-state")).toContainText("COMPLETED", { timeout: 120_000 });
@@ -214,5 +214,8 @@ test("real report worker freezes source data and browser downloads verified Mark
     expect(content).toContain("SHA-256");
     expect(content).toContain("Evidence");
     expect(content).toContain("Coverage");
+    expect(content).toContain("AI 辅助分析");
+    expect(content).toContain("快照记录了一个需要独立复核");
+    expect(content).toContain("叙述模型");
   }
 });

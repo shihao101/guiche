@@ -187,6 +187,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	reportWorker.SetNarrativeGateway(modelService)
 	outboxWorker, err := activity.NewOutboxWorker(pool, workerID+"-activity-outbox", time.Second, logger)
 	if err != nil {
 		return err

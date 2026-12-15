@@ -116,6 +116,29 @@ function answer(system, user) {
     };
   }
 
+  if (system.includes("You are the Guiche V1.0 evidence-constrained security report analyst.")) {
+    const payload = JSON.parse(user);
+    const finding = payload.findings?.[0];
+    const evidence = finding?.evidence?.[0] ?? payload.evidence_index?.[0];
+    const coverage = payload.coverage?.find(item =>
+      ["BLOCKED", "NOT_TESTED", "PLANNED", "NOT_ASSESSED"].includes(item.status)
+    ) ?? payload.coverage?.[0];
+    if (!finding || !evidence) throw new Error("Report narrative context lacks a Finding and source Evidence");
+    return {
+      executive_summary: {
+        text: "快照记录了一个需要独立复核的 API 安全候选项；该证据支持继续核验，但不能据此推断运行时漏洞已确认。",
+        finding_ids: [finding.id], evidence_ids: [evidence.id], coverage_ids: []
+      },
+      risk_analysis: [{
+        text: "该候选项当前状态为 " + finding.status + "，应结合其关联证据和授权测试范围判断；不得将候选状态表述为已确认。",
+        finding_ids: [finding.id], evidence_ids: [evidence.id], coverage_ids: []
+      }],
+      priority_actions: coverage ? [{
+        text: "优先处理当前未完成的测试覆盖项，并在满足授权前置条件后补充验证证据。",
+        finding_ids: [], evidence_ids: [], coverage_ids: [coverage.id]
+      }] : []
+    };
+  }
   if (system.includes("You are the independent Guiche V1.0 Finding Judge.")) {
     const payload = JSON.parse(user);
     const candidates = payload.candidate_findings ?? [];
