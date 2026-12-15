@@ -280,3 +280,12 @@
 - E2E deterministic Ollama fixture 对 delegated child 返回空 coverage_updates，parent 仍接收真实 coverage_test_cases 并负责最终状态更新。
 - 新增父/子 Task Coverage ownership 单元测试；保留 Finding/Evidence/模型调用/工具执行结果的子 Agent 独立持久化路径。
 - 之前的真实 API E2E 已复现该事务失败；此修复尚待最新 HEAD 的 Go、PostgreSQL 18、Browser E2E 验证。
+
+## 2026-12-15 Engagement Finding deduplication and parent/child evidence merge（Migration 000043）
+
+- 真实 API E2E 已越过子 Agent Coverage 持久化故障，随后暴露父/子 Agent 对同一候选漏洞分别创建 Finding，导致 UI 出现重复 Finding 卡片。
+- 新增 Migration 000043：为 Finding 增加不可变指纹，按 Engagement + Domain + Category + 规范化标题 + 排序后的目标集合生成；历史重复记录的 Evidence 关系先合并到最早 canonical Finding，重复记录保留为 DUPLICATE 并记录原状态/原 reasoning/duplicate_of 以供审计和回滚。
+- Runtime 通过 PostgreSQL 唯一索引进行并发安全的 upsert；重复候选合并 Evidence 关系，不创建第二条 Engagement Finding。父/子 Agent 仍分别保留 Task 输出、Agent Run 和证据来源。
+- 真实 API Browser E2E 增加断言：父/子 Agent 产出同一候选后，Engagement Finding 卡片必须恰好一条，并且关联 Evidence 可展开。
+- PostgreSQL 18 集成断言增加 fingerprint NOT NULL 列和唯一索引检查；迁移清单与 Runner 计数更新至 43。
+- 之前 run #49586949821 的 Web 失败是当时 E2E 文件重复声明 locator（修复前提交）；该重复声明已移除。最新 HEAD Actions 尚待运行。
