@@ -49,13 +49,29 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	socketPath := filepath.Join(t.TempDir(), "tool-admin.sock")
+	serverCtx, stopServer := context.WithCancel(context.Background())
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- ServeToolAdminUnixWithGroup(serverCtx, socketPath, manager, -1) }()
+	t.Cleanup(func() {
+		stopServer()
+		select {
+		case serverErr := <-serverDone:
+			if serverErr != nil { t.Errorf("Tool admin socket shutdown: %v", serverErr) }
+		case <-time.After(5 * time.Second):
+			t.Error("Tool admin socket did not stop")
+		}
+	})
+	waitForToolAdminSocket(t, socketPath)
+	adminClient, err := NewUnixToolAdminClient(socketPath)
+	if err != nil { t.Fatalf("create Tool admin Unix client: %v", err) }
 	installed := false
 	defer func() {
 		if installed {
 			_ = manager.Uninstall(context.Background(), "integration.docker.lifecycle", "1.0.0")
 		}
 	}()
-	result, err := manager.Install(ctx, "integration.docker.lifecycle", "1.0.0")
+	result, err := adminClient.Install(ctx, "integration.docker.lifecycle", "1.0.0")
 	if err != nil {
 		t.Fatalf("real Docker image verification and isolated healthcheck: %v", err)
 	}
@@ -63,7 +79,7 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 		t.Fatalf("real Docker lifecycle returned incomplete evidence: %+v", result)
 	}
 	installed = true
-	if err := manager.Uninstall(ctx, "integration.docker.lifecycle", "1.0.0"); err != nil {
+	if err := adminClient.Uninstall(ctx, "integration.docker.lifecycle", "1.0.0"); err != nil {
 		t.Fatalf("real Docker digest-pinned image removal: %v", err)
 	}
 	installed = false

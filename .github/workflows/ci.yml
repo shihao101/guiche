@@ -79,8 +79,6 @@ jobs:
       GQ_TEST_DATABASE_URL: postgres://guiche_test:guiche_test_password@127.0.0.1:5432/guiche_test?sslmode=disable
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27.5"
@@ -137,8 +135,6 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-node@v6
         with:
           node-version: "26.13.1"
