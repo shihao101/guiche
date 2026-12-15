@@ -389,3 +389,12 @@
 - [ ] 由下一轮 GitHub Actions 验证真实 Worker 运行链路；若启动或模型协议失败，按日志修复后继续推送。
 
 - [x] #1294 真实 Runtime E2E Job 已成功启动 Ollama、API 和四类 Worker；Go/Python/PostgreSQL 均通过。浏览器首轮失败仅为导航按钮严格匹配及 Worker 空状态断言与新启动环境不符，已改为校验四个健康 Worker 并使用唯一导航项定位；Runtime 真实浏览器流程等待下一轮 Actions 验收。
+
+
+## 2026-12-15 Activity SSE browser reconnect verification
+
+- [x] Add a real browser test that receives live Project Activity events while a second authenticated browser submits a Run through the real API.
+- [x] Interrupt the first browser network after it receives an SSE event, verify EventSource reports reconnecting, then verify the reconnect carries Last-Event-ID.
+- [x] Verify events committed while the browser was offline are replayed after reconnect and event sequence IDs are not duplicated.
+- [x] Add a bounded delay to the loopback-only deterministic Ollama test service so the Worker produces observable events across the interruption window.
+- [ ] Await the next GitHub Actions run for the full Activity SSE reconnect browser test; existing Outbox PostgreSQL and Last-Event-ID route tests already pass.

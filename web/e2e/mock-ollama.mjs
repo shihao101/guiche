@@ -156,6 +156,9 @@ const server = createServer(async (request, response) => {
     const system = payload.messages[0].content;
     const user = payload.messages[payload.messages.length - 1].content;
     const content = JSON.stringify(answer(system, user));
+    // Keep each model round observable so the real SSE reconnect test can
+    // interrupt the browser while the Worker continues committing events.
+    await new Promise(resolve => setTimeout(resolve, 1200));
     return json(response, 200, {
       model: payload.model ?? modelName,
       message: { role: "assistant", content },
