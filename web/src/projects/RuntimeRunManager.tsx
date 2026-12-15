@@ -44,6 +44,14 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (!projectID) return;
+    const source = new EventSource(api.projectActivityStreamURL(projectID, 0));
+    const refresh = () => { void load(); };
+    source.addEventListener("activity", refresh as EventListener);
+    return () => source.close();
+  }, [projectID, load]);
+
   const start = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!engagementID || !objective.trim() || starting) return;
