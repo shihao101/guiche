@@ -252,6 +252,24 @@ func TestDecodeStructuredDocumentsEnforcesDocumentAndByteLimits(t *testing.T) {
 	}
 }
 
+func TestReviewCloudConfigurationDetectsHighImpactIAMActionFamilies(t *testing.T) {
+	input:=[]byte(`{
+		"Statement":[
+			{"Effect":"Allow","Action":["iam:PassRole","iam:CreateAccessKey","sts:AssumeRole"],"Resource":"*"},
+			{"Effect":"Allow","Action":["secretsmanager:GetSecretValue","kms:Decrypt"],"Resource":"*"},
+			{"Effect":"Allow","Action":["s3:PutBucketPolicy","s3:PutObjectAcl"],"Resource":"*"}
+		]
+	}`)
+	result,err:=reviewCloudConfiguration(input)
+	if err!=nil{t.Fatalf("reviewCloudConfiguration: %v",err)}
+	observations,ok:=result["observations"].([]map[string]string)
+	if !ok{t.Fatalf("unexpected cloud observation type: %T",result["observations"])}
+	categories:=make(map[string]bool);for _,item:=range observations{categories[item["category"]]=true}
+	for _,category:=range []string{"CLOUD_IAM_PRIVILEGE_ESCALATION_ACTION","CLOUD_SECRET_READ_ACTION","CLOUD_STORAGE_POLICY_OR_WRITE_ACTION"}{
+		if !categories[category]{t.Errorf("expected IAM action family %s, got %v",category,categories)}
+	}
+}
+
 func TestReviewMiniProgramSelfGeneratedDataset(t *testing.T) {
 	input := []byte(`{
 		"pages":["pages/index/index","pages/profile/profile"],
