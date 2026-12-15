@@ -1018,6 +1018,17 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if _, err := listener.Exec(ctx, "LISTEN "+activity.NotificationChannel); err != nil {
 		t.Fatalf("subscribe to PostgreSQL activity notifications: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE event_outbox
+		SET status='PUBLISHING', locked_at=NOW()-INTERVAL '2 minutes', locked_by='crashed-worker'
+		WHERE id = (
+			SELECT id FROM event_outbox
+			WHERE project_id=$1 AND status='PENDING'
+			ORDER BY created_at, id LIMIT 1
+		)
+	`, createdProject.ID); err != nil {
+		t.Fatalf("prepare stale Activity Outbox lease recovery: %v", err)
+	}
 	publishedEvents, err := outboxWorker.RunOnce(ctx)
 	if err != nil {
 		t.Fatalf("publish committed Activity Outbox events: %v", err)
