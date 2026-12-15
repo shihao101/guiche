@@ -199,3 +199,10 @@
 - Skill 被停用后，Runtime 会从活动 Skill 集合移除它；若 Profile 仍保留该名称，只跳过指导文本，不因此使 Task 失败。
 - 管理 API 支持基础 Agent Profile Skill allowlist 查看/编辑，校验最多 8 项、Skill 状态、领域匹配和 Profile Capability 匹配；项目级动态 Profile 继承基础 Profile。
 - Skill 版本升级后自动切换为当前版本并禁用；回滚也会禁用，必须重新人工启用。
+
+## 2026-12-15 Tool deployment operation fencing（待 CI 验证）
+
+- Tool Install / Upgrade / Healthcheck / Uninstall now use a monotonic database operation generation.
+- Stale operation reconciliation increments the generation before releasing the lifecycle row for a new operation; delayed Executor completions are fenced and cannot overwrite a newer deployment state or append a misleading terminal event.
+- Added Migration 000040, API conflict response for superseded operations, and PostgreSQL 18 integration coverage for stale install recovery followed by a replacement install.
+- Latest branch Actions Run #1329 is in progress; until all four jobs pass, this change remains IMPLEMENTED / CI_PENDING rather than CI_VERIFIED.
