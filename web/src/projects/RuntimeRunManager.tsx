@@ -24,6 +24,9 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [expandedRunID, setExpandedRunID] = useState<string | null>(null);
+  const [runDetails, setRunDetails] = useState<Record<string, RuntimeRun>>({});
+  const [detailLoadingID, setDetailLoadingID] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!projectID) {
@@ -74,6 +77,23 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
       source?.close();
     };
   }, [projectID, load]);
+
+  const toggleDetails = async (runID: string) => {
+    if (expandedRunID === runID) {
+      setExpandedRunID(null);
+      return;
+    }
+    setExpandedRunID(runID);
+    setDetailLoadingID(runID);
+    try {
+      const detail = await api.getRuntimeRun(projectID, runID);
+      setRunDetails((current) => ({ ...current, [runID]: detail }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "加载运行详情失败。");
+    } finally {
+      setDetailLoadingID((current) => current === runID ? null : current);
+    }
+  };
 
   const start = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
