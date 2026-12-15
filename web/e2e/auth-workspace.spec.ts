@@ -159,8 +159,8 @@ Use only explicitly authorized Evidence and preserve source references.
   await page.getByRole("button", { name: "校验并导入版本" }).click();
   await expect(page.getByRole("status")).toContainText("不可变版本");
   await skillCard.getByRole("button", { name: "查看版本历史" }).click();
-  await expect(skillCard.getByText("v1.0.0")).toBeVisible();
-  await expect(skillCard.getByText("v1.0.1")).toBeVisible();
+  await expect(skillCard.getByText("v1.0.0", { exact: true })).toBeVisible();
+  await expect(skillCard.getByText("v1.0.1", { exact: true })).toBeVisible();
   await skillCard.getByRole("button", { name: "回滚到此版本" }).click();
   await expect(page.getByRole("status")).toContainText("已切换到 v1.0.0");
 
