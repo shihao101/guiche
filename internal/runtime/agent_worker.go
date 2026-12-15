@@ -100,6 +100,7 @@ type agentToolResult struct {
 	Output        json.RawMessage `json:"output,omitempty"`
 	BlockedReason string          `json:"blocked_reason,omitempty"`
 	Fingerprint string            `json:"fingerprint,omitempty"`
+	DelegationID string            `json:"delegation_id,omitempty"`
 }
 
 func NewAgentTaskWorker(
