@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"testing"
+	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -40,6 +41,17 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	}{if err:=repository.RegisterWorkerInstance(ctx,instance);err!=nil{t.Fatalf("register host instance %s: %v",instance.Hostname,err)}}
 	if err:=repository.SetWorkerInstanceStatus(ctx,idA,"HEALTHY","","");err!=nil{t.Fatal(err)}
 	if err:=repository.SetWorkerInstanceStatus(ctx,idB,"HEALTHY","","");err!=nil{t.Fatal(err)}
+	// Multiple concurrent heartbeat renewals from one host must not corrupt
+	// the shared lease or affect a different host's independent lease.
+	var heartbeatGroup sync.WaitGroup
+	heartbeatErrors:=make(chan error,16)
+	for i:=0;i<16;i++{heartbeatGroup.Add(1);go func(){defer heartbeatGroup.Done();if err:=repository.HeartbeatWorkerInstance(ctx,idA,30);err!=nil{heartbeatErrors<-err}}()}
+	heartbeatGroup.Wait()
+	close(heartbeatErrors)
+	for err:=range heartbeatErrors{t.Errorf("concurrent healthy-host heartbeat: %v",err)}
+	// Reusing a process identity must fail rather than silently taking over
+	// another worker's durable lifecycle record.
+	if err:=repository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:idA,WorkerType:"AGENT",Hostname:hostA,ProcessID:999,LeaseSeconds:30});err==nil{t.Fatal("duplicate Worker ID registration unexpectedly succeeded")}
 	// Host A continues renewing while host B suffers a simulated process crash:
 	// no STOPPED update is written; only lease expiry can reveal the failure.
 	if _,err:=pool.Exec(ctx,"UPDATE worker_instances SET lease_expires_at=NOW()-INTERVAL '2 seconds' WHERE worker_id=$1",idB);err!=nil{t.Fatal(err)}
@@ -114,4 +126,5 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	var recovered *WorkerInstance
 	for i:=range items{if items[i].WorkerID==supervisorID{recovered=&items[i];break}}
 	if recovered==nil||recovered.RestartCount!=1||recovered.Status!="STOPPED"{t.Fatalf("supervised crash recovery state=%+v; want one restart then STOPPED",recovered)}
+	if err:=repository.HeartbeatWorkerInstance(ctx,supervisorID,5);!errors.Is(err,ErrWorkerInstanceNotFound){t.Fatalf("stopped Worker heartbeat error=%v; expected lease fencing",err)}
 }
