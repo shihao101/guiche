@@ -166,6 +166,14 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if run.Status != RunQueued || run.SourceType != "USER_COMMAND" {
 		t.Fatalf("unexpected Runtime Run source or status: %+v", run)
 	}
+	visibleRuns, err := repository.ListRuns(ctx, admin.User.ID, createdProject.ID)
+	if err != nil || len(visibleRuns) != 1 || visibleRuns[0].ID != run.ID {
+		t.Fatalf("authorized project Runtime Run list = %+v, error=%v; want the newly created Run", visibleRuns, err)
+	}
+	hiddenRuns, err := repository.ListRuns(ctx, unrelated.User.ID, createdProject.ID)
+	if err != nil || len(hiddenRuns) != 0 {
+		t.Fatalf("unrelated user Runtime Run list = %+v, error=%v; want no visible Runs", hiddenRuns, err)
+	}
 	var commandOwner string
 	if err := pool.QueryRow(ctx, `
 		SELECT c.initiated_by_user_id::text
