@@ -495,41 +495,97 @@ func isSensitiveAndroidPermission(permission string) bool {
 }
 
 func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, error) {
-	var config map[string]any
-	if err := json.Unmarshal(content, &config); err != nil {
-		archive, zipErr := zip.NewReader(bytes.NewReader(content), int64(len(content)))
-		if zipErr != nil {
-			return nil, err
+	configs := make(map[string]map[string]any)
+	configPaths := make(map[string]string)
+	if json.Unmarshal(content, new(map[string]any)) == nil {
+		var raw map[string]any
+		if err := json.Unmarshal(content, &raw); err != nil { return nil, err }
+		base := strings.ToLower(filepath.Base(record.Title))
+		if base != "project.config.json" && base != "project.private.config.json" && raw["setting"] == nil {
+			base = "app.json"
+		} else if base == "" || base == "." {
+			base = "app.json"
 		}
+		configs[base] = raw
+		configPaths[base] = record.Title
+	} else {
+		archive, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
+		if err != nil { return nil, errors.New("mini-program configuration JSON or ZIP archive is required") }
 		for _, file := range archive.File {
-			if filepath.Base(file.Name) != "app.json" && filepath.Base(file.Name) != "project.config.json" {
-				continue
-			}
-			reader, openErr := file.Open()
-			if openErr != nil {
-				continue
-			}
-			raw, readErr := io.ReadAll(io.LimitReader(reader, 1<<20))
-			_ = reader.Close()
-			if readErr == nil && json.Unmarshal(raw, &config) == nil {
-				break
-			}
+			base := strings.ToLower(filepath.Base(file.Name))
+			if base != "app.json" && base != "project.config.json" && base != "project.private.config.json" { continue }
+			if existing, ok := configPaths[base]; ok && len(existing) <= len(file.Name) { continue }
+			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			if readErr != nil { continue }
+			var config map[string]any
+			if json.Unmarshal(raw, &config) != nil { continue }
+			configs[base] = config
+			configPaths[base] = file.Name
 		}
 	}
-	if config == nil {
-		return nil, errors.New("mini-program configuration JSON not found")
+	if len(configs) == 0 { return nil, errors.New("mini-program app.json or project.config.json not found") }
+	appConfig := configs["app.json"]
+	projectConfig := configs["project.config.json"]
+	privateConfig := configs["project.private.config.json"]
+	if appConfig == nil { appConfig = map[string]any{} }
+	if projectConfig == nil { projectConfig = map[string]any{} }
+	if privateConfig == nil { privateConfig = map[string]any{} }
+	setting, _ := projectConfig["setting"].(map[string]any)
+	privateSetting, _ := privateConfig["setting"].(map[string]any)
+	if setting == nil { setting = privateSetting }
+	if setting == nil { setting = map[string]any{} }
+	urlCheck, hasURLCheck := setting["urlCheck"].(bool)
+	if !hasURLCheck { urlCheck, hasURLCheck = projectConfig["urlCheck"].(bool) }
+	if !hasURLCheck { urlCheck, hasURLCheck = privateConfig["urlCheck"].(bool) }
+	debugEnabled := appConfig["debug"] == true || setting["debug"] == true
+	isolateContextDisabled := setting["useIsolateContext"] == false
+	pages := stringArray(appConfig["pages"])
+	subPackages := appConfig["subPackages"]
+	requestDomains := appConfig["requestDomains"]
+	if requestDomains == nil { requestDomains = projectConfig["requestDomains"] }
+	privateAPIs := stringArray(appConfig["requiredPrivateInfos"])
+	observations := make([]map[string]string, 0)
+	add := func(code, path, detail string) {
+		observations = append(observations, map[string]string{"code": code, "path": path, "observation": detail})
 	}
-	pages := stringArray(config["pages"])
-	subPackages := config["subPackages"]
-	requestDomains := config["requestDomains"]
+	if hasURLCheck && !urlCheck {
+		add("MINIPROGRAM_URL_CHECK_DISABLED", "project.config.setting.urlCheck", "Mini-program project configuration disables request-domain validation in the development toolchain; verify the release environment's platform-side domain allowlist separately.")
+	}
+	if debugEnabled {
+		add("MINIPROGRAM_DEBUG_ENABLED", "app.json/project.config.setting.debug", "Mini-program configuration enables debug mode; verify that debugging options and diagnostic output are not shipped in production.")
+	}
+	if isolateContextDisabled {
+		add("MINIPROGRAM_ISOLATE_CONTEXT_DISABLED", "project.config.setting.useIsolateContext", "Mini-program development configuration disables isolated context; verify runtime isolation behavior and release configuration.")
+	}
+	if len(privateAPIs) > 0 {
+		add("MINIPROGRAM_PRIVATE_API_DECLARED", "app.json.requiredPrivateInfos", "The mini-program declares privacy-sensitive platform APIs; verify user notice, consent and least-privilege feature use.")
+	}
+	permissions, _ := appConfig["permission"].(map[string]any)
+	if len(permissions) > 0 {
+		permissionNames := make([]string, 0, len(permissions))
+		for name := range permissions { permissionNames = append(permissionNames, name) }
+		add("MINIPROGRAM_PERMISSION_DECLARATIONS", "app.json.permission", "The mini-program declares platform permission prompts; review each requested permission against actual feature necessity.")
+	}
+	configFiles := make([]string, 0, len(configPaths))
+	for _, path := range configPaths { configFiles = append(configFiles, path) }
 	return map[string]any{
-		"status":     "MINI_PROGRAM_CONFIG_PARSED",
+		"status": "MINI_PROGRAM_CONFIG_PARSED",
 		"page_count": len(pages), "pages": pages[:min(len(pages), 100)],
-		"subpackages_present":         subPackages != nil,
+		"subpackages_present": subPackages != nil,
 		"request_domain_declarations": requestDomains,
-		"url_check_disabled":          config["urlCheck"] == false,
-		"debug_enabled":               config["debug"] == true,
-		"source_evidence":             record.ID,
+		"url_check_disabled": hasURLCheck && !urlCheck,
+		"debug_enabled": debugEnabled,
+		"isolate_context_disabled": isolateContextDisabled,
+		"private_api_declarations": privateAPIs[:min(len(privateAPIs), 100)],
+		"permission_declaration_count": len(permissions),
+		"config_files": configFiles,
+		"security_observation_count": len(observations),
+		"security_observations": observations[:min(len(observations), 100)],
+		"limitations": []string{
+			"Project and private project settings are development-time configuration; production platform-side request-domain allowlists are not included in supplied files.",
+			"Static configuration observations do not establish runtime exploitability or production release settings.",
+		},
+		"source_evidence": record.ID,
 	}, nil
 }
 
