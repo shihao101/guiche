@@ -167,7 +167,7 @@ func persistTaskAgentResults(
 				$1, $2, $3,
 				md5(jsonb_build_array(
 					lower(btrim($6)), lower(btrim($7)),
-					lower(regexp_replace(btrim($4), '\\s+', ' ', 'g')),
+					lower(regexp_replace(btrim($4), '\s+', ' ', 'g')),
 					$11::jsonb
 				)::text),
 				$4, $5, $6, $7, $8, $9, $10,
