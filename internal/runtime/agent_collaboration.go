@@ -72,6 +72,9 @@ type AgentMessage struct {
 	TrustClassification json.RawMessage `json:"trust_classification"`
 	Status string `json:"status"`
 	Attempts int `json:"attempts"`
+	LeaseOwner string `json:"lease_owner,omitempty"`
+	LeaseGeneration int64 `json:"lease_generation,omitempty"`
+	LeaseExpiresAt string `json:"lease_expires_at,omitempty"`
 	CreatedAt string `json:"created_at"`
 	ExpiresAt string `json:"expires_at"`
 }
