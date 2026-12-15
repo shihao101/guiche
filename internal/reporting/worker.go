@@ -73,29 +73,29 @@ func (r *PostgresRepository) claimNextGenerationJob(ctx context.Context,workerID
 	tx,err:=r.pool.Begin(ctx);if err!=nil{return nil,fmt.Errorf("begin report job claim: %w",err)}
 	defer func(){_ = tx.Rollback(context.Background())}()
 	var id string
-	err=tx.QueryRow(ctx,\`
+	err=tx.QueryRow(ctx,`
 		SELECT id::text FROM report_generation_jobs
 		WHERE status='QUEUED'
 		   OR (status IN ('SNAPSHOTTING','COMPOSING','VALIDATING','RENDERING','STORING')
 		       AND (lease_expires_at IS NULL OR lease_expires_at<NOW()))
 		ORDER BY created_at,id
 		FOR UPDATE SKIP LOCKED LIMIT 1
-	\`).Scan(&id)
+	`).Scan(&id)
 	if errors.Is(err,pgx.ErrNoRows){return nil,nil}
 	if err!=nil{return nil,fmt.Errorf("select report generation job: %w",err)}
-	_,err=tx.Exec(ctx,\`
+	_,err=tx.Exec(ctx,`
 		UPDATE report_generation_jobs
 		SET status='SNAPSHOTTING',stage='SNAPSHOTTING',worker_id=$2,
 		    attempt_count=attempt_count+1,started_at=COALESCE(started_at,NOW()),
 		    lease_expires_at=NOW()+($3::bigint*INTERVAL '1 second'),updated_at=NOW()
 		WHERE id=$1
-	\`,id,workerID,int64(lease.Seconds()))
+	`,id,workerID,int64(lease.Seconds()))
 	if err!=nil{return nil,fmt.Errorf("lease report generation job: %w",err)}
-	job,err:=scanGenerationJob(tx.QueryRow(ctx,\`
+	job,err:=scanGenerationJob(tx.QueryRow(ctx,`
 		SELECT id::text,project_id::text,report_id::text,report_version_id::text,status,stage,progress,
 		       formats,attempt_count,last_error_code,last_error_message,created_at,started_at,completed_at
 		FROM report_generation_jobs WHERE id=$1
-	\`,id))
+	`,id))
 	if err!=nil{return nil,err}
 	if err:=tx.Commit(ctx);err!=nil{return nil,fmt.Errorf("commit report job lease: %w",err)}
 	return &job,nil
@@ -121,24 +121,24 @@ func (r *PostgresRepository) completeGenerationJob(ctx context.Context,job Gener
 	if completed<len(statuses){versionStatus="PARTIAL";if firstError!=nil{errorMessage=firstError.Error()}}
 	tx,err:=r.pool.Begin(ctx);if err!=nil{return err}
 	defer func(){_ = tx.Rollback(context.Background())}()
-	_,err=tx.Exec(ctx,\`
+	_,err=tx.Exec(ctx,`
 		UPDATE report_versions SET status=$3,format_status=$4::jsonb,completed_at=NOW()
 		WHERE id=$1 AND project_id=$2
-	\`,job.ReportVersionID,job.ProjectID,versionStatus,formatJSON)
+	`,job.ReportVersionID,job.ProjectID,versionStatus,formatJSON)
 	if err!=nil{return fmt.Errorf("finalize report version: %w",err)}
-	_,err=tx.Exec(ctx,\`
+	_,err=tx.Exec(ctx,`
 		UPDATE reports SET current_version_id=$3,updated_at=NOW()
 		WHERE id=$1 AND project_id=$2
-	\`,job.ReportID,job.ProjectID,job.ReportVersionID)
+	`,job.ReportID,job.ProjectID,job.ReportVersionID)
 	if err!=nil{return fmt.Errorf("set current report version: %w",err)}
-	_,err=tx.Exec(ctx,\`
+	_,err=tx.Exec(ctx,`
 		UPDATE report_generation_jobs
 		SET status='COMPLETED',stage='COMPLETED',progress=100,completed_at=NOW(),
 		    lease_expires_at=NULL,
 		    last_error_code=CASE WHEN $3='' THEN NULL ELSE 'PARTIAL_FORMAT_FAILURE' END,
 		    last_error_message=NULLIF($3,''),updated_at=NOW()
 		WHERE id=$1 AND project_id=$2
-	\`,job.ID,job.ProjectID,errorMessage)
+	`,job.ID,job.ProjectID,errorMessage)
 	if err!=nil{return fmt.Errorf("complete report generation job: %w",err)}
 	var engagementID *string
 	_ = tx.QueryRow(ctx,"SELECT engagement_id::text FROM reports WHERE id=$1 AND project_id=$2",job.ReportID,job.ProjectID).Scan(&engagementID)
@@ -153,16 +153,16 @@ func (r *PostgresRepository) failGenerationJob(ctx context.Context,job Generatio
 	if len(message)>2000{message=message[:2000]}
 	tx,err:=r.pool.Begin(ctx);if err!=nil{return err}
 	defer func(){_ = tx.Rollback(context.Background())}()
-	_,err=tx.Exec(ctx,\`
+	_,err=tx.Exec(ctx,`
 		UPDATE report_generation_jobs SET status='FAILED',stage='FAILED',last_error_code=$3,
 		    last_error_message=$4,completed_at=NOW(),lease_expires_at=NULL,updated_at=NOW()
 		WHERE id=$1 AND project_id=$2
-	\`,job.ID,job.ProjectID,code,message)
+	`,job.ID,job.ProjectID,code,message)
 	if err!=nil{return err}
-	_,err=tx.Exec(ctx,\`
+	_,err=tx.Exec(ctx,`
 		UPDATE report_versions SET status='FAILED',completed_at=NOW()
 		WHERE id=$1 AND project_id=$2 AND status<>'COMPLETED'
-	\`,job.ReportVersionID,job.ProjectID)
+	`,job.ReportVersionID,job.ProjectID)
 	if err!=nil{return err}
 	if err:=appendReportEvent(ctx,tx,job.ProjectID,nil,"REPORT_GENERATION_FAILED",
 		"报告生成失败，请检查任务错误详情。",map[string]any{"report_id":job.ReportID,"job_id":job.ID,"error_code":code});err!=nil{return err}
