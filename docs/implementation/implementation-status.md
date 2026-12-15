@@ -192,3 +192,10 @@
 - Tool 管理目前覆盖数据库 Tool 开关和已登记版本状态；尚未接通从镜像仓库拉取、签名验证、Kali 节点安装、Digest 运行态探测和回滚的完整 Executor 安装流水线。
 - Skill 当前支持全局用户导入和启停；项目级 Skill Binding、版本升级/回滚、审核工作流与 Agent Runtime 动态热加载仍待实现。
 - 本阶段没有进行最终安全加固；安全审计仍留在最后阶段。
+
+### Skill Runtime 接通补充
+- 用户导入的 ACTIVE Skill Version 现在由 Agent Worker 在每个 Task 开始前从 PostgreSQL 刷新，不需要重启 Worker 才能看到启停/版本切换。
+- Skill 文档仍必须同时满足 Agent Profile 的领域、Skill allowlist 和 Profile 请求的 Capability；Task 没有声明该 Capability 时不会注入 Skill。
+- Skill 被停用后，Runtime 会从活动 Skill 集合移除它；若 Profile 仍保留该名称，只跳过指导文本，不因此使 Task 失败。
+- 管理 API 支持基础 Agent Profile Skill allowlist 查看/编辑，校验最多 8 项、Skill 状态、领域匹配和 Profile Capability 匹配；项目级动态 Profile 继承基础 Profile。
+- Skill 版本升级后自动切换为当前版本并禁用；回滚也会禁用，必须重新人工启用。
