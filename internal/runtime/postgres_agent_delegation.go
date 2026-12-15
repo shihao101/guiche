@@ -20,6 +20,8 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if err := validateAgentDelegationProposal(input); err != nil {
 		return AgentDelegation{}, err
 	}
+	if input.DependencyTaskIDs == nil { input.DependencyTaskIDs = []string{} }
+	if input.ContextReferences == nil { input.ContextReferences = []map[string]any{} }
 	capabilitiesJSON, _ := json.Marshal(input.RequiredCapabilities)
 	targetsJSON, _ := json.Marshal(input.TargetRefs)
 	dependenciesJSON, _ := json.Marshal(input.DependencyTaskIDs)
