@@ -116,3 +116,47 @@ test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }
   await page.getByRole("button", { name: /登录/ }).click();
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
 });
+
+
+test("real PostgreSQL-backed Go API login, Skill lifecycle and Tool catalog", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("e2e-password-strong-2026");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  const skillDocument = `---
+name: e2e-browser-skill
+description: Validate real API Skill import and lifecycle from a browser.
+domain: WEB
+capability: web.passive_review
+version: 1.0.0
+---
+
+# Browser E2E Skill
+
+Use only explicitly authorized Evidence and preserve source references.
+`;
+  await page.getByLabel("Skill 文档").fill(skillDocument);
+  await page.getByRole("button", { name: "校验并导入版本" }).click();
+  await expect(page.getByRole("status")).toContainText("不可变版本");
+  const skillCard = page.locator(".capability-card").filter({ hasText: "e2e-browser-skill" });
+  await expect(skillCard).toBeVisible();
+  await skillCard.getByRole("button", { name: "启用 Skill" }).click();
+  await expect(skillCard.getByText("已启用")).toBeVisible();
+  await skillCard.getByRole("button", { name: "停用 Skill" }).click();
+  await expect(skillCard.getByText("已禁用")).toBeVisible();
+
+  await page.getByRole("button", { name: "工具与能力" }).click();
+  await expect(page.getByRole("heading", { name: "工具与能力管理" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tool Registry" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Capability 映射" })).toBeVisible();
+  await expect(page.getByText("当前 API Handler 已注册").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+});
