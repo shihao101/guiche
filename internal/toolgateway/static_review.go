@@ -335,7 +335,7 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 				"iam:attachrolepolicy", "iam:putrolepolicy", "iam:createpolicyversion",
 				"iam:setdefaultpolicyversion",
 				"iam:updateassumerolepolicy", "iam:createaccesskey", "iam:createloginprofile",
-				"iam:createserviceSpecificCredential", "iam:createloginprofile",
+				"iam:createservicespecificcredential",
 				"iam.serviceaccounts.setiampolicy", "iam.serviceaccounts.keys.create",
 				"resourcemanager.projects.setiampolicy",
 				"microsoft.authorization/roleassignments/write",
