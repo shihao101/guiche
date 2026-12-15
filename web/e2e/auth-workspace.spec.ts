@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 const user = { id: "e2e-user-001", username: "e2e-admin", status: "ACTIVE" };
 const captchaImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='56'%3E%3Crect width='160' height='56' fill='%23e5e7eb'/%3E%3Ctext x='18' y='38' font-size='28' fill='%23111827'%3EE2E2E%3C/text%3E%3C/svg%3E";
 
-async function mockBackend(page: Parameters<typeof test>[0] extends never ? never : any, failFirstLogin = false) {
+async function mockBackend(page: Page, failFirstLogin = false) {
   let captchaRequests = 0;
   let loginRequests = 0;
-  await page.route("**/api/v1/**", async (route: any) => {
+  await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     if (pathname === "/api/v1/auth/session") {
