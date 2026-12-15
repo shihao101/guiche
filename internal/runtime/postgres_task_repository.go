@@ -249,21 +249,25 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		if lease.ParentAgentRunID == "" {
 			return nil, ErrAgentMessageUnavailable
 		}
-		var command pgconn.CommandTag
+		var rowsAffected int64
 		if lease.ResumeFromAgentRunID != "" {
-			command, err = tx.Exec(ctx, `
+			command, updateErr := tx.Exec(ctx, `
 				UPDATE agent_delegations SET status='RUNNING'
 				WHERE child_task_id=$1 AND child_agent_run_id=$2
 				  AND project_id=$3 AND runtime_run_id=$4 AND status='RUNNING'
 			`, lease.TaskID, lease.ResumeFromAgentRunID, lease.ProjectID, lease.RuntimeRunID)
+			err = updateErr
+			if updateErr == nil { rowsAffected = command.RowsAffected() }
 		} else {
-			command, err = tx.Exec(ctx, `
+			command, updateErr := tx.Exec(ctx, `
 				UPDATE agent_delegations SET child_agent_run_id=$1,status='RUNNING'
 				WHERE child_task_id=$2 AND project_id=$3 AND runtime_run_id=$4 AND status='ACCEPTED'
 			`, agentRunID, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
+			err = updateErr
+			if updateErr == nil { rowsAffected = command.RowsAffected() }
 		}
 		if err != nil { return nil, fmt.Errorf("bind delegated child Agent Run: %w", err) }
-		if command.RowsAffected() != 1 { return nil, ErrAgentMessageUnavailable }
+		if rowsAffected != 1 { return nil, ErrAgentMessageUnavailable }
 	}
 	if lease.ControlTurnID != "" {
 		dispatchID, err := identity.NewUUID()
