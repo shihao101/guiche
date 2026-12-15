@@ -24,6 +24,7 @@ type agentDelegationRuntimeRepository interface {
 	SendAgentMessage(context.Context, AgentMessageInput) (AgentMessage, error)
 	ReceiveAgentMessages(context.Context, string, string, string, string, int) ([]AgentMessage, error)
 	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
+	NackAgentMessage(context.Context, string, string, string, string, string, int64, string, string) error
 }
 
 type agentCheckpointState struct {
