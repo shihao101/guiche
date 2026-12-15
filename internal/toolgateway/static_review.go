@@ -380,30 +380,6 @@ func inspectIOSInfoPlistXML(raw []byte) ([]map[string]string, bool) {
 	decoder := xml.NewDecoder(bytes.NewReader(raw))
 	observations := make([]map[string]string, 0)
 	parsedPlist := false
-	var pendingKey string
-	var keyPath []string
-	for {
-		token, err := decoder.Token()
-		if err == io.EOF { break }
-		if err != nil { return nil, false }
-		switch item := token.(type) {
-		case xml.StartElement:
-			if item.Name.Local == "plist" { parsedPlist = true }
-			if item.Name.Local == "dict" { keyPath = append(keyPath, pendingKey); pendingKey = "" }
-		case xml.EndElement:
-			if item.Name.Local == "dict" && len(keyPath) > 0 { keyPath = keyPath[:len(keyPath)-1] }
-		case xml.CharData:
-			value := strings.TrimSpace(string(item))
-			if value == "" { continue }
-			if pendingKey == "" {
-				// A key element is the only text node immediately following a <key> start.
-				continue
-			}
-		}
-	}
-	// Parse the common ATS boolean keys using XML tokens without interpreting
-	// arbitrary plist values as executable configuration.
-	decoder = xml.NewDecoder(bytes.NewReader(raw))
 	var currentKey string
 	inATS := false
 	for {
@@ -412,25 +388,28 @@ func inspectIOSInfoPlistXML(raw []byte) ([]map[string]string, bool) {
 		if err != nil { return nil, false }
 		switch item := token.(type) {
 		case xml.StartElement:
-			if item.Name.Local == "key" { continue }
-			if item.Name.Local == "true" && currentKey != "" {
+			if item.Name.Local == "plist" { parsedPlist = true }
+			if item.Name.Local == "true" && inATS {
 				code := ""
-				if currentKey == "NSAllowsArbitraryLoads" && inATS { code = "IOS_ATS_ARBITRARY_LOADS_ENABLED" }
-				if currentKey == "NSAllowsArbitraryLoadsInWebContent" && inATS { code = "IOS_ATS_WEB_CONTENT_ARBITRARY_LOADS_ENABLED" }
+				if currentKey == "NSAllowsArbitraryLoads" { code = "IOS_ATS_ARBITRARY_LOADS_ENABLED" }
+				if currentKey == "NSAllowsArbitraryLoadsInWebContent" { code = "IOS_ATS_WEB_CONTENT_ARBITRARY_LOADS_ENABLED" }
 				if code != "" {
-					observations = append(observations, map[string]string{"code": code, "path": "NSAppTransportSecurity."+currentKey, "observation": "iOS App Transport Security XML configuration explicitly enables arbitrary loads; review exceptions and intended scope."})
+					observations = append(observations, map[string]string{
+						"code": code,
+						"path": "NSAppTransportSecurity." + currentKey,
+						"observation": "iOS App Transport Security XML configuration explicitly enables arbitrary loads; review exceptions and intended scope.",
+					})
 				}
 			}
 		case xml.CharData:
 			value := strings.TrimSpace(string(item))
 			if value == "NSAppTransportSecurity" { inATS = true; currentKey = "" } else if value != "" && inATS { currentKey = value }
 		case xml.EndElement:
-			if item.Name.Local == "dict" { inATS = false; currentKey = "" }
+			if item.Name.Local == "dict" && inATS { inATS = false; currentKey = "" }
 		}
 	}
 	return observations, parsedPlist
 }
-
 func isSensitiveAndroidPermission(permission string) bool {
 	upper := strings.ToUpper(permission)
 	for _, fragment := range []string{
