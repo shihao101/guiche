@@ -766,6 +766,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err!=nil || peerDelegation.Status!="ACCEPTED" {
 		t.Fatalf("accept second sibling Agent delegation: %+v error=%v",peerDelegation,err)
 	}
+	// The production Runtime default allows three concurrent Agent Executions.
+	// This integration scenario deliberately exercises four active generations,
+	// so expand only this fixture's global concurrency ceiling.
+	if _,err:=pool.Exec(ctx,`
+		UPDATE runtime_budget_counters SET max_amount=6,updated_at=NOW()
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='CONCURRENCY'
+	`,run.ID,createdProject.ID);err!=nil {
+		t.Fatalf("raise isolated Runtime concurrency fixture for peer test: %v",err)
+	}
 	peerA,err:=repository.ClaimNextTask(ctx,"peer-agent-worker-a",30)
 	if err!=nil || peerA==nil { t.Fatalf("claim first sibling Agent Task: lease=%+v error=%v",peerA,err) }
 	peerB,err:=repository.ClaimNextTask(ctx,"peer-agent-worker-b",30)
