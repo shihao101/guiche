@@ -77,3 +77,56 @@ func (s *Service) SetToolVersionStatus(ctx context.Context,versionID,status stri
 	if err:=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit Tool version state: %w",err)}
 	return nil
 }
+
+
+// ToolVersionItem is the immutable deployment metadata for one registered Tool
+// version. The administration API exposes metadata only; it never pulls or runs
+// an image as a side effect of browsing the inventory.
+type ToolVersionItem struct {
+	ID string `json:"id"`
+	Version string `json:"version"`
+	Status string `json:"status"`
+	ImageReference string `json:"image_reference"`
+	ImageDigest string `json:"image_digest"`
+	EffectClass string `json:"effect_class"`
+	RiskClass string `json:"risk_class"`
+	MaxDurationSeconds int `json:"max_duration_seconds"`
+	MaxOutputBytes int64 `json:"max_output_bytes"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ListToolVersions returns the full immutable version history for a Tool.
+func (s *Service) ListToolVersions(ctx context.Context, toolID string) ([]ToolVersionItem, error) {
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tools WHERE id=$1)`, toolID).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("check Tool existence: %w", err)
+	}
+	if !exists {
+		return nil, ErrToolNotFound
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, version, status, COALESCE(image_reference,''), COALESCE(image_digest,''),
+		       COALESCE(effect_class,''), COALESCE(risk_class,''), max_duration_seconds,
+		       max_output_bytes, created_at
+		FROM tool_versions
+		WHERE tool_id=$1
+		ORDER BY created_at DESC, version DESC, id
+	`, toolID)
+	if err != nil {
+		return nil, fmt.Errorf("list Tool version history: %w", err)
+	}
+	defer rows.Close()
+	items := make([]ToolVersionItem, 0)
+	for rows.Next() {
+		var item ToolVersionItem
+		if err := rows.Scan(&item.ID, &item.Version, &item.Status, &item.ImageReference, &item.ImageDigest,
+			&item.EffectClass, &item.RiskClass, &item.MaxDurationSeconds, &item.MaxOutputBytes, &item.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan Tool version history: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate Tool version history: %w", err)
+	}
+	return items, nil
+}
