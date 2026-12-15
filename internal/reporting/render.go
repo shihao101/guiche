@@ -43,7 +43,9 @@ func BuildDocument(snapshot ReportSnapshot) ReportDocument {
 		limitations = append(limitations, "该快照没有 Coverage 记录，不能据此推断目标不存在其他安全问题。")
 	}
 	if len(snapshot.Findings) == 0 {
-		limitations = append(limitations, "该快照没有 Finding 记录；这不等同于目标不存在漏洞。")
+		limitations = append(limitations, "该快照没有 Finding 记录；这不表示目标不存在漏洞。")
+	} else if confirmed == 0 {
+		limitations = append(limitations, "当前快照没有已确认漏洞；这不表示目标不存在漏洞，候选结果仍需复核。")
 	}
 	return ReportDocument{
 		Snapshot: snapshot, CoverageSummary: coverage,
