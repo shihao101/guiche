@@ -186,7 +186,9 @@ Use only explicitly authorized Evidence and preserve source references.
   const toolCard = page.locator(".capability-card").filter({ hasText: "builtin." }).first();
   await expect(toolCard).toBeVisible();
   await toolCard.getByRole("button", { name: "查看版本历史" }).click();
-  await expect(toolCard.getByText(/ACTIVE|DISABLED|RETIRED/).first()).toBeVisible();
+  const versionHistory = toolCard.locator(".tool-version-history");
+  await expect(versionHistory).toBeVisible();
+  await expect(versionHistory).toContainText("v");
   const toolToggle = toolCard.getByRole("button", { name: "禁用 Tool" });
   if (await toolToggle.count()) {
     await toolToggle.click();
