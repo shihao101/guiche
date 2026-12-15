@@ -185,6 +185,8 @@ Use only explicitly authorized Evidence and preserve source references.
   await expect(page.getByText("当前 API Handler 已注册").first()).toBeVisible();
   const toolCard = page.locator(".capability-card").filter({ hasText: "builtin." }).first();
   await expect(toolCard).toBeVisible();
+  await toolCard.getByRole("button", { name: "查看版本历史" }).click();
+  await expect(toolCard.getByText(/ACTIVE|DISABLED|RETIRED/).first()).toBeVisible();
   const toolToggle = toolCard.getByRole("button", { name: "禁用 Tool" });
   if (await toolToggle.count()) {
     await toolToggle.click();
