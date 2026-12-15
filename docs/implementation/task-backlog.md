@@ -458,3 +458,5 @@
 - [x] Add direct HTTP route tests for unauthenticated access, inaccessible Run rejection before snapshot reads, and authorized response envelope.
 - [x] Assert the route preserves Agent Message content/trust classification and ordered checkpoint history in the JSON response.
 - [ ] Verify the new route tests through Go GitHub Actions.
+
+- [x] 修复 Agent Message PG18 测试中重复短变量声明；复用同一执行快照变量，避免 integration build 编译失败。后续 Actions 复验。

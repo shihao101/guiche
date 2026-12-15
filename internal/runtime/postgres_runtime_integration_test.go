@@ -891,7 +891,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, sentMessage.ID, secondAgentLease.WorkerID, inbox[0].LeaseGeneration); err != nil {
 		t.Fatalf("acknowledge durably processed Agent message: %v", err)
 	}
-	messageSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	messageSnapshot, err = repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
 	if err != nil {
 		t.Fatalf("load Runtime execution snapshot with Agent messages: %v", err)
 	}
