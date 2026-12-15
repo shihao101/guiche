@@ -28,6 +28,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		Tasks: make([]RuntimeTaskSnapshot, 0),
 		Agents: make([]RuntimeAgentSnapshot, 0),
 		Delegations: make([]RuntimeDelegationSnapshot, 0),
+		Messages: make([]RuntimeAgentMessageSnapshot, 0),
 	}
 
 	planRows, err := r.pool.Query(ctx, `
@@ -190,6 +191,55 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 	}
 	if err := delegationRows.Err(); err != nil { delegationRows.Close(); return result, fmt.Errorf("iterate Runtime Run Agent delegations: %w",err) }
 	delegationRows.Close()
+
+	messageRows, err := r.pool.Query(ctx, `
+		SELECT message.id::text, message.sender_agent_run_id::text, sender_profile.name,
+		       message.receiver_agent_run_id::text, receiver_profile.name,
+		       COALESCE(message.delegation_id::text,''), message.message_type,
+		       message.correlation_id::text, message.content_schema, message.content,
+		       message.trust_classification, message.status, message.attempts,
+		       message.created_at, message.acknowledged_at,
+		       COALESCE(message.last_error_code,''), COALESCE(message.last_error_summary,'')
+		FROM agent_messages message
+		JOIN agent_runs sender ON sender.id=message.sender_agent_run_id
+		  AND sender.project_id=message.project_id AND sender.runtime_run_id=message.runtime_run_id
+		JOIN agent_profiles sender_profile ON sender_profile.id=sender.agent_profile_id
+		JOIN agent_runs receiver ON receiver.id=message.receiver_agent_run_id
+		  AND receiver.project_id=message.project_id AND receiver.runtime_run_id=message.runtime_run_id
+		JOIN agent_profiles receiver_profile ON receiver_profile.id=receiver.agent_profile_id
+		WHERE message.runtime_run_id=$1 AND message.project_id=$2
+		ORDER BY message.created_at, message.id
+		LIMIT 500
+	`, runID, projectID)
+	if err != nil { return result, fmt.Errorf("list Runtime Run Agent messages: %w", err) }
+	for messageRows.Next() {
+		var item RuntimeAgentMessageSnapshot
+		var content, trust []byte
+		if err := messageRows.Scan(&item.ID, &item.SenderAgentRunID, &item.SenderProfileName,
+			&item.ReceiverAgentRunID, &item.ReceiverProfileName, &item.DelegationID,
+			&item.MessageType, &item.CorrelationID, &item.ContentSchema, &content,
+			&trust, &item.Status, &item.Attempts, &item.CreatedAt, &item.AcknowledgedAt,
+			&item.LastErrorCode, &item.LastErrorSummary); err != nil {
+			messageRows.Close()
+			return result, fmt.Errorf("scan Runtime Run Agent message: %w", err)
+		}
+		if err := json.Unmarshal(content, &item.Content); err != nil {
+			messageRows.Close()
+			return result, fmt.Errorf("decode Runtime Run Agent message content: %w", err)
+		}
+		if err := json.Unmarshal(trust, &item.TrustClassification); err != nil {
+			messageRows.Close()
+			return result, fmt.Errorf("decode Runtime Run Agent message trust classification: %w", err)
+		}
+		if item.Content == nil { item.Content = map[string]any{} }
+		if item.TrustClassification == nil { item.TrustClassification = map[string]any{} }
+		result.Messages = append(result.Messages, item)
+	}
+	if err := messageRows.Err(); err != nil {
+		messageRows.Close()
+		return result, fmt.Errorf("iterate Runtime Run Agent messages: %w", err)
+	}
+	messageRows.Close()
 
 	return result,nil
 }
