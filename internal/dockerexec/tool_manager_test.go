@@ -98,3 +98,23 @@ func TestToolManagerUninstallUsesOnlyManifestImage(t *testing.T) {
 		t.Fatal("image removal conflict was ignored")
 	}
 }
+
+func TestToolManagerFailedHealthcheckIsNotReportedHealthy(t *testing.T) {
+	engine := &fakeLifecycleEngine{}
+	engine.waitCode = 2
+	engine.stdout = []byte("nmap missing dependency")
+	manager, err := NewToolManager(engine, filepath.Join(t.TempDir(), "tool-work"), []ToolManifest{testToolManifest()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := manager.Install(context.Background(), "builtin.test.nmap", "1.2.3")
+	if err == nil {
+		t.Fatal("non-zero healthcheck unexpectedly succeeded")
+	}
+	if result.Healthy {
+		t.Fatal("failed healthcheck was reported healthy")
+	}
+	if engine.removedID == "" {
+		t.Fatal("failed healthcheck container was not cleaned up")
+	}
+}

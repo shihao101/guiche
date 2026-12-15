@@ -94,7 +94,7 @@ func validateToolManifest(manifest ToolManifest) error {
 		!digestPattern.MatchString(manifest.ImageReference) ||
 		!strings.HasSuffix(manifest.ImageReference, "@"+manifest.ImageDigest) ||
 		!regexp.MustCompile(`^sha256:[a-fA-F0-9]{64}$`).MatchString(manifest.ImageDigest) ||
-		len(manifest.HealthcheckCommand) == 0 ||
+		len(manifest.ImageReference) > 512 || len(manifest.HealthcheckCommand) == 0 || len(manifest.HealthcheckCommand) > 16 ||
 		manifest.HealthcheckTimeout < time.Second || manifest.HealthcheckTimeout > 2*time.Minute ||
 		manifest.MemoryBytes < 134217728 || manifest.MemoryBytes > 4294967296 ||
 		manifest.NanoCPUs < 250000000 || manifest.NanoCPUs > 4000000000 ||
@@ -112,7 +112,7 @@ func validateToolManifest(manifest ToolManifest) error {
 		return ErrInvalidConfig
 	}
 	for _, argument := range manifest.HealthcheckCommand[1:] {
-		if strings.ContainsAny(argument, "\x00\r\n") {
+		if len(argument) > 256 || strings.ContainsAny(argument, "\x00\r\n") {
 			return ErrInvalidConfig
 		}
 	}
@@ -195,6 +195,7 @@ func (m *ToolManager) runHealthcheck(ctx context.Context, manifest ToolManifest)
 	defer func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cleanupCancel()
+		_ = m.engine.StopContainer(cleanupCtx, containerID, 5)
 		_ = m.engine.RemoveContainer(cleanupCtx, containerID)
 	}()
 	if err := m.engine.StartContainer(runCtx, containerID); err != nil {
