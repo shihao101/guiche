@@ -15,6 +15,7 @@ import (
 
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/platform/config"
+	"github.com/shihao101/guiche/internal/runtime"
 )
 
 type authRepositoryStub struct {
@@ -232,5 +233,51 @@ func TestLoginFailureDoesNotRevealAccountExistence(t *testing.T) {
 	if !strings.Contains(loginResponse.Body.String(), "AUTH_INVALID_CREDENTIALS") ||
 		strings.Contains(loginResponse.Body.String(), "unknown-user") {
 		t.Fatalf("login failure leaks account information: %s", loginResponse.Body.String())
+	}
+}
+
+
+type runtimeRouteRepositoryStub struct {
+	runtime.Repository
+}
+
+func TestRuntimeExecutionRouteRequiresAuthenticatedSession(t *testing.T) {
+	t.Parallel()
+	repository := &authRepositoryStub{}
+	service, err := auth.NewService(repository, auth.ServiceConfig{
+		HMACKey:            []byte("test-auth-hmac-secret-key-minimum-32-bytes"),
+		CaptchaTTL:         2 * time.Minute,
+		CaptchaMaxAttempts: 5,
+		SessionTTL:         12 * time.Hour,
+		SessionIdleTimeout: 30 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("create authentication service: %v", err)
+	}
+	api := NewWithDependencies(testConfig(), BuildInfo{Version: "test"}, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Dependencies{Authentication: service, Runtime: &runtimeRouteRepositoryStub{}},
+	)
+
+	for _, test := range []struct {
+		name       string
+		cookie     *http.Cookie
+	}{
+		{name: "missing session"},
+		{name: "expired session", cookie: &http.Cookie{Name: sessionCookieName, Value: "expired-session-token"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/project-1/runs/run-1/execution", nil)
+			if test.cookie != nil {
+				request.AddCookie(test.cookie)
+			}
+			api.httpServer.Handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusUnauthorized {
+				t.Fatalf("Runtime execution route status = %d, want %d: %s", recorder.Code, http.StatusUnauthorized, recorder.Body.String())
+			}
+			if !strings.Contains(recorder.Body.String(), "AUTH_SESSION_EXPIRED") {
+				t.Fatalf("Runtime execution route returned unexpected error: %s", recorder.Body.String())
+			}
+		})
 	}
 }
