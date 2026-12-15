@@ -743,7 +743,7 @@ func walkJSON(value any, path string, visit func(string, string, any)) {
 func containsWildcard(value any) bool {
 	switch item := value.(type) {
 	case string:
-		return item == "*"
+		return strings.Contains(item, "*")
 	case []any:
 		for _, child := range item {
 			if containsWildcard(child) {
