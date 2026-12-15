@@ -1,7 +1,7 @@
 [Unit]
 Description=Guiche V1.0 API
-After=network-online.target
-Wants=network-online.target
+After=network-online.target guiche-executor.service
+Wants=network-online.target guiche-executor.service
 
 [Service]
 Type=simple
