@@ -636,6 +636,19 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, sentMessage.ID, secondAgentLease.WorkerID, inbox[0].LeaseGeneration); err != nil {
 		t.Fatalf("acknowledge durably processed Agent message: %v", err)
 	}
+	messageSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil {
+		t.Fatalf("load Runtime execution snapshot with Agent messages: %v", err)
+	}
+	if len(messageSnapshot.Messages) != 1 ||
+		messageSnapshot.Messages[0].ID != sentMessage.ID ||
+		messageSnapshot.Messages[0].SenderAgentRunID != childLease.AgentRunID ||
+		messageSnapshot.Messages[0].ReceiverAgentRunID != secondAgentLease.AgentRunID ||
+		messageSnapshot.Messages[0].Status != "ACKNOWLEDGED" ||
+		messageSnapshot.Messages[0].Content["summary"] != "The prior lease observed a schema parsing limitation." ||
+		messageSnapshot.Messages[0].TrustClassification["claims"] != "UNVERIFIED" {
+		t.Fatalf("Runtime execution snapshot did not preserve Agent message timeline: %+v", messageSnapshot.Messages)
+	}
 	redeliveryCorrelationID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	redeliveryInput := messageInput
