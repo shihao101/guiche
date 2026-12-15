@@ -83,6 +83,9 @@ func TestPostgres18ReportGenerationWorkerProducesImmutableArtifacts(t *testing.T
 		ChangeSummary: "初始报告",
 	})
 	if err != nil { t.Fatalf("queue report generation: %v", err) }
+	if _, err := pool.Exec(ctx, `UPDATE report_generation_jobs SET formats='["PDF"]'::jsonb WHERE id=$1`, job.ID); err == nil {
+		t.Fatal("report generation job accepted a non-Markdown/HTML format")
+	}
 	duplicate, err := service.Generate(ctx, createdProject.ID, report.ID, admin.User.ID, GenerateInput{
 		Formats: []Format{FormatMarkdown, FormatHTML}, IdempotencyKey: idempotencyKey,
 		ChangeSummary: "初始报告",
@@ -132,6 +135,9 @@ func TestPostgres18ReportGenerationWorkerProducesImmutableArtifacts(t *testing.T
 		_, content, err := service.DownloadArtifact(ctx, createdProject.ID, artifact.ID)
 		if err != nil { t.Fatalf("download artifact %s: %v", artifact.ID, err) }
 		if int64(len(content)) != artifact.SizeBytes { t.Fatalf("artifact size mismatch for %s", artifact.ID) }
+		if _, err := pool.Exec(ctx, `UPDATE artifacts SET file_format='PDF' WHERE id=$1`, artifact.ID); err == nil {
+			t.Fatalf("report artifact %s accepted a non-Markdown/HTML format", artifact.ID)
+		}
 	}
 
 	var currentVersionID string
