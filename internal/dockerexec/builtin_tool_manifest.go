@@ -7,9 +7,9 @@ import (
 )
 
 const (
-	builtinKaliToolKey      = "builtin.kali.nmap_tcp_fingerprint"
-	builtinKaliToolVersion  = "1.0.0"
-	builtinKaliImageDigest  = "sha256:c63d9f4a94a270281234ef736c05fe6eb01190d91ecb452fd6c28823c8168142"
+	BuiltinKaliToolKey      = "builtin.kali.nmap_tcp_fingerprint"
+	BuiltinKaliToolVersion  = "1.0.0"
+	BuiltinKaliImageDigest  = "sha256:c63d9f4a94a270281234ef736c05fe6eb01190d91ecb452fd6c28823c8168142"
 )
 
 // BuiltinToolManifests returns the reviewed, source-controlled Tool catalog.
@@ -18,14 +18,14 @@ const (
 func BuiltinToolManifests(kaliImageReference string) ([]ToolManifest, error) {
 	imageReference := strings.TrimSpace(kaliImageReference)
 	if imageReference == "" || imageReference != kaliImageReference ||
-		!strings.HasSuffix(imageReference, "@"+builtinKaliImageDigest) {
+		!strings.HasSuffix(imageReference, "@"+BuiltinKaliImageDigest) {
 		return nil, errors.New("GQ_KALI_IMAGE must reference the built-in Tool Version digest")
 	}
 	return []ToolManifest{{
-		ToolKey: builtinKaliToolKey,
-		Version: builtinKaliToolVersion,
+		ToolKey: BuiltinKaliToolKey,
+		Version: BuiltinKaliToolVersion,
 		ImageReference: imageReference,
-		ImageDigest: builtinKaliImageDigest,
+		ImageDigest: BuiltinKaliImageDigest,
 		SharedRuntimeImage: true,
 		HealthcheckCommand: []string{"nmap", "--version"},
 		HealthcheckTimeout: 20 * time.Second,

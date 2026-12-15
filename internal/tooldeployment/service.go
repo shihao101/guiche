@@ -1,0 +1,152 @@
+package tooldeployment
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shihao101/guiche/internal/dockerexec"
+)
+
+var (
+	ErrToolNotDeployable = errors.New("Tool Version is not eligible for deployment")
+	ErrDeploymentBusy = errors.New("Tool deployment operation is already in progress")
+	ErrDeploymentNotFound = errors.New("Tool deployment not found")
+	toolIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
+)
+
+type Executor interface {
+	Install(context.Context, string, string) (dockerexec.ToolDeploymentResult, error)
+	Uninstall(context.Context, string, string) error
+}
+
+type Service struct {
+	pool *pgxpool.Pool
+	executor Executor
+}
+
+type Deployment struct {
+	ID string `json:"id"`
+	ToolID string `json:"tool_id"`
+	ToolKey string `json:"tool_key"`
+	ToolName string `json:"tool_name"`
+	ToolVersionID string `json:"tool_version_id"`
+	Version string `json:"version"`
+	Status string `json:"status"`
+	ImageDigest string `json:"image_digest"`
+	LastHealthcheckAt *time.Time `json:"last_healthcheck_at,omitempty"`
+	LastError string `json:"last_error"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type Event struct {
+	ID string `json:"id"`
+	EventType string `json:"event_type"`
+	Status string `json:"status"`
+	Details []byte `json:"details"`
+	ActorUserID string `json:"actor_user_id,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func New(pool *pgxpool.Pool, executor Executor) (*Service, error) {
+	if pool == nil || executor == nil { return nil, errors.New("Tool deployment requires PostgreSQL and an Executor admin client") }
+	return &Service{pool:pool,executor:executor},nil
+}
+
+func (s *Service) List(ctx context.Context) ([]Deployment,error) {
+	rows,err:=s.pool.Query(ctx,`
+		SELECT d.id::text,t.id::text,t.tool_key,t.name,v.id::text,v.version,d.status,d.image_digest,
+		       d.last_healthcheck_at,d.last_error,d.updated_at
+		FROM tool_deployments d
+		JOIN tools t ON t.id=d.tool_id
+		JOIN tool_versions v ON v.id=d.tool_version_id
+		ORDER BY t.category,t.name,v.version DESC
+	`)
+	if err!=nil{return nil,fmt.Errorf("list Tool deployments: %w",err)}
+	defer rows.Close()
+	items:=make([]Deployment,0)
+	for rows.Next(){var item Deployment
+		if err:=rows.Scan(&item.ID,&item.ToolID,&item.ToolKey,&item.ToolName,&item.ToolVersionID,&item.Version,&item.Status,&item.ImageDigest,&item.LastHealthcheckAt,&item.LastError,&item.UpdatedAt);err!=nil{return nil,err}
+		items=append(items,item)
+	}
+	if err:=rows.Err();err!=nil{return nil,err}
+	return items,nil
+}
+
+func (s *Service) Events(ctx context.Context,deploymentID string)([]Event,error) {
+	if !toolIDPattern.MatchString(deploymentID){return nil,ErrDeploymentNotFound}
+	rows,err:=s.pool.Query(ctx,`SELECT id::text,event_type,status,details,COALESCE(actor_user_id::text,''),created_at FROM tool_deployment_events WHERE deployment_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`,deploymentID)
+	if err!=nil{return nil,fmt.Errorf("list Tool deployment events: %w",err)}
+	defer rows.Close()
+	items:=make([]Event,0)
+	for rows.Next(){var item Event
+		if err:=rows.Scan(&item.ID,&item.EventType,&item.Status,&item.Details,&item.ActorUserID,&item.CreatedAt);err!=nil{return nil,err}
+		items=append(items,item)
+	}
+	return items,rows.Err()
+}
+
+// Install serializes deployment attempts on the Tool Version row. The database
+// contributes eligibility metadata only; the Executor resolves the immutable
+// source-controlled manifest and rejects unknown Tool keys or versions.
+func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID string)(Deployment,error) {
+	if !toolIDPattern.MatchString(toolID)||!toolIDPattern.MatchString(versionID)||!toolIDPattern.MatchString(actorUserID){return Deployment{},ErrToolNotDeployable}
+	tx,err:=s.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return Deployment{},err}
+	defer func(){_ = tx.Rollback(ctx)}()
+	var toolKey,toolName,version,status,digest string
+	var enabled bool
+	err=tx.QueryRow(ctx,`
+		SELECT t.tool_key,t.name,t.enabled,v.version,v.status,v.image_digest
+		FROM tools t JOIN tool_versions v ON v.tool_id=t.id
+		WHERE t.id=$1 AND v.id=$2 FOR UPDATE OF t,v
+	`,toolID,versionID).Scan(&toolKey,&toolName,&enabled,&version,&status,&digest)
+	if errors.Is(err,pgx.ErrNoRows){return Deployment{},ErrToolNotDeployable}
+	if err!=nil{return Deployment{},fmt.Errorf("lock Tool Version for deployment: %w",err)}
+	if !enabled||status!="ACTIVE"||toolKey!=dockerexec.BuiltinKaliToolKey||
+		version!=dockerexec.BuiltinKaliToolVersion||digest!=dockerexec.BuiltinKaliImageDigest {
+		return Deployment{},ErrToolNotDeployable
+	}
+	var deploymentID string
+	err=tx.QueryRow(ctx,`
+		INSERT INTO tool_deployments(tool_id,tool_version_id,status,image_digest,requested_by)
+		VALUES($1,$2,'INSTALLING',$3,$4)
+		ON CONFLICT(tool_version_id) DO UPDATE
+		SET status='INSTALLING',image_digest=EXCLUDED.image_digest,last_error='',requested_by=EXCLUDED.requested_by,updated_at=NOW()
+		WHERE tool_deployments.status<>'INSTALLING'
+		RETURNING id::text
+	`,toolID,versionID,digest,actorUserID).Scan(&deploymentID)
+	if errors.Is(err,pgx.ErrNoRows){return Deployment{},ErrDeploymentBusy}
+	if err!=nil{return Deployment{},fmt.Errorf("record Tool deployment start: %w",err)}
+	if _,err:=tx.Exec(ctx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,'INSTALL_REQUESTED','INSTALLING','{}'::jsonb,$2)`,deploymentID,actorUserID);err!=nil{return Deployment{},err}
+	if err:=tx.Commit(ctx);err!=nil{return Deployment{},err}
+
+	result,installErr:=s.executor.Install(ctx,toolKey,version)
+	finalStatus,finalError,eventType:="INSTALLED","","INSTALL_SUCCEEDED"
+	var healthAt any
+	if installErr!=nil||!result.Healthy||!result.ImageVerified {
+		finalStatus, eventType = "FAILED","INSTALL_FAILED"
+		if installErr!=nil { finalError=installErr.Error() } else { finalError="Executor did not verify a healthy image" }
+		if len(finalError)>1024 { finalError=finalError[:1024] }
+	} else { healthAt=result.CompletedAt; if healthAt==nilTime(){healthAt=time.Now().UTC()} }
+	finishTx,beginErr:=s.pool.BeginTx(ctx,pgx.TxOptions{})
+	if beginErr!=nil{return Deployment{},fmt.Errorf("begin Tool deployment completion update: %w",beginErr)}
+	defer func(){_ = finishTx.Rollback(ctx)}()
+	_,err=finishTx.Exec(ctx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=COALESCE($4,last_healthcheck_at),updated_at=NOW() WHERE id=$1`,deploymentID,finalStatus,finalError,healthAt)
+	if err!=nil{return Deployment{},fmt.Errorf("persist Tool deployment result: %w",err)}
+	if _,err=finishTx.Exec(ctx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4),$5)`,deploymentID,eventType,finalStatus,finalError,actorUserID);err!=nil{return Deployment{},err}
+	if err:=finishTx.Commit(ctx);err!=nil{return Deployment{},err}
+	item:=Deployment{ID:deploymentID,ToolID:toolID,ToolKey:toolKey,ToolName:toolName,ToolVersionID:versionID,Version:version,Status:finalStatus,ImageDigest:digest,LastError:finalError,UpdatedAt:time.Now().UTC()}
+	if healthAt!=nil { if parsed,ok:=healthAt.(time.Time);ok { item.LastHealthcheckAt=&parsed } }
+	if installErr!=nil{return item,fmt.Errorf("install Tool: %w",installErr)}
+	if finalStatus!="INSTALLED"{return item,errors.New(finalError)}
+	return item,nil
+}
+
+func nilTime() any { return nil }
+func (s *Service) ExecutorConfigured() bool { return s!=nil&&s.executor!=nil }
+var _ = strings.TrimSpace
