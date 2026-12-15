@@ -20,6 +20,7 @@ var (
 	ErrSharedRuntime = errors.New("shared Executor runtime cannot be uninstalled independently")
 	ErrUpgradeNotAvailable = errors.New("no previously installed Tool Version is available to upgrade from")
 	ErrHealthcheckUnavailable = errors.New("Tool Version is not currently installed and cannot be healthchecked")
+	ErrDeploymentSuperseded = errors.New("Tool deployment operation was superseded by a newer operation")
 	toolIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 )
 
@@ -75,7 +76,7 @@ func (s *Service) reconcileStale(ctx context.Context) error {
 		),
 		updated AS (
 			UPDATE tool_deployments deployment
-			SET status='FAILED',last_error='deployment operation expired before completion',updated_at=NOW()
+			SET status='FAILED',operation_generation=operation_generation+1,last_error='deployment operation expired before completion',updated_at=NOW()
 			FROM stale WHERE deployment.id=stale.id
 			RETURNING deployment.id
 		)
@@ -147,14 +148,16 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 		return Deployment{},ErrToolNotDeployable
 	}
 	var deploymentID string
+	var generation int64
 	err=tx.QueryRow(ctx,`
-		INSERT INTO tool_deployments(tool_id,tool_version_id,status,image_digest,requested_by)
-		VALUES($1,$2,'INSTALLING',$3,$4)
+		INSERT INTO tool_deployments(tool_id,tool_version_id,status,image_digest,requested_by,operation_generation)
+		VALUES($1,$2,'INSTALLING',$3,$4,1)
 		ON CONFLICT(tool_version_id) DO UPDATE
-		SET status='INSTALLING',image_digest=EXCLUDED.image_digest,last_error='',last_healthcheck_at=NULL,requested_by=EXCLUDED.requested_by,updated_at=NOW()
+		SET status='INSTALLING',image_digest=EXCLUDED.image_digest,last_error='',last_healthcheck_at=NULL,
+		    requested_by=EXCLUDED.requested_by,operation_generation=tool_deployments.operation_generation+1,updated_at=NOW()
 		WHERE tool_deployments.status NOT IN ('INSTALLING','UNINSTALLING','HEALTHCHECKING')
-		RETURNING id::text
-	`,toolID,versionID,digest,actorUserID).Scan(&deploymentID)
+		RETURNING id::text,operation_generation
+	`,toolID,versionID,digest,actorUserID).Scan(&deploymentID,&generation)
 	if errors.Is(err,pgx.ErrNoRows){return Deployment{},ErrDeploymentBusy}
 	if err!=nil{return Deployment{},fmt.Errorf("record Tool deployment start: %w",err)}
 	if _,err:=tx.Exec(ctx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,'INSTALL_REQUESTED','INSTALLING','{}'::jsonb,$2)`,deploymentID,actorUserID);err!=nil{return Deployment{},err}
@@ -176,8 +179,9 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 	finishTx,beginErr:=s.pool.BeginTx(finishCtx,pgx.TxOptions{})
 	if beginErr!=nil{return Deployment{},fmt.Errorf("begin Tool deployment completion update: %w",beginErr)}
 	defer func(){_ = finishTx.Rollback(finishCtx)}()
-	_,err=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=COALESCE($4,last_healthcheck_at),updated_at=NOW() WHERE id=$1`,deploymentID,finalStatus,finalError,healthAt)
+	tag,err:=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=COALESCE($4,last_healthcheck_at),updated_at=NOW() WHERE id=$1 AND operation_generation=$5`,deploymentID,finalStatus,finalError,healthAt,generation)
 	if err!=nil{return Deployment{},fmt.Errorf("persist Tool deployment result: %w",err)}
+	if tag.RowsAffected()!=1{return Deployment{},ErrDeploymentSuperseded}
 	if _,err=finishTx.Exec(finishCtx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4::text),$5)`,deploymentID,eventType,finalStatus,finalError,actorUserID);err!=nil{return Deployment{},err}
 	if err:=finishTx.Commit(finishCtx);err!=nil{return Deployment{},err}
 	item:=Deployment{ID:deploymentID,ToolID:toolID,ToolKey:toolKey,ToolName:toolName,ToolVersionID:versionID,Version:version,Status:finalStatus,ImageDigest:digest,LastError:finalError,UpdatedAt:time.Now().UTC()}
@@ -201,13 +205,14 @@ func (s *Service) Healthcheck(ctx context.Context, toolID, versionID, actorUserI
 	var item Deployment
 	var enabled bool
 	var versionStatus string
+	var generation int64
 	err = tx.QueryRow(ctx, `
-		SELECT t.tool_key,t.name,t.enabled,v.version,v.status,v.image_digest,d.id::text,d.status
+		SELECT t.tool_key,t.name,t.enabled,v.version,v.status,v.image_digest,d.id::text,d.status,d.operation_generation
 		FROM tools t JOIN tool_versions v ON v.tool_id=t.id
 		JOIN tool_deployments d ON d.tool_id=t.id AND d.tool_version_id=v.id
 		WHERE t.id=$1 AND v.id=$2
 		FOR UPDATE OF t,v,d
-	`, toolID, versionID).Scan(&item.ToolKey, &item.ToolName, &enabled, &item.Version, &versionStatus, &item.ImageDigest, &item.ID, &item.Status)
+	`, toolID, versionID).Scan(&item.ToolKey, &item.ToolName, &enabled, &item.Version, &versionStatus, &item.ImageDigest, &item.ID, &item.Status, &generation)
 	if errors.Is(err, pgx.ErrNoRows) { return Deployment{}, ErrHealthcheckUnavailable }
 	if err != nil { return Deployment{}, fmt.Errorf("lock Tool deployment for healthcheck: %w", err) }
 	policy, ok := s.policies[item.ToolKey+"@"+item.Version]
@@ -215,7 +220,7 @@ func (s *Service) Healthcheck(ctx context.Context, toolID, versionID, actorUserI
 	if item.Status == "INSTALLING" || item.Status == "UNINSTALLING" || item.Status == "HEALTHCHECKING" { return item, ErrDeploymentBusy }
 	if item.Status != "INSTALLED" { return item, ErrHealthcheckUnavailable }
 	item.ToolID, item.ToolVersionID = toolID, versionID
-	if _, err := tx.Exec(ctx, `UPDATE tool_deployments SET status='HEALTHCHECKING',last_error='',updated_at=NOW() WHERE id=$1`, item.ID); err != nil { return item, err }
+	if err := tx.QueryRow(ctx, `UPDATE tool_deployments SET status='HEALTHCHECKING',operation_generation=operation_generation+1,last_error='',updated_at=NOW() WHERE id=$1 RETURNING operation_generation`, item.ID).Scan(&generation); err != nil { return item, err }
 	if _, err := tx.Exec(ctx, `INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,'HEALTHCHECK_REQUESTED','HEALTHCHECKING','{}'::jsonb,$2)`, item.ID, actorUserID); err != nil { return item, err }
 	if err := tx.Commit(ctx); err != nil { return item, err }
 
@@ -235,7 +240,9 @@ func (s *Service) Healthcheck(ctx context.Context, toolID, versionID, actorUserI
 	finishTx, beginErr := s.pool.BeginTx(finishCtx, pgx.TxOptions{})
 	if beginErr != nil { return item, fmt.Errorf("begin Tool healthcheck completion update: %w", beginErr) }
 	defer func() { _ = finishTx.Rollback(finishCtx) }()
-	if _, err := finishTx.Exec(finishCtx, `UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=$4,updated_at=NOW() WHERE id=$1`, item.ID, finalStatus, finalError, completed); err != nil { return item, err }
+	tag, err := finishTx.Exec(finishCtx, `UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=$4,updated_at=NOW() WHERE id=$1 AND operation_generation=$5`, item.ID, finalStatus, finalError, completed, generation)
+	if err != nil { return item, err }
+	if tag.RowsAffected()!=1{return item,ErrDeploymentSuperseded}
 	if _, err := finishTx.Exec(finishCtx, `INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4::text),$5)`, item.ID, eventType, finalStatus, finalError, actorUserID); err != nil { return item, err }
 	if err := finishTx.Commit(finishCtx); err != nil { return item, err }
 	item.Status, item.LastError, item.UpdatedAt = finalStatus, finalError, time.Now().UTC()
@@ -253,13 +260,14 @@ func (s *Service) Uninstall(ctx context.Context,toolID,versionID,actorUserID str
 	tx,err:=s.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return Deployment{},err}
 	defer func(){_ = tx.Rollback(ctx)}()
 	var item Deployment
+	var generation int64
 	err=tx.QueryRow(ctx,`
-		SELECT t.tool_key,t.name,v.version,v.image_digest,d.id::text,d.status
+		SELECT t.tool_key,t.name,v.version,v.image_digest,d.id::text,d.status,d.operation_generation
 		FROM tools t JOIN tool_versions v ON v.tool_id=t.id
 		JOIN tool_deployments d ON d.tool_version_id=v.id
 		WHERE t.id=$1 AND v.id=$2
 		FOR UPDATE OF t,v,d
-	`,toolID,versionID).Scan(&item.ToolKey,&item.ToolName,&item.Version,&item.ImageDigest,&item.ID,&item.Status)
+	`,toolID,versionID).Scan(&item.ToolKey,&item.ToolName,&item.Version,&item.ImageDigest,&item.ID,&item.Status,&generation)
 	if errors.Is(err,pgx.ErrNoRows){return Deployment{},ErrDeploymentNotFound}
 	if err!=nil{return Deployment{},fmt.Errorf("lock Tool deployment for uninstall: %w",err)}
 	policy,ok:=s.policies[item.ToolKey+"@"+item.Version]
@@ -269,7 +277,7 @@ func (s *Service) Uninstall(ctx context.Context,toolID,versionID,actorUserID str
 	if item.Status!="INSTALLED"&&item.Status!="FAILED"{return item,ErrDeploymentNotFound}
 	item.ToolID=toolID
 	item.ToolVersionID=versionID
-	if _,err:=tx.Exec(ctx,`UPDATE tool_deployments SET status='UNINSTALLING',last_error='',updated_at=NOW() WHERE id=$1`,item.ID);err!=nil{return Deployment{},err}
+	if err:=tx.QueryRow(ctx,`UPDATE tool_deployments SET status='UNINSTALLING',operation_generation=operation_generation+1,last_error='',updated_at=NOW() WHERE id=$1 RETURNING operation_generation`,item.ID).Scan(&generation);err!=nil{return Deployment{},err}
 	if _,err:=tx.Exec(ctx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,'UNINSTALL_REQUESTED','UNINSTALLING','{}'::jsonb,$2)`,item.ID,actorUserID);err!=nil{return Deployment{},err}
 	if err:=tx.Commit(ctx);err!=nil{return Deployment{},err}
 
@@ -281,7 +289,9 @@ func (s *Service) Uninstall(ctx context.Context,toolID,versionID,actorUserID str
 	finishTx,beginErr:=s.pool.BeginTx(finishCtx,pgx.TxOptions{})
 	if beginErr!=nil{return item,fmt.Errorf("begin Tool uninstall completion update: %w",beginErr)}
 	defer func(){_ = finishTx.Rollback(finishCtx)}()
-	if _,err:=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=CASE WHEN $2='UNINSTALLED' THEN NULL ELSE last_healthcheck_at END,updated_at=NOW() WHERE id=$1`,item.ID,finalStatus,finalError);err!=nil{return item,err}
+	tag,err:=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=CASE WHEN $2='UNINSTALLED' THEN NULL ELSE last_healthcheck_at END,updated_at=NOW() WHERE id=$1 AND operation_generation=$4`,item.ID,finalStatus,finalError,generation)
+	if err!=nil{return item,err}
+	if tag.RowsAffected()!=1{return item,ErrDeploymentSuperseded}
 	if _,err:=finishTx.Exec(finishCtx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4::text),$5)`,item.ID,eventType,finalStatus,finalError,actorUserID);err!=nil{return item,err}
 	if err:=finishTx.Commit(finishCtx);err!=nil{return item,err}
 	item.Status,item.LastError,item.UpdatedAt=finalStatus,finalError,time.Now().UTC()
