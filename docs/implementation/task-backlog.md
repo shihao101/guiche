@@ -501,3 +501,6 @@
 
 - [x] 将 Agent Message/Checkpoint UI 快照 fixture 移入统一 mockBackend 路由分发，避免测试内新增 route 与全局 API catch-all 的优先级竞争；通过显式 fixture 开关只影响目标测试。
 - [ ] 验证统一 mockBackend 的 Agent snapshot fixture 在浏览器中可加载 Run 和完整执行快照。
+
+- [x] 将 Runtime mock fixture 路由匹配改为基于规范化 pathname 的项目 Run/Execution 路径模式，兼容尾部斜杠；测试额外确认 RuntimeRunManager 的“最近运行”区域已挂载。
+- [ ] 验证 Runtime Agent Message/Checkpoint mock UI 测试在统一 mockBackend 中成功读取 Run 列表与执行快照。

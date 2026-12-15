@@ -12,6 +12,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
+    const normalizedPath = pathname.replace(/\/+$/, "");
     if (pathname === "/api/v1/auth/session") {
       await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "请登录" } }) });
       return;
@@ -38,7 +39,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       ] } }) });
       return;
     }
-    if (runtimeSnapshotFixture && pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/runs" && request.method() === "GET") {
+    if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.endsWith("/runs") && request.method() === "GET") {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
         { id: "60000000-0000-4000-8000-000000000001", project_id: "50000000-0000-4000-8000-000000000002",
           engagement_id: "50000000-0000-4000-8000-000000000003", owner_user_id: user.id, source_type: "USER_COMMAND",
@@ -47,7 +48,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       ] } }) });
       return;
     }
-    if (runtimeSnapshotFixture && pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/runs/60000000-0000-4000-8000-000000000001/execution" && request.method() === "GET") {
+    if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.includes("/runs/") && normalizedPath.endsWith("/execution") && request.method() === "GET") {
       const createdAt = "2026-12-15T12:00:30Z";
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
         run_id: "60000000-0000-4000-8000-000000000001", plan_revisions: [], tasks: [], delegations: [], tool_runs: [], evidence: [], findings: [], coverage: [],
@@ -228,6 +229,7 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   const projectCard = page.locator(".project-child-card").filter({ hasText: "E2E Project" });
   await expect(projectCard).toBeVisible();
   await projectCard.click();
+  await expect(page.getByText("最近运行")).toBeVisible();
   const run = page.locator(".runtime-run-row").filter({ hasText: "E2E Agent collaboration snapshot" });
   await expect(run).toBeVisible();
   await run.getByRole("button", { name: "运行详情" }).click();
