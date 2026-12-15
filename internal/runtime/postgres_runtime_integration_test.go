@@ -765,16 +765,34 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || len(inbox) != 0 {
 		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
 	}
-	cleanupTx, err := pool.Begin(ctx)
-	if err != nil { t.Fatal(err) }
-	if err := releaseAgentConcurrencyInTx(ctx, cleanupTx, run.ID, createdProject.ID, childLease.AgentRunID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatalf("release integration child concurrency: %v", err) }
-	if _, err := cleanupTx.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
-	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_runs SET status='CANCELLED',completed_at=NOW() WHERE id=$1 AND project_id=$2", childLease.AgentRunID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
-	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", delegation.ID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
-	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", grandchildDelegation.ID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
-	if _, err := cleanupTx.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", acceptedGrandchild.ChildTaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
-	if _, err := cleanupTx.Exec(ctx, "DELETE FROM task_leases WHERE task_id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
-	if err := cleanupTx.Commit(ctx); err != nil { t.Fatalf("commit integration child cleanup: %v", err) }
+	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
+		"Integration test verifies cascading cancellation and concurrency release."); err != nil {
+		t.Fatalf("cancel parent delegation and all active descendants: %v", err)
+	}
+	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
+		"Repeated cancellation must be idempotent."); err != nil {
+		t.Fatalf("repeat Agent delegation cancellation idempotently: %v", err)
+	}
+	var cancelledParentDelegation, cancelledGrandchildDelegation string
+	if err := pool.QueryRow(ctx, "SELECT status FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&cancelledParentDelegation); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT status FROM agent_delegations WHERE id=$1", grandchildDelegation.ID).Scan(&cancelledGrandchildDelegation); err != nil { t.Fatal(err) }
+	if cancelledParentDelegation != "CANCELLED" || cancelledGrandchildDelegation != "CANCELLED" {
+		t.Fatalf("cascading delegation statuses parent=%s grandchild=%s; want both CANCELLED", cancelledParentDelegation, cancelledGrandchildDelegation)
+	}
+	var cancelledChildTask, cancelledGrandchildTask, cancelledChildAgent string
+	if err := pool.QueryRow(ctx, "SELECT status FROM tasks WHERE id=$1", childLease.TaskID).Scan(&cancelledChildTask); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT status FROM tasks WHERE id=$1", acceptedGrandchild.ChildTaskID).Scan(&cancelledGrandchildTask); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT status FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&cancelledChildAgent); err != nil { t.Fatal(err) }
+	if cancelledChildTask != "CANCELLED" || cancelledGrandchildTask != "CANCELLED" || cancelledChildAgent != "CANCELLED" {
+		t.Fatalf("cascading child lifecycle states task=%s grandchild_task=%s child_agent=%s; want all CANCELLED",
+			cancelledChildTask, cancelledGrandchildTask, cancelledChildAgent)
+	}
+	var childLeaseCount, childReservationCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_leases WHERE task_id=ANY($1::uuid[])", []string{childLease.TaskID, acceptedGrandchild.ChildTaskID}).Scan(&childLeaseCount); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM runtime_budget_reservations WHERE agent_run_id=$1 AND resource_type='CONCURRENCY' AND status='RESERVED'", childLease.AgentRunID).Scan(&childReservationCount); err != nil { t.Fatal(err) }
+	if childLeaseCount != 0 || childReservationCount != 0 {
+		t.Fatalf("cancellation left active leases/reservations: leases=%d reservations=%d", childLeaseCount, childReservationCount)
+	}
 
 	checkpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: secondAgentLease.TaskID,
