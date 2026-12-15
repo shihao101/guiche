@@ -580,3 +580,12 @@
 - [x] Bound each metadata archive member to 1 MiB and preserve explicit binary-format/dynamic-testing limitations.
 - [x] Add Android and iOS synthetic archive regression tests.
 - [ ] Verify Go and PostgreSQL 18 Actions on latest HEAD; local build/tests were not run by request.
+
+## 2026-12-15 Multi-Agent Coverage ownership persistence fix
+
+- [x] Carry immutable parent Task lineage into Agent Task context and model analysis payload.
+- [x] Restrict Engagement Coverage updates to top-level planned Tasks; delegated children cannot create or update parent Coverage records.
+- [x] Omit parent Coverage cases from child Agent analysis context and explicitly instruct the model to return no child coverage_updates.
+- [x] Add defense-in-depth rejection in Agent output validation and PostgreSQL result persistence.
+- [x] Update real API E2E model fixture and add parent/child Coverage ownership unit tests.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E on latest HEAD; no local build/tests were run by request.
