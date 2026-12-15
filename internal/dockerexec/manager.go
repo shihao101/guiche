@@ -102,7 +102,9 @@ func (m *Manager) Prepare(ctx context.Context, input ExecutionInput) (ExecutionI
 func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
 	if m == nil || m.engine == nil { return ExecutionResult{}, ErrDisabled }
 	if err := validatePreparedExecution(input); err != nil { return ExecutionResult{}, err }
-	command, commandTarget, err := buildCommand(input.ToolKey, input.ResolvedIP)
+	profile := input.Profile
+	if profile == "" { profile = "tcp-top100" }
+	command, commandTarget, err := buildCommandWithProfile(input.ToolKey, input.ResolvedIP, profile)
 	if err != nil { return ExecutionResult{}, err }
 
 	started := time.Now().UTC()
@@ -136,7 +138,7 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	})
 	if err != nil { return ExecutionResult{}, fmt.Errorf("create isolated Kali container: %w", err) }
 	result := ExecutionResult{
-		ToolKey: input.ToolKey, Target: input.Target, ResolvedIP: commandTarget,
+		ToolKey: input.ToolKey, Profile: profile, Target: input.Target, ResolvedIP: commandTarget,
 		ContainerID: containerID, StartedAt: started,
 	}
 	defer func() {
@@ -199,6 +201,7 @@ func validateExecutionRequest(input ExecutionInput) error {
 		}
 	}
 	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" ||
+		(input.Profile != "" && input.Profile != "tcp-top100" && input.Profile != "tcp-top1000") ||
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
 		return ErrInvalidExecution
 	}
@@ -227,6 +230,12 @@ func validatePreparedExecution(input ExecutionInput) error {
 }
 
 func buildCommand(toolKey, target string) ([]string, string, error) {
+	return buildCommandWithProfile(toolKey, target, "tcp-top100")
+}
+
+// buildCommandWithProfile maps a small, reviewed profile enum to fixed Nmap
+// argv. It never accepts model-authored flags, port expressions or executables.
+func buildCommandWithProfile(toolKey, target, profile string) ([]string, string, error) {
 	if toolKey != "builtin.kali.nmap_tcp_fingerprint" {
 		return nil, "", ErrInvalidExecution
 	}
@@ -235,6 +244,14 @@ func buildCommand(toolKey, target string) ([]string, string, error) {
 		return nil, "", ErrInvalidExecution
 	}
 	normalized := ip.To4().String()
-	command := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "100", "--max-retries", "1", "--host-timeout", "25s", "--reason", "-oX", "-", normalized}
+	ports, hostTimeout := "100", "25s"
+	switch profile {
+	case "tcp-top100":
+	case "tcp-top1000":
+		ports, hostTimeout = "1000", "60s"
+	default:
+		return nil, "", ErrInvalidExecution
+	}
+	command := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", ports, "--max-retries", "1", "--host-timeout", hostTimeout, "--reason", "-oX", "-", normalized}
 	return command, normalized, nil
 }
