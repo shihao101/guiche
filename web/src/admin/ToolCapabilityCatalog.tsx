@@ -8,6 +8,10 @@ interface Tool {
   id:string;tool_key:string;name:string;description:string;category:string;enabled:boolean;version_id?:string;
   version?:string;image_reference?:string;image_digest?:string;version_status?:string;effect_class?:string;risk_class?:string;
 }
+interface ToolVersion {
+  id:string;version:string;status:string;image_reference:string;image_digest:string;effect_class:string;risk_class:string;
+  max_duration_seconds:number;max_output_bytes:number;created_at:string;
+}
 function csrfToken():string {
   const match=document.cookie.split("; ").find(value=>value.startsWith("gq_csrf="));
   return match?decodeURIComponent(match.slice("gq_csrf=".length)):"";
@@ -24,6 +28,8 @@ export function ToolCapabilityCatalog() {
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState<string|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
+  const [versionHistory,setVersionHistory]=useState<Record<string,ToolVersion[]>>({});
+  const [historyLoading,setHistoryLoading]=useState<Record<string,boolean>>({});
   const load=useCallback(async()=>{
     setLoading(true);setError(null);
     try {
@@ -57,11 +63,22 @@ export function ToolCapabilityCatalog() {
       await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"更新 Tool 状态失败");}
   };
-  const setVersionStatus=async(tool:Tool,status:string)=>{
-    if(!tool.version_id)return;
+  const loadVersionHistory=async(tool:Tool)=>{
+    if(versionHistory[tool.id]){setVersionHistory(current=>{const next={...current};delete next[tool.id];return next;});return;}
+    setHistoryLoading(current=>({...current,[tool.id]:true}));
+    try{
+      const response=await adminRequest("/api/v1/admin/tools/"+encodeURIComponent(tool.id)+"/versions");
+      const payload=await response.json() as {data?:{items?:ToolVersion[]};error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"读取 Tool 版本历史失败");
+      setVersionHistory(current=>({...current,[tool.id]:payload.data?.items??[]}));
+    }catch(reason){setError(reason instanceof Error?reason.message:"读取 Tool 版本历史失败");}
+    finally{setHistoryLoading(current=>({...current,[tool.id]:false}));}
+  };
+  const setVersionStatus=async(tool:Tool,versionID:string,status:string)=>{
+    if(!versionID)return;
     setError(null);setNotice(null);
     try{
-      const response=await adminRequest("/api/v1/admin/tool-versions/"+encodeURIComponent(tool.version_id),{method:"PATCH",body:JSON.stringify({status})});
+      const response=await adminRequest("/api/v1/admin/tool-versions/"+encodeURIComponent(versionID),{method:"PATCH",body:JSON.stringify({status})});
       const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
       if(!response.ok)throw new Error(payload?.error?.message??"更新 Tool Version 状态失败");
       setNotice("Tool Version 状态已更新。启用新版本会在事务中退役同一 Tool 的旧活动版本。");
@@ -86,11 +103,22 @@ export function ToolCapabilityCatalog() {
         <div className="capability-tool-binding"><span>OCI Image</span><small>{tool.image_reference??"未配置镜像引用"}</small><small>{tool.image_digest??"未登记 Digest"}</small></div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void setToolEnabled(tool)}>{tool.enabled?"禁用 Tool":"启用 Tool"}</button>
           {tool.version_id&&<div className="workspace-shortcut-actions">
-            {tool.version_status!=="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,"ACTIVE")}>激活版本</button>}
-            {tool.version_status==="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,"DISABLED")}>停用版本</button>}
-            {tool.version_status!=="RETIRED"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,"RETIRED")}>退役版本</button>}
+            {tool.version_status!=="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"ACTIVE")}>激活版本</button>}
+            {tool.version_status==="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"DISABLED")}>停用版本</button>}
+            {tool.version_status!=="RETIRED"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"RETIRED")}>退役版本</button>}
           </div>}
         </div>
+        <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadVersionHistory(tool)} disabled={historyLoading[tool.id]}>{historyLoading[tool.id]?"读取版本中…":versionHistory[tool.id]?"收起版本历史":"查看版本历史"}</button></div>
+        {versionHistory[tool.id]&&<div className="tool-version-history" aria-label={tool.name+" 版本历史"}>
+          {versionHistory[tool.id].length===0?<p>该 Tool 暂无登记版本。</p>:versionHistory[tool.id].map(version=><div className="tool-version-row" key={version.id}>
+            <div><strong>v{version.version}</strong><span className="worker-state worker-state-restarting">{version.status}</span><small>{version.image_digest||version.image_reference||"未登记 OCI Digest"}</small></div>
+            <div className="workspace-shortcut-actions">
+              {version.status!=="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,version.id,"ACTIVE")}>激活此版本</button>}
+              {version.status==="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,version.id,"DISABLED")}>停用此版本</button>}
+              {version.status!=="RETIRED"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,version.id,"RETIRED")}>退役此版本</button>}
+            </div>
+          </div>)}
+        </div>}
       </article>)}</div>}
       <div className="model-admin-section-heading"><h3>Capability 映射</h3><span>{visible.length} 项</span></div>
       {visible.length===0?<div className="timeline-panel"><div className="empty-state"><strong>没有匹配的 Capability</strong></div></div>:
