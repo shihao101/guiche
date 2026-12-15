@@ -25,6 +25,8 @@ func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service
 		mux.HandleFunc("GET /api/v1/admin/skills",h.listSkills)
 		mux.HandleFunc("POST /api/v1/admin/skills",h.importSkill)
 		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}",h.setSkillEnabled)
+		mux.HandleFunc("GET /api/v1/admin/skills/{skillID}/versions",h.listSkillVersions)
+		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}/current-version",h.setSkillCurrentVersion)
 	}
 	if tools!=nil {
 		mux.HandleFunc("GET /api/v1/admin/tools",h.listTools)
@@ -89,6 +91,31 @@ func (h *managedAdminRoutes) setSkillEnabled(w http.ResponseWriter,r *http.Reque
 		h.internal(w,r,"change managed Skill state",err)
 	default:
 		writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"id":r.PathValue("skillID"),"enabled":input.Enabled},"meta":requestMeta(r)})
+	}
+}
+
+func (h *managedAdminRoutes) listSkillVersions(w http.ResponseWriter,r *http.Request) {
+	if !h.authorize(w,r,false){return}
+	items,err:=h.skills.ListVersions(r.Context(),r.PathValue("skillID"))
+	if errors.Is(err,skillruntime.ErrSkillNotFound){writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","Skill 不存在",r);return}
+	if err!=nil{h.internal(w,r,"list Skill versions",err);return}
+	writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"items":items},"meta":requestMeta(r)})
+}
+
+func (h *managedAdminRoutes) setSkillCurrentVersion(w http.ResponseWriter,r *http.Request) {
+	if !h.authorize(w,r,true){return}
+	var input struct{VersionID string `json:"version_id"`}
+	if !decodeAuthJSON(w,r,&input){return}
+	err:=h.skills.SetCurrentVersion(r.Context(),r.PathValue("skillID"),strings.TrimSpace(input.VersionID))
+	switch {
+	case errors.Is(err,skillruntime.ErrSkillNotFound):
+		writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","Skill 不存在",r)
+	case errors.Is(err,skillruntime.ErrSkillState):
+		writeAPIError(w,http.StatusConflict,"SKILL_VERSION_INVALID","版本不属于该 Skill、未通过校验或不可回滚",r)
+	case err!=nil:
+		h.internal(w,r,"switch Skill current version",err)
+	default:
+		writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"skill_id":r.PathValue("skillID"),"version_id":input.VersionID,"enabled":false},"meta":requestMeta(r)})
 	}
 }
 
