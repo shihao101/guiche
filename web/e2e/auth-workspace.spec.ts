@@ -224,8 +224,8 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
   await page.evaluate(() => {
     const navigation = Array.from(document.querySelectorAll("button"))
-      .find((button) => button.textContent?.includes("Agent 运行"));
-    if (!navigation) throw new Error("Agent 运行 navigation button was not found");
+      .find((button) => button.textContent?.includes("测试任务"));
+    if (!navigation) throw new Error("测试任务 navigation button was not found");
     navigation.click();
   });
   const projectCard = page.locator(".project-child-card").filter({ hasText: "E2E Project" });

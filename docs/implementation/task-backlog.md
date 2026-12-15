@@ -506,3 +506,5 @@
 - [ ] 验证 Runtime Agent Message/Checkpoint mock UI 测试在统一 mockBackend 中成功读取 Run 列表与执行快照。
 
 - [x] 为 Agent snapshot mock route 增加明确的 intercepted Run/Execution 日志，定位最近运行列表未加载的真实请求路径与 fixture 命中情况。
+
+- [x] 修正 Runtime Message/Checkpoint UI 测试的导航入口：`Agent 运行` 映射 Activity Timeline，RuntimeRunManager 实际挂载在 `测试任务` 页面；测试改为进入正确页面后选择项目。
