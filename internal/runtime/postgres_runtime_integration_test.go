@@ -396,7 +396,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = evidenceService.Save(ctx, evidence.SaveInput{
+	seedEvidence, err := evidenceService.Save(ctx, evidence.SaveInput{
 		ProjectID: createdProject.ID,
 		EngagementID: readyEngagement.ID,
 		SourceType: "USER_UPLOAD",
@@ -420,7 +420,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	priorCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
 		AgentRunID: firstAgentLease.AgentRunID, WorkerID: firstAgentLease.WorkerID, LeaseToken: firstAgentLease.Token, LeaseGeneration: firstAgentLease.Generation, CheckpointType: "PERIODIC",
-		StateSnapshot: json.RawMessage(`{"decision_round":0,"tool_results":[{"capability_key":"api.schema_review","target_refs":[],"status":"COMPLETED","output":{"summary":"restored prior decision"}}],"tool_run_ids":[],"evidence_ids":[],"pending_delegation_ids":[]}`),
+		StateSnapshot: mustJSONRaw(map[string]any{"decision_round":0,"tool_results":[]any{map[string]any{"capability_key":"api.schema_review","target_refs":[]string{},"status":"COMPLETED","evidence_id":seedEvidence.ID,"output":map[string]any{"summary":"restored prior decision"}}},"tool_run_ids":[]string{},"evidence_ids":[]string{seedEvidence.ID},"pending_delegation_ids":[]string{}}),
 		CurrentTurn: 0, CurrentStep: 1, PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
 		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6}`),
 		ContextReference: json.RawMessage(`{"source":"expired-agent-lease"}`),
