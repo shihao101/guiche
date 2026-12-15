@@ -97,8 +97,8 @@ func (m *Manager) Prepare(ctx context.Context, input ExecutionInput) (ExecutionI
 	return input, nil
 }
 
-// Execute runs only the fixed, source-controlled TCP service fingerprint profile.
-// No Agent-authored shell command or executable name is accepted.
+// Execute runs one reviewed, source-controlled TCP fingerprint profile.
+// No Agent-authored shell command, executable, flag or port expression is accepted.
 func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
 	if m == nil || m.engine == nil { return ExecutionResult{}, ErrDisabled }
 	if err := validatePreparedExecution(input); err != nil { return ExecutionResult{}, err }
