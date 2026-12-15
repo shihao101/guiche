@@ -178,8 +178,8 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 	walkJSON(root, "", func(path string, key string, value any) {
 		switch strings.ToLower(key) {
 		case "action", "actions":
-			if containsWildcard(value) {
-				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_ACTION", "observation": "Policy includes wildcard action."})
+			if containsActionWildcard(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_ACTION", "observation": "Policy includes wildcard or pattern-based action permissions."})
 			}
 		case "resource", "resources":
 			if containsWildcard(value) {
@@ -361,6 +361,18 @@ func nestedMapLength(root map[string]any, keys ...string) int {
 	return len(item)
 }
 
+
+func containsActionWildcard(value any) bool {
+	switch item := value.(type) {
+	case string:
+		return strings.Contains(item, "*")
+	case []any:
+		for _, child := range item { if containsActionWildcard(child) { return true } }
+	case map[string]any:
+		for _, child := range item { if containsActionWildcard(child) { return true } }
+	}
+	return false
+}
 
 func containsPublicIdentity(value any) bool {
 	return containsToken(value, "allusers") || containsToken(value, "allauthenticatedusers") ||
