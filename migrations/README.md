@@ -46,6 +46,8 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000038 | project_skill_binding_actor | 项目 Skill 绑定的操作用户审计 |
 | 000039 | bounded_task_retry_schedule | Task 暂时性模型错误重试时间 |
 | 000040 | add_tool_deployment_operation_fencing | Tool 部署操作代次，防止过期操作覆盖新操作 |
+| 000041 | add_api_evidence_reviewer_profile | API Evidence 独立审查动态 Agent Profile，能力受父 Task allowlist 限制 |
+| 000042 | add_web_tcp_fingerprint_skill | 将受限 TCP Top-100/Top-1000 扫描策略注入 Web Specialist 内置 Skill 指引 |
 
 ## 执行
 
@@ -65,6 +67,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 40 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 42 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
