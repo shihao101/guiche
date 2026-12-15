@@ -243,3 +243,10 @@
 - The deterministic model now emits the profile eligibility context on a failed lookup, making future E2E failures diagnosable from the uploaded loopback model log.
 - The Runtime UI regression fixture contained two delegation cards; Playwright assertions now address the first expected card explicitly rather than applying strict single-element assertions to a multi-element locator.
 - These fixes are pushed; the latest Actions run is queued/running separately. No local build or test was run. CI status remains pending until the complete latest-HEAD matrix passes.
+
+## 2026-12-15 Web HTTPS/TLS posture evidence expansion（待阶段 CI 验证）
+
+- Web 被动元数据能力现在从同一条已授权 HTTPS 响应中提取协商 TLS 协议、Cipher Suite、叶证书主体/签发者、有效期、签名算法、公钥算法/位数和受限数量的 SAN 元数据。
+- 对 TLS 1.0/1.1、未报告已验证证书链、过期/尚未生效证书、SHA-1/MD5 签名和弱 RSA/EC 公钥生成独立观察项；这些仍是单次连接的证据观察，不直接判定漏洞。
+- 不导出证书原始字节、私钥或完整证书链；不增加新的目标请求、不跟随重定向，也不扩展授权目标范围。
+- 新增 TLS 协议、证书过期、弱签名和弱密钥的合成单元测试。按要求未运行本地构建或测试；等待最新 HEAD 的统一 GitHub Actions 验证。
