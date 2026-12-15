@@ -225,6 +225,9 @@ type PlannedTask struct {
 
 type TaskLease struct {
 	TaskID               string
+	ParentTaskID         string
+	ParentAgentRunID     string
+	TaskType             string
 	ProjectID            string
 	RuntimeRunID         string
 	EngagementID         string
