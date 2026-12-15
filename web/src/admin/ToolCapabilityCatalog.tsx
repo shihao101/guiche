@@ -82,6 +82,7 @@ export function ToolCapabilityCatalog() {
       const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
       if(!response.ok)throw new Error(payload?.error?.message??"更新 Tool Version 状态失败");
       setNotice("Tool Version 状态已更新。启用新版本会在事务中退役同一 Tool 的旧活动版本。");
+      setVersionHistory(current=>{const next={...current};delete next[tool.id];return next;});
       await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"更新 Tool Version 状态失败");}
   };
