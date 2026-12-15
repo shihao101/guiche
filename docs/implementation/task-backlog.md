@@ -244,3 +244,21 @@
 - [x] 增加 PG18 集成测试：第二代 depth=2 / parent_delegation_id 谱系、两个并发子委派竞争最后一个 max_concurrency 槽位、同一邮箱消息的并发领取仅一个获胜、旧 lease_generation ACK 被拒绝、过期租约重投、最大投递次数耗尽转 FAILED、父委派级联取消及预算/租约/消息清理。
 - [x] 新增委派祖先和消息重试领取查询索引。
 - [ ] 最新 HEAD Go / Web / PostgreSQL 18 Actions 通过；真实多 worker 压力测试和浏览器 E2E 仍待执行。
+
+
+## 2026-12-15 多实例 Worker 生命周期、浏览器 E2E 与 Capability Catalog
+
+- [x] 新增 Migration 000033：worker_instances 持久化 Worker 类型、主机、PID、状态、心跳时间、租约过期时间、重启次数和最后错误。
+- [x] 新增 Worker Registry：注册、心跳、状态迁移、历史实例查询；租约过期的 STARTING / HEALTHY / RESTARTING 实例会被读取为 STALE，仍允许有效心跳恢复。
+- [x] 新增 Worker Supervisor：独立监督 Orchestrator / Agent / Report / Activity Outbox；捕获 panic 和意外退出，使用 1 秒起步、最多 30 秒的指数退避重启；心跳丢失会标记 FAILED 并让进程管理器重启；SIGTERM/SIGINT 记录 STOPPING → STOPPED。
+- [x] Worker 进程四个子组件全部接入实例登记和监督，Worker ID 由每次进程启动生成的唯一 UUID 派生，支持多进程/多主机并行登记。
+- [x] 新增 PG18 集成测试：两个不同主机 Worker 实例注册、健康心跳、租约过期 STALE、心跳恢复、RESTARTING 计数、STOPPED 状态。
+- [x] 新增 Supervisor 单元测试：瞬时错误重启、panic 恢复、心跳丢失终止、优雅停止。
+- [x] 新增受平台模型管理权限保护的 Worker Registry API 和系统管理 UI；展示健康、重启、失败、停止、STALE，10 秒刷新。
+- [x] 新增 Tool Capability Catalog API / UI：读取持久化 Capability、Tool Version、效果/风险等级、Tool 映射和当前 API 实例 Handler 注册状态；支持搜索过滤。
+- [x] 新增 Capability Catalog PG18 集成断言，检查 API Schema Review 能力与内置 Handler 的真实映射。
+- [x] 新增 Playwright Chromium 浏览器 E2E：登录、一次性 CAPTCHA 失败刷新、登录后导航、主题切换、工作区入口、Capability 搜索与 Handler 状态、Worker 健康/STALE 展示和退出登录。
+- [x] CI Run #1079（提交 `1f91f18c961a573d0904b5bd15d4ec5fb70d59a7`）Go、Python、Web（含 Chromium E2E）、PostgreSQL 18 四个 Job 全部通过。
+- [ ] Capability Catalog 查询别名修复提交 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df` 与后续最新 HEAD 的全量 Actions 尚待验证。
+- [ ] 多主机长时间负载、真实进程 kill -9 / 网络分区 / PostgreSQL failover 故障注入尚未完成；当前 PG 测试验证了登记租约恢复和既有 Runtime Run / Task Lease fencing，不等于生产容量测试。
+- [ ] 浏览器 E2E 目前对 HTTP API 使用 Playwright route mock；尚未完成浏览器通过真实 API + PostgreSQL + 真实登录/授权数据的端到端系统验收。
