@@ -652,6 +652,11 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	if err := r.markAgentRunRunning(ctx, lease); err != nil {
 		return AgentTaskContext{}, err
 	}
+	if lease.ResumeFromAgentRunID != "" {
+		checkpoint, checkpointErr := r.LatestAgentCheckpoint(ctx, lease.ProjectID, lease.RuntimeRunID, lease.ResumeFromAgentRunID)
+		if checkpointErr != nil { return AgentTaskContext{}, fmt.Errorf("restore previous Agent checkpoint: %w", checkpointErr) }
+		result.ResumeCheckpoint = &checkpoint
+	}
 	return result, nil
 }
 
