@@ -154,6 +154,29 @@ func TestReviewMiniProgramSelfGeneratedDataset(t *testing.T) {
 	}
 }
 
+func TestReviewMiniProgramZIPCombinesAppAndProjectConfiguration(t *testing.T) {
+	var buffer bytes.Buffer
+	writer:=zip.NewWriter(&buffer)
+	app:=`{"pages":["pages/index/index","pages/account/index"],"subPackages":[{"root":"admin","pages":["index/index"]}],"requiredPrivateInfos":["getLocation"],"permission":{"scope.userLocation":{"desc":"Need location"}}}`
+	project:=`{"setting":{"urlCheck":false,"useIsolateContext":false,"debug":true},"appid":"wx-synthetic"}`
+	for name,content:=range map[string]string{"app.json":app,"project.config.json":project} {
+		file,err:=writer.Create(name);if err!=nil{t.Fatal(err)}
+		if _,err:=file.Write([]byte(content));err!=nil{t.Fatal(err)}
+	}
+	if err:=writer.Close();err!=nil{t.Fatal(err)}
+	result,err:=reviewMiniProgram(evidence.Record{ID:"synthetic-mini-zip",Title:"mini-program.zip"},buffer.Bytes())
+	if err!=nil{t.Fatalf("reviewMiniProgram: %v",err)}
+	if result["page_count"]!=2 || result["url_check_disabled"]!=true || result["debug_enabled"]!=true || result["isolate_context_disabled"]!=true {
+		t.Fatalf("app.json and project.config.json were not combined: %#v",result)
+	}
+	observations,ok:=result["security_observations"].([]map[string]string)
+	if !ok{t.Fatalf("unexpected mini-program observations type: %T",result["security_observations"])}
+	codes:=make(map[string]bool);for _,item:=range observations{codes[item["code"]]=true}
+	for _,code:=range []string{"MINIPROGRAM_URL_CHECK_DISABLED","MINIPROGRAM_DEBUG_ENABLED","MINIPROGRAM_ISOLATE_CONTEXT_DISABLED","MINIPROGRAM_PRIVATE_API_DECLARED","MINIPROGRAM_PERMISSION_DECLARATIONS"}{
+		if !codes[code]{t.Errorf("expected %s observation, got %v",code,codes)}
+	}
+}
+
 func TestReviewLLMConfigurationSelfGeneratedDataset(t *testing.T) {
 	input := []byte(`{
 		"provider":"local",
