@@ -27,37 +27,37 @@ var miniProgramSourceRules = []struct {
 	{
 		code: "MINIPROGRAM_DYNAMIC_CODE_EXECUTION",
 		observation: "Source contains eval or dynamic Function construction; verify whether untrusted input can reach this execution sink.",
-		pattern: regexp.MustCompile(`(?i)\\beval\\s*\\(|\\bnew\\s+Function\\s*\\(`),
+		pattern: regexp.MustCompile(`(?i)\beval\s*\(|\bnew\s+Function\s*\(`),
 	},
 	{
 		code: "MINIPROGRAM_POSSIBLE_HARDCODED_CREDENTIAL",
 		observation: "Source contains a credential-like key assigned a string literal. The value is deliberately withheld; verify secret management and rotation.",
-		pattern: regexp.MustCompile(`(?i)\\b(?:appsecret|api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key)\\b\\s*[:=]\\s*["'][^"'\\r\\n]{8,}["']`),
+		pattern: regexp.MustCompile(`(?i)\b(?:appsecret|api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key)\b\s*[:=]\s*["'][^"'\r\n]{8,}["']`),
 	},
 	{
 		code: "MINIPROGRAM_UNSAFE_HTML_SINK",
 		observation: "Source assigns to innerHTML or outerHTML; trace the value source and required output encoding.",
-		pattern: regexp.MustCompile(`(?i)\\b(?:innerHTML|outerHTML)\\s*=`),
+		pattern: regexp.MustCompile(`(?i)\b(?:innerHTML|outerHTML)\s*=`),
 	},
 	{
 		code: "MINIPROGRAM_DEBUGGER_STATEMENT",
 		observation: "Source contains a debugger statement; verify production build removal.",
-		pattern: regexp.MustCompile(`(?i)\\bdebugger\\s*;?`),
+		pattern: regexp.MustCompile(`(?i)\bdebugger\s*;?`),
 	},
 	{
 		code: "MINIPROGRAM_PLAINTEXT_HTTP_LITERAL",
 		observation: "Source contains an HTTP URL literal; verify whether the endpoint carries sensitive data and can use HTTPS.",
-		pattern: regexp.MustCompile(`(?i)https?://[^\\s"'<>]+`),
+		pattern: regexp.MustCompile(`(?i)https?://[^\s"'<>]+`),
 	},
 	{
 		code: "MINIPROGRAM_WEBVIEW_COMPONENT",
 		observation: "WXML source declares a WebView component; review allowed domains, navigation restrictions and message bridging.",
-		pattern: regexp.MustCompile(`(?is)<web-view\\b`),
+		pattern: regexp.MustCompile(`(?is)<web-view\b`),
 	},
 	{
 		code: "MINIPROGRAM_WX_REQUEST_USAGE",
 		observation: "Source invokes wx.request; inventory the destination and authentication requirements using the supplied source and project configuration.",
-		pattern: regexp.MustCompile(`(?i)\\bwx\\s*\\.\\s*request\\s*\\(`),
+		pattern: regexp.MustCompile(`(?i)\bwx\s*\.\s*request\s*\(`),
 	},
 }
 
