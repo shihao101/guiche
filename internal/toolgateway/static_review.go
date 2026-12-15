@@ -333,8 +333,13 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			if containsStringFragment(value, []string{
 				"iam:passrole", "iam:attachuserpolicy", "iam:putuserpolicy",
 				"iam:attachrolepolicy", "iam:putrolepolicy", "iam:createpolicyversion",
-				"iam:setdefaultpolicyversion", "iam:updat assumerolepolicy",
+				"iam:setdefaultpolicyversion",
 				"iam:updateassumerolepolicy", "iam:createaccesskey", "iam:createloginprofile",
+				"iam:createserviceSpecificCredential", "iam:createloginprofile",
+				"iam.serviceaccounts.setiampolicy", "iam.serviceaccounts.keys.create",
+				"resourcemanager.projects.setiampolicy",
+				"microsoft.authorization/roleassignments/write",
+				"microsoft.authorization/roledefinitions/write",
 				"sts:assumerole",
 			}) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "CLOUD_IAM_PRIVILEGE_ESCALATION_ACTION", "observation": "IAM policy includes an action commonly used to change identity permissions, create credentials, pass roles or assume another role; trace the effective resource, conditions and trust relationship."})
@@ -1018,6 +1023,8 @@ func containsHighPrivilegeRole(value any) bool {
 	return containsStringFragment(value, []string{
 		"roles/owner", "roles/editor", "administratoraccess", "poweruseraccess",
 		"cluster-admin", "roles/contributor", "/contributor",
+		"roles/iam.serviceaccounttokencreator", "roles/iam.serviceaccountuser",
+		"roles/iam.serviceaccountkeyadmin",
 		"useraccessadministrator", "user access administrator",
 		"8e3af657-a8ff-443c-a75c-2fe8c4bcb635", // Azure built-in Owner
 		"b24988ac-6180-42a0-ab88-20f7382dd24c", // Azure built-in Contributor
