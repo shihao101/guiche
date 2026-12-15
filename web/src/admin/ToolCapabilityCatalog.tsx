@@ -79,7 +79,7 @@ export function ToolCapabilityCatalog() {
       setNotice("Executor 已完成镜像校验和健康检查，部署状态已持久化。");
       await load();
     }catch(reason){const message=reason instanceof Error?reason.message:"Tool 部署失败";await load();setError(message);}
-    finally{setDeploymentBusy(current=>({...current,[versionID]:false}));}
+    finally{setDeploymentBusy(current=>({...current,[tool.version_id!]:false}));}
   };
   const uninstallTool=async(tool:Tool,versionID=tool.version_id)=>{
     if(!versionID||deploymentBusy[versionID])return;
