@@ -1517,4 +1517,25 @@ func TestPostgres18WorkerInstanceRegistryMultiInstanceLifecycle(t *testing.T) {
 			t.Fatalf("worker B lifecycle=%+v, want STOPPED",item)
 		}
 	}
+	evidenceRepository, err := evidence.NewPostgresRepository(pool)
+	if err != nil { t.Fatal(err) }
+	evidenceService, err := evidence.NewService(evidenceRepository)
+	if err != nil { t.Fatal(err) }
+	builtinRegistry, err := toolgateway.NewBuiltinRegistry(evidenceService,pool)
+	if err != nil { t.Fatalf("initialize built-in Tool Registry: %v",err) }
+	toolService, err := toolgateway.NewService(pool,evidenceService,policy.NewEngine("policy-v1",nil),builtinRegistry)
+	if err != nil { t.Fatal(err) }
+	catalog, err := toolService.ListCapabilityCatalog(ctx)
+	if err != nil { t.Fatalf("read persisted capability catalog: %v",err) }
+	if len(catalog)<9 { t.Fatalf("capability catalog count=%d, want at least 9 seeded capabilities",len(catalog)) }
+	foundAPISchema:=false
+	for _, capability := range catalog {
+		if capability.CapabilityKey=="api.schema_review" {
+			foundAPISchema=true
+			if capability.ToolKey!="builtin.api.schema_review" || !capability.HandlerAvailable || !capability.Enabled {
+				t.Fatalf("API schema capability mapping=%+v, want enabled registered static-review handler",capability)
+			}
+		}
+	}
+	if !foundAPISchema { t.Fatal("API schema capability missing from persisted catalog") }
 }
