@@ -215,6 +215,16 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 	return messages,nil
 }
 
+func (w *AgentTaskWorker) nackAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage, code, summary string) {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok { return }
+	for _, message := range messages {
+		if err := repository.NackAgentMessage(ctx, task.Run.ProjectID, task.Run.ID, message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration, code, safeSummary(summary)); err != nil {
+			w.logger.WarnContext(ctx, "failed to schedule Agent message retry", "message_id", message.ID, "error", err)
+		}
+	}
+}
+
 func (w *AgentTaskWorker) acknowledgeAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) []string {
 	repository, ok := w.repository.(agentDelegationRuntimeRepository)
 	if !ok { return nil }
