@@ -189,6 +189,61 @@ func TestReviewCloudConfigurationSelfGeneratedDataset(t *testing.T) {
 	}
 }
 
+func TestReviewCloudConfigurationParsesKubernetesMultiDocumentYAML(t *testing.T) {
+	input:=[]byte(`apiVersion: v1
+kind: Pod
+metadata:
+  name: risky-workload
+spec:
+  hostNetwork: true
+  containers:
+    - name: app
+      securityContext:
+        privileged: true
+        allowPrivilegeEscalation: true
+        runAsUser: 0
+        capabilities:
+          add: ["SYS_ADMIN", "NET_ADMIN"]
+      volumeMounts:
+        - name: host-config
+          mountPath: /host
+  volumes:
+    - name: host-config
+      hostPath:
+        path: /etc
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: broad-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: Group
+    name: system:unauthenticated
+`)
+	result,err:=reviewCloudConfiguration(input)
+	if err!=nil{t.Fatalf("reviewCloudConfiguration YAML: %v",err)}
+	if result["document_count"]!=2{t.Fatalf("YAML document count = %#v",result["document_count"])}
+	observations,ok:=result["observations"].([]map[string]string)
+	if !ok{t.Fatalf("unexpected cloud observation type: %T",result["observations"])}
+	categories:=make(map[string]bool);for _,item:=range observations{categories[item["category"]]=true}
+	for _,category:=range []string{"HOST_NETWORK","PRIVILEGED_CONTAINER","PRIVILEGE_ESCALATION_ALLOWED","CONTAINER_RUNS_AS_ROOT","HIGH_RISK_LINUX_CAPABILITY","HOST_PATH_MOUNT","CLUSTER_ADMIN_BINDING","PUBLIC_IDENTITY_BINDING"}{
+		if !categories[category]{t.Errorf("expected Kubernetes YAML observation %s; got %v",category,categories)}
+	}
+}
+
+func TestDecodeStructuredDocumentsEnforcesDocumentAndByteLimits(t *testing.T) {
+	if _,err:=decodeStructuredDocuments([]byte("a: 1\n---\nb: 2\n---\nc: 3"),2,1024);err==nil{
+		t.Fatal("YAML document count limit was not enforced")
+	}
+	if _,err:=decodeStructuredDocuments([]byte(strings.Repeat("x",2049)),10,2048);err==nil{
+		t.Fatal("structured input byte limit was not enforced")
+	}
+}
+
 func TestReviewMiniProgramSelfGeneratedDataset(t *testing.T) {
 	input := []byte(`{
 		"pages":["pages/index/index","pages/profile/profile"],
