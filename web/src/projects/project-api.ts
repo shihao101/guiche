@@ -682,3 +682,14 @@ export function projectActivityStreamURL(projectID: string, afterSequence = 0): 
   return "/api/v1/projects/" + encodeURIComponent(projectID) +
     "/events/stream?after=" + encodeURIComponent(String(afterSequence));
 }
+
+
+export async function cancelRuntimeDelegation(
+  projectID: string, runID: string, delegationID: string, reason: string,
+): Promise<void> {
+  await request<{ delegation_id: string; status: string }>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" +
+      encodeURIComponent(runID) + "/delegations/" + encodeURIComponent(delegationID) + "/cancel",
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
