@@ -229,6 +229,15 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		return err
 	}
 
+	if collaboration, ok := w.repository.(agentDelegationRepository); ok {
+		roles, roleErr := collaboration.ListAvailableDelegationProfiles(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, taskContext.Task.Domain, taskContext.AgentAllowedCapabilities)
+		if roleErr != nil {
+			w.logger.WarnContext(ctx, "delegated Agent Definition discovery unavailable", slog.String("task_id", lease.TaskID), slog.Any("error", roleErr))
+		} else {
+			taskContext.AvailableAgentRoles = roles
+		}
+	}
+
 	skillGuidance := ""
 	if len(taskContext.AllowedSkills) > 0 && w.skills == nil {
 		err := errors.New("Agent Profile declares Skills but Skill Runtime is unavailable")
