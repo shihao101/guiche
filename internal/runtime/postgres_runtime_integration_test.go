@@ -518,18 +518,30 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if childBudgetCount != 1 { t.Fatal("delegated child Task did not receive its bounded resource budget") }
-	if _, err := pool.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", acceptedDelegation.ChildTaskID, createdProject.ID); err != nil {
-		t.Fatalf("cancel integration-only delegated child Task: %v", err)
+	childLease, err := repository.ClaimNextTask(ctx, "agent-worker-child", 30)
+	if err != nil || childLease == nil || childLease.TaskID != acceptedDelegation.ChildTaskID {
+		t.Fatalf("claim delegated child Task: lease=%+v error=%v", childLease, err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", delegation.ID, createdProject.ID); err != nil {
-		t.Fatalf("close integration-only delegated child: %v", err)
+	if childLease.ParentAgentRunID != secondAgentLease.AgentRunID {
+		t.Fatalf("delegated child Agent Run parent = %s, want %s", childLease.ParentAgentRunID, secondAgentLease.AgentRunID)
+	}
+	var persistedParentAgentRunID, persistedChildAgentRunID string
+	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
+	if persistedParentAgentRunID != secondAgentLease.AgentRunID || persistedChildAgentRunID != childLease.AgentRunID {
+		t.Fatalf("delegation lineage was not persisted: parent=%s child=%s", persistedParentAgentRunID, persistedChildAgentRunID)
+	}
+	relatedAgents, err := repository.ListRelatedAgentRuns(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
+	if err != nil || !containsRelatedAgentRun(relatedAgents, childLease.AgentRunID) {
+		t.Fatalf("parent Agent could not discover its delegated child: related=%+v error=%v", relatedAgents, err)
 	}
 
 	correlationID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	messageInput := AgentMessageInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
-		SenderAgentRunID: firstAgentLease.AgentRunID, ReceiverAgentRunID: secondAgentLease.AgentRunID,
+		SenderAgentRunID: childLease.AgentRunID, ReceiverAgentRunID: secondAgentLease.AgentRunID,
+		DelegationID: delegation.ID,
 		MessageType: AgentMessageProgressUpdate, CorrelationID: correlationID,
 		ContentSchema: "agent_message_v1",
 		Content: json.RawMessage(`{"summary":"The prior lease observed a schema parsing limitation.","evidence_refs":["integration-evidence-1"]}`),
@@ -553,6 +565,14 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || len(inbox) != 0 {
 		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
 	}
+	cleanupTx, err := pool.Begin(ctx)
+	if err != nil { t.Fatal(err) }
+	if err := releaseAgentConcurrencyInTx(ctx, cleanupTx, run.ID, createdProject.ID, childLease.AgentRunID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatalf("release integration child concurrency: %v", err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_runs SET status='CANCELLED',completed_at=NOW() WHERE id=$1 AND project_id=$2", childLease.AgentRunID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", delegation.ID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "DELETE FROM task_leases WHERE task_id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if err := cleanupTx.Commit(ctx); err != nil { t.Fatalf("commit integration child cleanup: %v", err) }
 
 	checkpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: secondAgentLease.TaskID,
@@ -737,8 +757,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, run.ID).Scan(&agentCountUsed, &concurrencyReserved); err != nil {
 		t.Fatal(err)
 	}
-	if agentCountUsed != 2 || concurrencyReserved != 0 {
-		t.Fatalf("Agent count/concurrency budget = %d/%d, want 2/0", agentCountUsed, concurrencyReserved)
+	if agentCountUsed != 3 || concurrencyReserved != 0 {
+		t.Fatalf("Agent count/concurrency budget = %d/%d, want 3/0 after one delegated child", agentCountUsed, concurrencyReserved)
 	}
 	runAfterAgents, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
 	if err != nil || runAfterAgents.Status != RunQueued {
@@ -823,5 +843,10 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 
 func containsAgentDelegationRole(roles []AgentDelegationProfile, name string) bool {
 	for _, role := range roles { if role.Name == name { return true } }
+	return false
+}
+
+func containsRelatedAgentRun(agents []AgentRelatedRun, id string) bool {
+	for _, agent := range agents { if agent.AgentRunID == id { return true } }
 	return false
 }
