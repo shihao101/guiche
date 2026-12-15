@@ -381,14 +381,42 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		}
 		startDecisionRound = state.DecisionRound + 1
 		if state.DecisionRound >= maxIterations { iterationLimitReached = true }
-		if len(pendingDelegationIDs) > 0 {
-			if err := w.waitForAgentDelegations(ctx, lease, taskContext, pendingDelegationIDs, &toolResults, &blocked); err != nil {
-				if ctx.Err() != nil { _ = w.repository.FailTask(context.Background(), lease, "AGENT_RESUME_DELEGATION_WAIT_FAILED", err.Error()); return err }
-				blocked = appendUnique(blocked, "Prior delegated Agent results could not be restored: "+safeSummary(err.Error()))
+	}
+
+	if lease.ResumeFromAgentRunID != "" {
+		if collaboration, ok := w.repository.(agentDelegationRuntimeRepository); ok {
+			items, listErr := collaboration.ListAgentDelegationsForParent(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
+			if listErr != nil {
+				blocked = appendUnique(blocked, "Prior Agent delegation state could not be loaded: "+safeSummary(listErr.Error()))
+			} else {
+				for _, item := range items {
+					switch item.Status {
+					case "PROPOSED":
+						accepted, acceptErr := collaboration.AcceptAgentDelegation(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, item.ID)
+						if acceptErr != nil {
+							_ = collaboration.RejectAgentDelegation(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, item.ID, safeSummary(acceptErr.Error()))
+							blocked = appendUnique(blocked, "An interrupted Agent delegation could not be accepted: "+safeSummary(acceptErr.Error()))
+							continue
+						}
+						pendingDelegationIDs = appendUnique(pendingDelegationIDs, accepted.ID)
+					case "ACCEPTED", "QUEUED", "RUNNING":
+						pendingDelegationIDs = appendUnique(pendingDelegationIDs, item.ID)
+					case "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "REJECTED":
+						appendDelegationResult(&toolResults, &blocked, item)
+					}
+				}
 			}
-			pendingDelegationIDs = nil
 		}
-		if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", state.DecisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+	}
+	if len(pendingDelegationIDs) > 0 {
+		if err := w.waitForAgentDelegations(ctx, lease, taskContext, pendingDelegationIDs, &toolResults, &blocked); err != nil {
+			if ctx.Err() != nil { _ = w.repository.FailTask(context.Background(), lease, "AGENT_RESUME_DELEGATION_WAIT_FAILED", err.Error()); return err }
+			blocked = appendUnique(blocked, "Prior delegated Agent results could not be restored: "+safeSummary(err.Error()))
+		}
+		pendingDelegationIDs = nil
+	}
+	if taskContext.ResumeCheckpoint != nil {
+		if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", taskContext.ResumeCheckpoint.CurrentTurn, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
 			blocked = appendUnique(blocked, "Resumed Agent checkpoint could not be persisted: "+safeSummary(err.Error()))
 		}
 	}
