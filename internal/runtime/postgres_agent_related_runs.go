@@ -10,25 +10,49 @@ func (r *PostgresRepository) ListRelatedAgentRuns(ctx context.Context, projectID
 		return nil, ErrAgentCollaborationInvalid
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT related.id::text,profile.name,task.title,related.status
-		FROM agent_runs current
-		JOIN agent_runs related
-		  ON related.project_id=current.project_id
-		 AND related.runtime_run_id=current.runtime_run_id
-		 AND related.id<>current.id
+		WITH RECURSIVE current_lineage(id,depth) AS (
+			SELECT id,0 FROM agent_runs
+			WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
+			UNION ALL
+			SELECT previous.id,current_lineage.depth+1
+			FROM agent_runs current
+			JOIN current_lineage ON current.id=current_lineage.id
+			JOIN agent_runs previous ON previous.id=current.resumes_agent_run_id
+			WHERE previous.project_id=$2 AND previous.runtime_run_id=$3 AND current_lineage.depth<8
+		),
+		related_roots(id) AS (
+			SELECT current.parent_agent_run_id
+			FROM agent_runs current
+			JOIN current_lineage ON current.id=current_lineage.id
+			WHERE current.parent_agent_run_id IS NOT NULL
+			UNION
+			SELECT child.id
+			FROM agent_runs child
+			WHERE child.parent_agent_run_id IN (SELECT id FROM current_lineage)
+			UNION
+			SELECT sibling.id
+			FROM agent_runs current
+			JOIN current_lineage ON current.id=current_lineage.id
+			JOIN agent_runs sibling ON sibling.parent_agent_run_id=current.parent_agent_run_id
+			WHERE current.parent_agent_run_id IS NOT NULL
+		),
+		related_lineage(id,depth) AS (
+			SELECT id,0 FROM related_roots WHERE id IS NOT NULL
+			UNION ALL
+			SELECT resumed.id,related_lineage.depth+1
+			FROM agent_runs resumed
+			JOIN related_lineage ON resumed.resumes_agent_run_id=related_lineage.id
+			WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3 AND related_lineage.depth<8
+		)
+		SELECT DISTINCT related.id::text,profile.name,task.title,related.status
+		FROM related_lineage
+		JOIN agent_runs related ON related.id=related_lineage.id
 		JOIN agent_profiles profile ON profile.id=related.agent_profile_id
 		JOIN tasks task ON task.id=related.task_id AND task.project_id=related.project_id
-		WHERE current.id=$1 AND current.project_id=$2 AND current.runtime_run_id=$3
-		  AND (
-			related.id=current.parent_agent_run_id
-			OR related.id=current.resumes_agent_run_id
-			OR related.parent_agent_run_id=current.id
-			OR related.parent_agent_run_id=current.resumes_agent_run_id
-			OR related.resumes_agent_run_id=current.parent_agent_run_id
-			OR (current.parent_agent_run_id IS NOT NULL AND related.parent_agent_run_id=current.parent_agent_run_id)
-		  )
-		ORDER BY related.created_at,related.id
+		WHERE related.id NOT IN (SELECT id FROM current_lineage)
+		ORDER BY related.id
 		LIMIT 20
+
 	`, agentRunID, projectID, runtimeRunID)
 	if err != nil { return nil, fmt.Errorf("list related Agent Executions: %w", err) }
 	defer rows.Close()
