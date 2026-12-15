@@ -197,3 +197,134 @@
   .asset-inventory-row { align-items:flex-start; flex-direction:column; }
   .asset-inventory-meta { align-items:flex-start; flex-direction:row; flex-wrap:wrap; }
 }
+
+.runtime-run-manager {
+  margin-top: 22px;
+  padding: 20px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, .2));
+  border-radius: 14px;
+  background: var(--surface-raised, rgba(255, 255, 255, .025));
+}
+.runtime-run-heading,
+.runtime-run-start-footer,
+.runtime-run-list-heading,
+.runtime-run-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.runtime-run-heading > div,
+.runtime-run-row-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.runtime-run-heading strong,
+.runtime-run-list-heading strong {
+  font-size: 14px;
+}
+.runtime-run-heading span,
+.runtime-run-row-main span,
+.runtime-run-start-footer small,
+.runtime-run-list-heading span {
+  color: var(--text-muted, #9299a8);
+  font-size: 12px;
+}
+.runtime-run-start {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--surface-muted, rgba(148, 163, 184, .06));
+}
+.runtime-run-start label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.runtime-run-start textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, .24));
+  border-radius: 8px;
+  padding: 12px;
+  color: inherit;
+  background: var(--surface-base, transparent);
+  font: inherit;
+}
+.runtime-run-start-footer {
+  align-items: flex-end;
+}
+.runtime-run-list-heading {
+  margin: 20px 0 10px;
+}
+.runtime-run-list {
+  display: grid;
+  gap: 8px;
+}
+.runtime-run-row {
+  align-items: flex-start;
+  padding: 13px 0;
+  border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, .15));
+}
+.runtime-run-row-main strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+}
+.runtime-run-row-main code {
+  overflow-wrap: anywhere;
+  color: var(--text-muted, #9299a8);
+  font-size: 10px;
+}
+.runtime-run-status {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 5px 9px;
+  background: var(--surface-muted, rgba(148, 163, 184, .1));
+  font-size: 11px;
+  white-space: nowrap;
+}
+.runtime-run-status-running,
+.runtime-run-status-planning,
+.runtime-run-status-initializing,
+.runtime-run-status-queued {
+  color: var(--accent, #83b9ff);
+}
+.runtime-run-status-failed,
+.runtime-run-status-budget_exhausted {
+  color: var(--danger, #ef8585);
+}
+.runtime-run-status-succeeded {
+  color: var(--success, #74c69d);
+}
+.runtime-run-empty,
+.runtime-run-error,
+.runtime-run-notice {
+  padding: 14px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.runtime-run-empty {
+  color: var(--text-muted, #9299a8);
+  background: var(--surface-muted, rgba(148, 163, 184, .05));
+}
+.runtime-run-error,
+.runtime-run-error-summary {
+  color: var(--danger, #ef8585);
+}
+.runtime-run-notice {
+  margin-top: 10px;
+  color: var(--success, #74c69d);
+  background: var(--surface-muted, rgba(148, 163, 184, .05));
+}
+.runtime-run-error {
+  margin-top: 10px;
+  background: var(--surface-muted, rgba(148, 163, 184, .05));
+}
+@media (max-width: 680px) {
+  .runtime-run-manager { padding: 14px; }
+  .runtime-run-start-footer { align-items: stretch; flex-direction: column; }
+  .runtime-run-row { flex-direction: column; }
+}
