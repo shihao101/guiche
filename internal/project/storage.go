@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"crypto/rand"
+	"encoding/hex"
+	"io"
 )
 
 var (
@@ -59,6 +63,152 @@ func NewStorageManager(allowedRoots []string) (*StorageManager, error) {
 		canonicalRoots = append(canonicalRoots, canonical)
 	}
 	return &StorageManager{allowedRoots: deduplicatePaths(canonicalRoots)}, nil
+}
+
+
+var (
+	ErrStorageFileExists = errors.New("project storage artifact already exists")
+	ErrStorageFileTooLarge = errors.New("project storage artifact exceeds the read limit")
+)
+
+// WriteAtomic stores a project file using a same-filesystem staging file and
+// an atomic rename. The database-provided device/inode identity is checked
+// before any write so a replaced project directory cannot be used.
+func (m *StorageManager) WriteAtomic(identity StorageIdentity, relativeKey string, data []byte) error {
+	root, key, err := m.validateStorageKey(identity, relativeKey)
+	if err != nil { return err }
+	parts := strings.Split(key, "/")
+	if len(parts) < 2 { return ErrInvalidStoragePath }
+	if err := ensureSafeDirectories(root, parts[:len(parts)-1]); err != nil { return err }
+	if err := ensureSafeDirectories(root, []string{".staging"}); err != nil { return err }
+	stageName, err := randomStorageName()
+	if err != nil { return err }
+	stagePath := filepath.Join(root, ".staging", stageName+".tmp")
+	stage, err := os.OpenFile(stagePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil { return fmt.Errorf("create project artifact staging file: %w", err) }
+	_, writeErr := stage.Write(data)
+	if writeErr == nil { writeErr = stage.Sync() }
+	closeErr := stage.Close()
+	if writeErr != nil { _ = os.Remove(stagePath); return fmt.Errorf("write project artifact staging file: %w", writeErr) }
+	if closeErr != nil { _ = os.Remove(stagePath); return fmt.Errorf("close project artifact staging file: %w", closeErr) }
+	if err := m.verifyStorageIdentity(identity, root); err != nil { _ = os.Remove(stagePath); return err }
+	destination := filepath.Join(append([]string{root}, parts...)...)
+	if info, statErr := os.Lstat(destination); statErr == nil {
+		_ = os.Remove(stagePath)
+		if info.Mode()&os.ModeSymlink != 0 { return ErrInvalidStoragePath }
+		return ErrStorageFileExists
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		_ = os.Remove(stagePath); return statErr
+	}
+	if err := os.Rename(stagePath, destination); err != nil {
+		_ = os.Remove(stagePath)
+		return fmt.Errorf("atomically publish project artifact: %w", err)
+	}
+	directory, err := os.Open(filepath.Dir(destination))
+	if err != nil { return fmt.Errorf("open artifact directory for sync: %w", err) }
+	syncErr := directory.Sync()
+	closeErr = directory.Close()
+	if syncErr != nil { return fmt.Errorf("sync artifact directory: %w", syncErr) }
+	if closeErr != nil { return fmt.Errorf("close artifact directory: %w", closeErr) }
+	return nil
+}
+
+// ReadFile opens a regular project file without following a final symlink and
+// enforces a caller-provided maximum size before returning its bytes.
+func (m *StorageManager) ReadFile(identity StorageIdentity, relativeKey string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 { return nil, ErrStorageFileTooLarge }
+	root, key, err := m.validateStorageKey(identity, relativeKey)
+	if err != nil { return nil, err }
+	parts := strings.Split(key, "/")
+	if err := verifySafePath(root, parts); err != nil { return nil, err }
+	path := filepath.Join(append([]string{root}, parts...)...)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil { return nil, err }
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !opened.Mode().IsRegular() { return nil, ErrInvalidStoragePath }
+	before, err := os.Lstat(path)
+	if err != nil || !os.SameFile(before, opened) { return nil, ErrInvalidStoragePath }
+	if opened.Size() > maxBytes { return nil, ErrStorageFileTooLarge }
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil { return nil, fmt.Errorf("read project artifact: %w", err) }
+	if int64(len(data)) > maxBytes { return nil, ErrStorageFileTooLarge }
+	if err := m.verifyStorageIdentity(identity, root); err != nil { return nil, err }
+	return data, nil
+}
+
+func (m *StorageManager) RemoveFile(identity StorageIdentity, relativeKey string) error {
+	root, key, err := m.validateStorageKey(identity, relativeKey)
+	if err != nil { return err }
+	parts := strings.Split(key, "/")
+	if err := verifySafePath(root, parts); err != nil {
+		if errors.Is(err, os.ErrNotExist) { return nil }
+		return err
+	}
+	path := filepath.Join(append([]string{root}, parts...)...)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) { return nil }
+	if err != nil || !info.Mode().IsRegular() { return ErrInvalidStoragePath }
+	return os.Remove(path)
+}
+
+func (m *StorageManager) validateStorageKey(identity StorageIdentity, relativeKey string) (string, string, error) {
+	if m == nil || identity.RootPath == "" || identity.Inode == 0 ||
+		strings.TrimSpace(relativeKey) == "" || strings.ContainsAny(relativeKey, "\\:\x00") ||
+		filepath.IsAbs(relativeKey) { return "", "", ErrInvalidStoragePath }
+	key := strings.ReplaceAll(relativeKey, "\\", "/")
+	parts := strings.Split(key, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "~") { return "", "", ErrInvalidStoragePath }
+	}
+	root, err := filepath.Abs(filepath.Clean(identity.RootPath))
+	if err != nil || !m.isWithinAllowedRoot(root) { return "", "", ErrInvalidStoragePath }
+	if err := m.verifyStorageIdentity(identity, root); err != nil { return "", "", err }
+	return root, strings.Join(parts, "/"), nil
+}
+
+func (m *StorageManager) verifyStorageIdentity(identity StorageIdentity, root string) error {
+	current, err := identifyDirectory(root)
+	if err != nil || current.Device != identity.Device || current.Inode != identity.Inode || current.RootPath != identity.RootPath {
+		return ErrInvalidStoragePath
+	}
+	canonical, err := filepath.EvalSymlinks(root)
+	if err != nil || canonical != root { return ErrInvalidStoragePath }
+	return nil
+}
+
+func ensureSafeDirectories(root string, parts []string) error {
+	current := root
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "/\\:\x00") { return ErrInvalidStoragePath }
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			if err := os.Mkdir(current, 0o700); err != nil && !errors.Is(err, os.ErrExist) { return err }
+			info, err = os.Lstat(current)
+		}
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { return ErrInvalidStoragePath }
+	}
+	return nil
+}
+
+func verifySafePath(root string, parts []string) error {
+	current := root
+	for index, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "/\\:\x00") { return ErrInvalidStoragePath }
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil { return err }
+		if info.Mode()&os.ModeSymlink != 0 { return ErrInvalidStoragePath }
+		if index < len(parts)-1 && !info.IsDir() { return ErrInvalidStoragePath }
+	}
+	return nil
+}
+
+func randomStorageName() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil { return "", fmt.Errorf("generate project artifact staging name: %w", err) }
+	return hex.EncodeToString(raw[:]), nil
 }
 
 func (m *StorageManager) Create(projectID, name, description, requestedPath, createdAt string) (StorageIdentity, error) {
