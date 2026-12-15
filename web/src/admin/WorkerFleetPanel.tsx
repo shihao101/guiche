@@ -42,7 +42,11 @@ export function WorkerFleetPanel() {
       setError(reason instanceof Error?reason.message:"读取 Worker 实例状态失败。");
     } finally {setLoading(false);}
   },[]);
-  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{
+    void load();
+    const timer=window.setInterval(()=>void load(),10_000);
+    return ()=>window.clearInterval(timer);
+  },[load]);
   const healthy=items.filter(item=>item.status==="HEALTHY").length;
   const stale=items.filter(item=>item.status==="STALE"||item.status==="FAILED").length;
   return (
