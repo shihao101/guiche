@@ -19,8 +19,8 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 	if imageReference == "" {
 		t.Skip("GQ_DOCKER_TEST_IMAGE is not configured")
 	}
-	const socketPath = "/var/run/docker.sock"
-	if _, err := os.Stat(socketPath); err != nil {
+	const dockerSocketPath = "/var/run/docker.sock"
+	if _, err := os.Stat(dockerSocketPath); err != nil {
 		t.Fatalf("Docker Engine socket is unavailable: %v", err)
 	}
 	at := strings.LastIndex(imageReference, "@")
@@ -28,7 +28,7 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 		t.Fatalf("Docker test image must be digest-pinned: %q", imageReference)
 	}
 	digest := imageReference[at+1:]
-	engine, err := NewHTTPDockerEngine(socketPath)
+	engine, err := NewHTTPDockerEngine(dockerSocketPath)
 	if err != nil {
 		t.Fatalf("create production Docker Engine adapter: %v", err)
 	}
@@ -57,14 +57,18 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 		stopServer()
 		select {
 		case serverErr := <-serverDone:
-			if serverErr != nil { t.Errorf("Tool admin socket shutdown: %v", serverErr) }
+			if serverErr != nil {
+				t.Errorf("Tool admin socket shutdown: %v", serverErr)
+			}
 		case <-time.After(5 * time.Second):
 			t.Error("Tool admin socket did not stop")
 		}
 	})
 	waitForToolAdminSocket(t, socketPath)
 	adminClient, err := NewUnixToolAdminClient(socketPath)
-	if err != nil { t.Fatalf("create Tool admin Unix client: %v", err) }
+	if err != nil {
+		t.Fatalf("create Tool admin Unix client: %v", err)
+	}
 	installed := false
 	defer func() {
 		if installed {
