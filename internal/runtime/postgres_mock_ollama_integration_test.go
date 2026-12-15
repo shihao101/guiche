@@ -39,6 +39,7 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 				return
 			}
 			if len(request.Messages) < 2 || request.Stream {
+				t.Logf("mock Ollama rejected chat envelope: messages=%d stream=%v", len(request.Messages), request.Stream)
 				http.Error(w, "unexpected Ollama chat request", http.StatusBadRequest)
 				return
 			}
@@ -92,12 +93,14 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					} `json:"task"`
 				}
 				if err := json.Unmarshal([]byte(user), &payload); err != nil || len(payload.ExistingEvidence) == 0 || payload.DecisionRound < 1 {
+					t.Logf("mock Ollama rejected Agent context: decode_error=%v existing_evidence=%d decision_round=%d", err, len(payload.ExistingEvidence), payload.DecisionRound)
 					http.Error(w, "Agent plan context did not contain test Evidence or a decision round", http.StatusBadRequest)
 					return
 				}
 				var responseJSON []byte
 				if len(payload.PriorToolResults) > 0 {
 					if payload.PriorToolResults[0].Status != "COMPLETED" || payload.PriorToolResults[0].EvidenceID == "" {
+						t.Logf("mock Ollama rejected prior Tool Result: status=%q evidence_id=%q", payload.PriorToolResults[0].Status, payload.PriorToolResults[0].EvidenceID)
 						http.Error(w, "second Agent decision did not receive completed Tool Evidence", http.StatusBadRequest)
 						return
 					}
@@ -126,6 +129,7 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					} `json:"candidate_findings"`
 				} 
 				if err := json.Unmarshal([]byte(user), &payload); err != nil || len(payload.Candidates) != 1 || len(payload.Candidates[0].EvidenceIDs) == 0 {
+					t.Logf("mock Ollama rejected Finding Judge context: decode_error=%v candidates=%d first_evidence=%d", err, len(payload.Candidates), func() int { if len(payload.Candidates)>0{return len(payload.Candidates[0].EvidenceIDs)};return 0 }())
 					http.Error(w, "Finding Judge context did not contain one candidate with Evidence", http.StatusBadRequest)
 					return
 				}
@@ -157,6 +161,7 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 				if err := json.Unmarshal([]byte(user), &payload); err != nil || payload.Task.ID == "" ||
 					len(payload.ToolResults) == 0 || payload.ToolResults[0].EvidenceID == "" ||
 					len(payload.CoverageTestCases) < 2 {
+					t.Logf("mock Ollama rejected Evidence analysis context: decode_error=%v task_id=%q tool_results=%d first_evidence=%q coverage=%d", err, payload.Task.ID, len(payload.ToolResults), func() string { if len(payload.ToolResults)>0{return payload.ToolResults[0].EvidenceID};return "" }(), len(payload.CoverageTestCases))
 					http.Error(w, "Agent analysis context did not contain Tool Evidence", http.StatusBadRequest)
 					return
 				}
