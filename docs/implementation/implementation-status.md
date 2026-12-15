@@ -73,3 +73,12 @@
 - 工作台导航已接入项目空间、资产、测试运行、Agent 活动、漏洞/证据/覆盖和报告模块；工具与能力、系统管理未接入时明确显示未完成状态。
 - 右侧工作区由静态占位改为项目、资产、覆盖、测试运行和报告快捷入口。
 - CI Run #978（提交 `38c5a91`）的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。浏览器端全流程 E2E 仍未完成。
+
+## 2026-12-15 追加研发记录：Runtime 执行图谱可视化
+
+- 新增受项目读取权限保护的 `GET /api/v1/projects/{projectID}/runs/{runID}/execution`，先通过 `GetRun` 完成项目/Run 可见性校验，再读取该 Run 的执行快照。
+- Runtime 执行快照包含 Plan Revision、AI 计划摘要、Task 状态/目标/Capability/完成标准、Agent Execution、Agent Execution Steps、最新不可变 Checkpoint，以及 Parent/Child Delegation 关系。
+- 查询全部以 `project_id + runtime_run_id` 为边界；Agent Steps 与 Checkpoints 进一步按 Agent Run 和 Project 约束；列表均有上限。
+- Web Runtime Run 详情从原先仅显示状态和预算，扩展为计划修订、任务队列、Agent 步骤谱系、Tool Run / Model Invocation 引用、Checkpoint 和动态 Agent 委派视图；项目活动 SSE 触发时刷新已展开详情。
+- PostgreSQL 18 集成测试新增真实 Plan → Task → Agent Run → Checkpoint 快照断言，覆盖同时存在“有 Checkpoint”和“尚无 Checkpoint”的 Agent。
+- 本次代码已推送到 `integration/v1.0-consolidated`；CI 对最新提交的最终结果待确认。该视图属于真实执行记录可视化，不代表 Docker/Kali、六领域实战或完整 V1.0 已验收。
