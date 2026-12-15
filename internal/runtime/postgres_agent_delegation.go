@@ -196,12 +196,18 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		return AgentDelegation{}, fmt.Errorf("load existing child budget reservations: %w", err)
 	}
 	elapsedSeconds := int64(math.Max(0, time.Since(parentStartedAt).Seconds()))
+	// attempt_count includes the initial execution. Only attempts after the
+	// first consume the retry allowance.
+	retriesUsed := int64(0)
+	if attemptCount > 1 {
+		retriesUsed = attemptCount - 1
+	}
 	remaining := map[string]int64{
 		"max_duration_seconds": maxDuration - elapsedSeconds - reservedDuration,
 		"max_iterations": maxIterations - usedIterations - reservedIterations,
 		"max_tool_calls": maxToolCalls - usedToolCalls - reservedToolCalls,
 		"max_model_calls": maxModelCalls - usedModelCalls - reservedModelCalls,
-		"max_retries": maxRetries - attemptCount - reservedRetries,
+		"max_retries": maxRetries - retriesUsed - reservedRetries,
 		"max_concurrency": maxConcurrency - reservedConcurrency,
 		"max_output_bytes": maxOutputBytes - usedOutputBytes - reservedOutputBytes,
 	}
