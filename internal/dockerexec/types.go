@@ -40,12 +40,14 @@ type ExecutionInput struct {
 	TaskID            string
 	AgentRunID        string
 	ToolKey           string
+	Profile           string
 	Target            string
 	ResolvedIP        string
 }
 
 type ExecutionResult struct {
 	ToolKey     string
+	Profile     string
 	Target      string
 	ResolvedIP  string
 	ContainerID string
