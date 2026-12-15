@@ -27,6 +27,7 @@ import (
 	"github.com/shihao101/guiche/internal/platform/httpapi"
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/internal/reporting"
 )
 
 var (
@@ -165,11 +166,19 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	reportRepository, err := reporting.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	reportService, err := reporting.NewService(reportRepository, storageManager)
+	if err != nil {
+		return err
+	}
 
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {
