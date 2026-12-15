@@ -1,13 +1,18 @@
 ALTER TABLE findings
     ADD COLUMN fingerprint TEXT;
 
-UPDATE findings
+UPDATE findings AS finding
 SET fingerprint = md5(
     jsonb_build_array(
-        lower(btrim(domain)),
-        lower(btrim(vulnerability_category)),
-        lower(regexp_replace(btrim(title), '\s+', ' ', 'g')),
-        affected_assets
+        lower(btrim(finding.domain)),
+        lower(btrim(finding.vulnerability_category)),
+        lower(regexp_replace(btrim(finding.title), '\s+', ' ', 'g')),
+        (
+            SELECT COALESCE(jsonb_agg(asset ORDER BY asset COLLATE "C"), '[]'::jsonb)
+            FROM (
+                SELECT DISTINCT jsonb_array_elements_text(finding.affected_assets) AS asset
+            ) AS assets
+        )
     )::text
 );
 
