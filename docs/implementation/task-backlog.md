@@ -301,3 +301,14 @@
 - [x] PostgreSQL 18 集成测试断言当前版本包含在完整历史列表；真实 Go API Playwright E2E 展开版本历史并检查渲染。
 - [ ] 本次新增提交的最新 HEAD Go / Web / PostgreSQL 18 Actions 结果待完成；本阶段不等同于 Tool 镜像下载、签名校验、Kali 安装、运行时健康探测和回滚流水线。
 
+
+
+## 2026-12-15 Tool Healthcheck 与部署状态机语义修复
+
+- [x] 将 Executor Tool Healthcheck 拆为独立的管理 IPC 操作，不再复用 Install。
+- [x] Docker Engine 增加严格 Digest 的本地镜像检查；Healthcheck 不调用 EnsureImage，不触发镜像 Pull。
+- [x] PostgreSQL Migration 000037 增加 HEALTHCHECKING 状态及独立 HEALTHCHECK_REQUESTED / SUCCEEDED / FAILED 事件。
+- [x] API 部署服务以 Tool Version 行锁串行化 Healthcheck、Install 和 Uninstall；健康检查失败持久化 FAILED 和专属事件。
+- [x] 修正过期操作回收时旧状态丢失的问题，避免卸载/健康检查超时被误记为安装失败。
+- [x] Tool 管理页面识别服务端 INSTALLING / UNINSTALLING / HEALTHCHECKING，避免刷新页面后重复发起操作。
+- [ ] GitHub Actions Go / PostgreSQL 18 / Web / 真实 Docker IPC 健康检查验收；以本阶段最新 HEAD 的工作流结果为准。

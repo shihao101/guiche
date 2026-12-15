@@ -15,8 +15,9 @@ import (
 
 type fakeToolAdminOperations struct {
 	installedKey, installedVersion string
+	healthcheckedKey, healthcheckedVersion string
 	uninstalledKey, uninstalledVersion string
-	installErr, uninstallErr error
+	installErr, healthcheckErr, uninstallErr error
 }
 
 func (f *fakeToolAdminOperations) Install(_ context.Context, key, version string) (ToolDeploymentResult, error) {
@@ -24,6 +25,12 @@ func (f *fakeToolAdminOperations) Install(_ context.Context, key, version string
 	if f.installErr != nil { return ToolDeploymentResult{}, f.installErr }
 	return ToolDeploymentResult{ToolKey:key, Version:version, ImageVerified:true, Healthy:true}, nil
 }
+func (f *fakeToolAdminOperations) Healthcheck(_ context.Context, key, version string) (ToolDeploymentResult, error) {
+	f.healthcheckedKey, f.healthcheckedVersion = key, version
+	if f.healthcheckErr != nil { return ToolDeploymentResult{}, f.healthcheckErr }
+	return ToolDeploymentResult{ToolKey:key, Version:version, ImageVerified:true, Healthy:true}, nil
+}
+
 func (f *fakeToolAdminOperations) Uninstall(_ context.Context, key, version string) error {
 	f.uninstalledKey, f.uninstalledVersion = key, version
 	return f.uninstallErr
@@ -53,6 +60,10 @@ func TestToolAdminSocketUsesManifestKeyedInstallAndUninstallProtocol(t *testing.
 	if err != nil { t.Fatalf("Install() error = %v", err) }
 	if !result.Healthy || !result.ImageVerified || ops.installedKey != "builtin.kali.nmap_tcp_fingerprint" || ops.installedVersion != "1.0.0" {
 		t.Fatalf("unexpected install result/arguments: result=%#v ops=%#v", result, ops)
+	}
+	health, err := client.Healthcheck(context.Background(), "builtin.kali.nmap_tcp_fingerprint", "1.0.0")
+	if err != nil || !health.Healthy || ops.healthcheckedKey != ops.installedKey || ops.healthcheckedVersion != ops.installedVersion {
+		t.Fatalf("Healthcheck() did not use dedicated admin operation: result=%#v err=%v ops=%#v", health, err, ops)
 	}
 	if err := client.Uninstall(context.Background(), "builtin.kali.nmap_tcp_fingerprint", "1.0.0"); err != nil {
 		t.Fatalf("Uninstall() error = %v", err)

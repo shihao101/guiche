@@ -146,6 +146,24 @@ func (e *HTTPDockerEngine) EnsureNetwork(ctx context.Context,name string) error 
 	return nil
 }
 
+// InspectImage verifies that the exact digest-pinned image is already present
+// on this Docker daemon. Unlike EnsureImage, it never pulls or mutates daemon state.
+func (e *HTTPDockerEngine) InspectImage(ctx context.Context, reference string) error {
+	if strings.TrimSpace(reference) != reference || !digestPattern.MatchString(reference) {
+		return ErrInvalidConfig
+	}
+	endpoint := "/images/" + url.PathEscape(reference) + "/json"
+	var image struct {
+		ID string `json:"Id"`
+		RepoDigests []string `json:"RepoDigests"`
+	}
+	if err := e.doJSON(ctx, http.MethodGet, endpoint, nil, &image); err != nil {
+		return fmt.Errorf("inspect locally installed digest-pinned Tool image: %w", err)
+	}
+	if image.ID == "" { return errors.New("Docker image inspection returned an empty image ID") }
+	for _, digest := range image.RepoDigests { if digest == reference { return nil } }
+	return errors.New("Docker image RepoDigests do not contain the requested immutable digest")
+}
 func (e *HTTPDockerEngine) EnsureImage(ctx context.Context,reference string) error {
 	endpoint:="/images/"+url.PathEscape(reference)+"/json"
 	var image struct{ID string `json:"Id"`; RepoDigests []string `json:"RepoDigests"`}

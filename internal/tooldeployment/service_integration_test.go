@@ -25,6 +25,10 @@ type deploymentExecutorFake struct {
 	installCalls []string
 	uninstallCalls []string
 	installResult dockerexec.ToolDeploymentResult
+	healthcheckCalls []string
+	healthcheckErr error
+	healthcheckStarted chan struct{}
+	healthcheckRelease chan struct{}
 	installErr error
 	uninstallErr error
 	installStarted chan struct{}
@@ -44,6 +48,17 @@ func (f *deploymentExecutorFake) Install(ctx context.Context,key,version string)
 	if cancelInstall!=nil { cancelInstall(); return dockerexec.ToolDeploymentResult{},context.Canceled }
 	return result,err
 }
+func (f *deploymentExecutorFake) Healthcheck(ctx context.Context, key, version string) (dockerexec.ToolDeploymentResult, error) {
+	f.mu.Lock()
+	f.healthcheckCalls = append(f.healthcheckCalls, key+"@"+version)
+	started, release := f.healthcheckStarted, f.healthcheckRelease
+	result, operationErr := f.installResult, f.healthcheckErr
+	f.mu.Unlock()
+	if started != nil { select { case started <- struct{}{}: default: } }
+	if release != nil { select { case <-release: case <-ctx.Done(): return dockerexec.ToolDeploymentResult{}, ctx.Err() } }
+	return result, operationErr
+}
+
 func (f *deploymentExecutorFake) Uninstall(_ context.Context,key,version string)error {
 	f.mu.Lock();defer f.mu.Unlock()
 	f.uninstallCalls=append(f.uninstallCalls,key+"@"+version)
@@ -156,6 +171,8 @@ func TestDeploymentServiceInstallUpgradeHealthcheckAndUninstall(t *testing.T) {
 	health,err:=f.service.Healthcheck(ctx,f.toolID,f.oldVersionID,testActorID)
 	if err!=nil{t.Fatalf("Healthcheck installed Tool Version: %v",err)}
 	if health.Status!="INSTALLED"||f.eventCount(t,f.oldVersionID)!=4{t.Fatalf("healthcheck did not persist a new verified run: %+v",health)}
+	f.executor.mu.Lock(); healthCalls:=len(f.executor.healthcheckCalls); installCalls:=len(f.executor.installCalls); f.executor.mu.Unlock()
+	if healthCalls!=1||installCalls!=1{t.Fatalf("healthcheck must use dedicated Executor call: health=%d install=%d",healthCalls,installCalls)}
 	f.setNewVersionActive(t)
 	upgraded,err:=f.service.Upgrade(ctx,f.toolID,f.newVersionID,testActorID)
 	if err!=nil{t.Fatalf("Upgrade Tool Version: %v",err)}
@@ -185,6 +202,20 @@ func TestDeploymentServicePersistsExecutorFailureAndRejectsMismatchedManifestEvi
 	if err==nil||!strings.Contains(err.Error(),"does not match")||f.status(t,f.oldVersionID)!="FAILED"{
 		t.Fatalf("mismatched Executor manifest evidence was accepted or not persisted: err=%v status=%s",err,f.status(t,f.oldVersionID))
 	}
+}
+
+func TestDeploymentServiceHealthcheckFailurePersistsDedicatedEvent(t *testing.T) {
+	f:=newDeploymentFixture(t)
+	ctx:=context.Background()
+	if _,err:=f.service.Install(ctx,f.toolID,f.oldVersionID,testActorID);err!=nil{t.Fatal(err)}
+	f.executor.mu.Lock();f.executor.healthcheckErr=errors.New("local image missing");f.executor.mu.Unlock()
+	_,err:=f.service.Healthcheck(ctx,f.toolID,f.oldVersionID,testActorID)
+	if err==nil||f.status(t,f.oldVersionID)!="FAILED"{t.Fatalf("healthcheck failure not persisted: err=%v status=%s",err,f.status(t,f.oldVersionID))}
+	f.executor.mu.Lock();defer f.executor.mu.Unlock()
+	if len(f.executor.installCalls)!=1||len(f.executor.healthcheckCalls)!=1{t.Fatalf("healthcheck called wrong Executor operation: installs=%v healthchecks=%v",f.executor.installCalls,f.executor.healthcheckCalls)}
+	var eventType string
+	if err:=f.pool.QueryRow(ctx,`SELECT event_type FROM tool_deployment_events e JOIN tool_deployments d ON d.id=e.deployment_id WHERE d.tool_version_id=$1 ORDER BY e.created_at DESC,e.id DESC LIMIT 1`,f.oldVersionID).Scan(&eventType);err!=nil{t.Fatal(err)}
+	if eventType!="HEALTHCHECK_FAILED"{t.Fatalf("latest deployment event=%q, want HEALTHCHECK_FAILED",eventType)}
 }
 
 func TestDeploymentServiceHealthcheckRequiresInstalledStateAndUpgradeRequiresOldInstall(t *testing.T) {
@@ -224,6 +255,22 @@ func TestDeploymentServiceSerializesConcurrentInstallAndPersistsFailureAfterCanc
 	f.executor.installCancel=nil
 	f.executor.mu.Unlock()
 	if err==nil||f.status(t,f.oldVersionID)!="FAILED"{t.Fatalf("cancelled request did not persist terminal failure: err=%v status=%s",err,f.status(t,f.oldVersionID))}
+}
+
+func TestDeploymentServiceSerializesHealthcheckAgainstInstallAndUninstall(t *testing.T) {
+	f:=newDeploymentFixture(t)
+	ctx:=context.Background()
+	if _,err:=f.service.Install(ctx,f.toolID,f.oldVersionID,testActorID);err!=nil{t.Fatal(err)}
+	f.executor.healthcheckStarted=make(chan struct{},1)
+	f.executor.healthcheckRelease=make(chan struct{})
+	healthDone:=make(chan error,1)
+	go func(){_,err:=f.service.Healthcheck(context.Background(),f.toolID,f.oldVersionID,testActorID);healthDone<-err}()
+	select{case <-f.executor.healthcheckStarted:case <-time.After(5*time.Second):t.Fatal("healthcheck did not reach Executor")}
+	if _,err:=f.service.Install(ctx,f.toolID,f.oldVersionID,testActorID);!errors.Is(err,ErrDeploymentBusy){t.Fatalf("concurrent install error=%v, want busy",err)}
+	if _,err:=f.service.Uninstall(ctx,f.toolID,f.oldVersionID,testActorID);!errors.Is(err,ErrDeploymentBusy){t.Fatalf("concurrent uninstall error=%v, want busy",err)}
+	close(f.executor.healthcheckRelease)
+	if err:=<-healthDone;err!=nil{t.Fatalf("healthcheck operation failed: %v",err)}
+	if f.status(t,f.oldVersionID)!="INSTALLED"{t.Fatalf("deployment status after healthcheck=%s, want INSTALLED",f.status(t,f.oldVersionID))}
 }
 
 func TestDeploymentServiceReconcilesAbandonedLifecycleOperations(t *testing.T) {

@@ -71,3 +71,21 @@ func TestRemoveImageTreatsMissingImageAsAlreadyUninstalled(t *testing.T) {
 		t.Fatalf("RemoveImage() should be idempotent for a missing image: %v", err)
 	}
 }
+
+func TestInspectImageIsLocalOnlyAndRequiresExactDigest(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("c", 64)
+	reference := "registry.example/tools/nmap@" + digest
+	postCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" { _, _ = fmt.Fprint(w, `{"ApiVersion":"1.45"}`); return }
+		if r.Method == http.MethodPost { postCalls++; http.Error(w, "pull must not happen", http.StatusInternalServerError); return }
+		if r.Method != http.MethodGet { http.Error(w, "unexpected method", http.StatusMethodNotAllowed); return }
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"Id":"sha256:%s","RepoDigests":[%q]}`, strings.Repeat("d", 64), reference)
+	}))
+	defer server.Close()
+	engine := newHTTPDockerEngineForTest(server.URL, server.Client())
+	if err := engine.InspectImage(context.Background(), reference); err != nil { t.Fatalf("InspectImage() error = %v", err) }
+	if postCalls != 0 { t.Fatalf("InspectImage attempted %d Docker POST calls; local health checks must never pull", postCalls) }
+	if err := engine.InspectImage(context.Background(), "registry.example/tools/nmap:latest"); err == nil { t.Fatal("mutable image reference was accepted") }
+}

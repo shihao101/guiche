@@ -88,6 +88,9 @@ func TestToolManagerRealDockerLifecycle(t *testing.T) {
 	if !result.ImageVerified || !result.Healthy || result.ImageDigest != digest || result.CompletedAt.IsZero() {
 		t.Fatalf("real Docker lifecycle returned incomplete evidence: %+v", result)
 	}
+	health, err := adminClient.Healthcheck(ctx, "integration.docker.lifecycle", "1.0.0")
+	if err != nil { t.Fatalf("real Docker local-only healthcheck through admin IPC: %v", err) }
+	if !health.ImageVerified || !health.Healthy || health.ImageDigest != digest { t.Fatalf("real Docker healthcheck returned incomplete evidence: %+v", health) }
 	if err := adminClient.Uninstall(ctx, "integration.docker.lifecycle", "1.0.0"); err != nil {
 		t.Fatalf("real Docker digest-pinned image removal: %v", err)
 	}

@@ -154,7 +154,12 @@ export function ToolCapabilityCatalog() {
         <div className="capability-tool-binding"><span>OCI Image</span><small>{tool.image_reference??"未配置镜像引用"}</small><small>{tool.image_digest??"未登记 Digest"}</small></div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void setToolEnabled(tool)}>{tool.enabled?"禁用 Tool":"启用 Tool"}</button>
           {tool.tool_key!=="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&["INSTALLED","FAILED"].includes(deploymentFor(tool)?.status??"")&&<button className="secondary-button" type="button" onClick={()=>void uninstallTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"卸载中…":"卸载 Tool"}</button>}
-          {tool.tool_key==="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&tool.version_status==="ACTIVE"&&<button className="primary-button" type="button" onClick={()=>void installTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"部署与健康检查中…":deploymentFor(tool)?.status==="INSTALLED"?"重新执行健康检查":deployments.some(item=>item.tool_id===tool.id&&item.status==="INSTALLED"&&item.tool_version_id!==tool.version_id)?"升级并健康检查":"安装并健康检查"}</button>}
+          {tool.tool_key==="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&tool.version_status==="ACTIVE"&&(()=>{
+            const deploymentStatus=deploymentFor(tool)?.status??"NOT_INSTALLED";
+            const serverBusy=["INSTALLING","UNINSTALLING","HEALTHCHECKING"].includes(deploymentStatus);
+            const busyLabel=deploymentStatus==="INSTALLING"?"Executor 安装中…":deploymentStatus==="UNINSTALLING"?"Executor 卸载中…":deploymentStatus==="HEALTHCHECKING"?"Executor 健康检查中…":"部署与健康检查中…";
+            return <button className="primary-button" type="button" onClick={()=>void installTool(tool)} disabled={deploymentBusy[tool.version_id!]||serverBusy}>{deploymentBusy[tool.version_id!]?"部署与健康检查中…":serverBusy?busyLabel:deploymentStatus==="INSTALLED"?"重新执行健康检查":deployments.some(item=>item.tool_id===tool.id&&item.status==="INSTALLED"&&item.tool_version_id!==tool.version_id)?"升级并健康检查":"安装并健康检查"}</button>;
+          })()}
           {tool.version_id&&<div className="workspace-shortcut-actions">
             {tool.version_status!=="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"ACTIVE")}>激活版本</button>}
             {tool.version_status==="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"DISABLED")}>停用版本</button>}
