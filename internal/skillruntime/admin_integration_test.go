@@ -5,6 +5,7 @@ package skillruntime
 import (
 	"context"
 	"errors"
+	"strings"
 	"fmt"
 	"os"
 	"testing"
@@ -47,6 +48,19 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if err:=admin.SetCurrentVersion(ctx,item.ID,versions[1].ID);err!=nil{t.Fatalf("rollback to previous valid version: %v",err)}
 	items,err=admin.List(ctx);if err!=nil{t.Fatal(err)}
 	if len(items)!=1||items[0].Version!="1.0.0"||items[0].Status!="DISABLED"{t.Fatalf("Skill rollback state=%+v; expected v1.0.0 disabled",items)}
+	if err:=admin.SetEnabled(ctx,item.ID,true);err!=nil{t.Fatalf("enable Skill for runtime test: %v",err)}
+	profiles,err:=admin.ListAgentProfiles(ctx);if err!=nil{t.Fatal(err)}
+	var webProfile *AgentProfileAdminItem
+	for i:=range profiles{if profiles[i].Name=="WEB_SECURITY_SPECIALIST"{webProfile=&profiles[i];break}}
+	if webProfile==nil{t.Fatal("base WEB_SECURITY_SPECIALIST profile missing")}
+	if err:=admin.SetAgentProfileSkills(ctx,webProfile.ID,[]string{"web-passive-surface-review","evidence-analysis","custom-web-review"});err!=nil{t.Fatalf("bind managed Skill to Agent Profile allowlist: %v",err)}
+	registry,err:=NewPostgresRegistry(ctx,pool);if err!=nil{t.Fatalf("load built-in and managed Skill registry: %v",err)}
+	guidance,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_review"})
+	if err!=nil||!strings.Contains(guidance,"Use only authorized evidence"){t.Fatalf("managed Skill guidance=%q error=%v",guidance,err)}
+	if err:=admin.SetEnabled(ctx,item.ID,false);err!=nil{t.Fatal(err)}
+	if err:=registry.RefreshManagedSkills(ctx);err!=nil{t.Fatalf("refresh disabled managed Skill: %v",err)}
+	if _,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_review"});err==nil{t.Fatal("disabled managed Skill remained loadable after registry refresh")}
+
 
 	invalid:=[]byte("---\nname: invalid-skill\ndescription: invalid domain\ndomain: UNKNOWN\ncapability: web.passive_review\nversion: 1.0.0\n---\n\ninvalid\n")
 	if _,err:=admin.Import(ctx,invalid);!errors.Is(err,ErrSkillInvalid){t.Fatalf("invalid Skill import error=%v, want ErrSkillInvalid",err)}
