@@ -864,14 +864,14 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || len(secondDelivery) != 1 || secondDelivery[0].LeaseGeneration != 2 || secondDelivery[0].Attempts != 2 {
 		t.Fatalf("expired Agent message was not safely redelivered: %+v error=%v", secondDelivery, err)
 	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID,
+		redeliveryMessage.ID, secondAgentLease.WorkerID, firstDelivery[0].LeaseGeneration); !errors.Is(err, ErrAgentMessageUnavailable) {
+		t.Fatalf("stale mailbox lease generation acknowledgement error=%v, want ErrAgentMessageUnavailable", err)
+	}
 	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, redeliveryMessage.ID, secondAgentLease.WorkerID, secondDelivery[0].LeaseGeneration); err != nil { t.Fatalf("acknowledge redelivered Agent message: %v", err) }
 	inbox, err = repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
 	if err != nil || len(inbox) != 0 {
 		t.Fatalf("acknowledged Agent message was redelivered: inbox=%+v error=%v", inbox, err)
-	}
-	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID,
-		redeliveryMessage.ID, secondAgentLease.WorkerID, firstDelivery[0].LeaseGeneration); !errors.Is(err, ErrAgentMessageUnavailable) {
-		t.Fatalf("stale mailbox lease generation acknowledgement error=%v, want ErrAgentMessageUnavailable", err)
 	}
 
 	concurrentCorrelationID, err := identity.NewUUID()
