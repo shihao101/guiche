@@ -83,3 +83,10 @@
 - 并发预算累计扣减已在 Run #1034 验证通过。
 - 委派幂等重试顺序修复、多代 depth=2 谱系集成测试已提交，等待最新 PostgreSQL 18 Actions。
 - 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 Retry Budget
+
+- [x] 修复初次执行不消耗 Retry Budget 的计数规则。
+- [ ] 多代 Agent 委派 PostgreSQL 18 测试通过。
+- 发布状态仍为 NOT READY。

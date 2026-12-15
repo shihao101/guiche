@@ -224,3 +224,7 @@
 - [x] 扩展 PostgreSQL 18 集成测试：同一委派重放必须返回相同 Delegation ID；不同提案仍必须因并发额度耗尽被拒绝。
 - [x] 扩展多代 Agent 委派集成测试：激活 Child Agent，创建第二代专家 Profile，验证 Grandchild Delegation 的 depth=2 与 parent_delegation_id 真实持久化。
 - [ ] 最新 HEAD 的 Go / PostgreSQL 18 集成测试结果；Run #1037 的失败仅针对当时的幂等重试实现，修复已提交，待新运行验证。
+
+
+- [x] 多代委派测试继续暴露 Retry Budget 语义问题：task.attempt_count 包含首次执行，不应将首次执行算作一次 Retry。剩余重试额度现按 max(0, attempt_count - 1) 扣减；深层 Agent 在 max_retries=0 且首次尝试时仍可合法委派，但真实重试会扣减额度。
+- [ ] 最新 HEAD PostgreSQL 18 集成验证多代委派、幂等重放与 Retry Budget 边界。

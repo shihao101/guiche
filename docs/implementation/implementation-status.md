@@ -122,3 +122,10 @@
 - Run #1037 发现委派幂等查询放置顺序错误；现已移至资源预算检查之前，并补充同 ID 重放断言。
 - 增加第二代专家委派测试，验证深度和 Parent Delegation 外键链。
 - 上述最新修复和新增多代测试尚未由 Actions 验证。
+
+
+## 2026-12-15 Agent Retry Budget 语义修复
+
+- 修复委派预算把初次 Task 执行错误计入 Retry 消耗的问题；attempt_count=1 对应已使用 0 次重试，只有 attempt_count>1 才扣减 retry allowance。
+- 多代委派测试以 max_retries=0 验证首次 Child Agent 仍可提出受限 Grandchild 委派。
+- 等待最新 PostgreSQL 18 Actions。
