@@ -516,3 +516,10 @@
 - [x] Add PostgreSQL 18 integration coverage for an abandoned install, stale reconciliation, a replacement install and the late first completion; assert the replacement remains INSTALLED and event history is consistent.
 - [x] Add Migration 000040 and update migration-count assertions and deployment API conflict mapping.
 - [ ] Verify Go, PostgreSQL 18 and Web jobs on the latest branch HEAD; no local build or test was run by request.
+
+
+## 2026-12-15 Cloud configuration review coverage expansion
+
+- [x] Extend static cloud configuration review beyond generic IAM wildcard and public-network checks to identify GCP-style `allUsers` / `allAuthenticatedUsers`, broad privileged roles, AWS AdministratorAccess/PowerUserAccess role ARNs, Kubernetes wildcard verbs and cluster-admin bindings, privileged containers and host-network settings.
+- [x] Add synthetic self-generated regression fixtures for public identities, privileged cloud role assignments and Kubernetes container/RBAC settings.
+- [ ] Verify Go checks and PostgreSQL 18 / Web jobs on the latest branch HEAD.
