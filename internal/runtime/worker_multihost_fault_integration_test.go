@@ -198,7 +198,7 @@ func TestWorkerProcessCrashHelper(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if err := repository.RegisterWorkerInstance(ctx, WorkerInstanceRegistration{
 		WorkerID: workerID, WorkerType: "AGENT", Hostname: hostname,
-		ProcessID: os.Getpid(), LeaseSeconds: 3,
+		ProcessID: os.Getpid(), LeaseSeconds: 5,
 	}); err != nil { t.Fatal(err) }
 	if err := repository.SetWorkerInstanceStatus(ctx, workerID, "HEALTHY", "", ""); err != nil { t.Fatal(err) }
 	select {}
@@ -272,7 +272,7 @@ func TestPostgres18WorkerOSProcessKillExpiresLease(t *testing.T) {
 	if err := command.Wait(); err == nil { t.Fatal("killed Worker child process exited without a signal error") }
 	command.Process = nil
 	stale := false
-	staleDeadline := time.Now().Add(6*time.Second)
+	staleDeadline := time.Now().Add(7*time.Second)
 	for time.Now().Before(staleDeadline) {
 		items, listErr := repository.ListWorkerInstances(ctx, 20)
 		if listErr == nil {
@@ -395,14 +395,14 @@ func TestPostgres18WorkerDatabaseNetworkPartitionAndHeal(t *testing.T) {
 	if err:=migrate.Run(ctx,workerPool,migrations.Files);err!=nil{t.Fatalf("apply isolated schema migrations: %v",err)}
 	repository,err:=NewPostgresRepository(workerPool);if err!=nil{t.Fatal(err)}
 	workerID,err:=identity.NewUUID();if err!=nil{t.Fatal(err)}
-	if err:=repository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:workerID,WorkerType:"AGENT",Hostname:"worker-node-partition",ProcessID:707,LeaseSeconds:2});err!=nil{t.Fatal(err)}
+	if err:=repository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:workerID,WorkerType:"AGENT",Hostname:"worker-node-partition",ProcessID:707,LeaseSeconds:5});err!=nil{t.Fatal(err)}
 	if err:=repository.SetWorkerInstanceStatus(ctx,workerID,"HEALTHY","","");err!=nil{t.Fatal(err)}
 	proxy.SetPartition(true)
 	partitionCtx,partitionCancel:=context.WithTimeout(ctx,2*time.Second)
-	heartbeatErr:=repository.HeartbeatWorkerInstance(partitionCtx,workerID,2)
+	heartbeatErr:=repository.HeartbeatWorkerInstance(partitionCtx,workerID,5)
 	partitionCancel()
 	if heartbeatErr==nil{t.Fatal("Worker heartbeat unexpectedly succeeded while PostgreSQL network path was partitioned")}
-	time.Sleep(2300*time.Millisecond)
+	time.Sleep(5300*time.Millisecond)
 	// The observer uses the direct admin pool and is not affected by the
 	// Worker-specific network partition.
 	var leaseExpired bool
