@@ -263,7 +263,7 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   await expect(messages).toContainText("Independent review is ready");
   await expect(messages).toContainText("UNVERIFIED");
   const delegations = run.locator(".runtime-run-delegation");
-  await expect(delegations).toContainText("GENERAL_EVIDENCE_ANALYST");
+  await expect(delegations.first()).toContainText("GENERAL_EVIDENCE_ANALYST");
   await expect(delegations).toContainText("Independently correlate the supplied API Evidence");
   await expect(delegations).toContainText("COMPLETED");
   await expect(run.locator(".runtime-run-agent")).toHaveCount(2);
