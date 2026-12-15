@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/shihao101/guiche/internal/evidence"
+	"howett.net/plist"
 )
 
 var miniProgramSourceRules = []struct {
@@ -512,7 +513,8 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	entries := make([]string, 0, min(len(archive.File), 2000))
 	signals := map[string]bool{}
 	securityObservations := make([]map[string]string, 0)
-	manifestFormat, networkConfigFormat := "NOT_FOUND", "NOT_FOUND"
+	manifestFormat, iosPlistFormat, networkConfigFormat := "NOT_FOUND", "NOT_FOUND", "NOT_FOUND"
+	entitlementFilesRead := 0
 	metadataEntriesRead, metadataEntriesSkipped := 0, 0
 	metadataBytesRead := int64(0)
 	readMetadata := func(file *zip.File) ([]byte, error) {
@@ -548,8 +550,22 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 						manifestFormat = "XML"
 						securityObservations = append(securityObservations, observations...)
 					}
-				} else if observations, ok := inspectIOSInfoPlistXML(raw); ok {
-					manifestFormat = "XML_PLIST"
+				} else {
+					observations, format, ok := inspectIOSPropertyList(raw, false)
+					if ok {
+						iosPlistFormat = format
+						if manifestFormat == "NOT_FOUND" { manifestFormat = format + "_PLIST" }
+						securityObservations = append(securityObservations, observations...)
+					}
+				}
+			}
+		}
+		if strings.HasSuffix(lower, ".entitlements") || strings.HasSuffix(lower, ".xcent") {
+			raw, readErr := readMetadata(file)
+			if readErr == nil {
+				observations, _, ok := inspectIOSPropertyList(raw, true)
+				if ok {
+					entitlementFilesRead++
 					securityObservations = append(securityObservations, observations...)
 				}
 			}
@@ -569,14 +585,15 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	return map[string]any{
 		"status": "PACKAGE_INDEXED", "entry_count": len(archive.File),
 		"static_markers": signals, "entry_names": entries,
-		"manifest_format": manifestFormat, "network_security_config_format": networkConfigFormat,
+		"manifest_format": manifestFormat, "ios_plist_format": iosPlistFormat, "network_security_config_format": networkConfigFormat,
+		"entitlement_files_read": entitlementFilesRead,
 		"metadata_entries_read": metadataEntriesRead, "metadata_entries_skipped": metadataEntriesSkipped,
 		"metadata_bytes_read": metadataBytesRead,
 		"security_observations": securityObservations[:min(len(securityObservations), 200)],
 		"limitations": []string{
-			"Binary Android XML and binary iOS plist formats are indexed but not decoded by this lightweight static parser.",
+			"Binary Android XML remains indexed but is not decoded; XML and binary iOS property lists are parsed within the metadata read budget.",
 			"Mobile archive metadata extraction is capped at 16 matching entries and 4 MiB aggregate uncompressed bytes; any skipped metadata remains unreviewed.",
-			"Only bounded XML metadata from AndroidManifest.xml, network_security_config.xml and Info.plist is inspected.",
+			"Only bounded Android XML manifest/network metadata and iOS Info.plist/Entitlements property-list metadata are inspected.",
 			"No device/emulator execution, dynamic instrumentation, certificate pinning bypass or runtime network testing was performed.",
 		},
 	}, nil
@@ -662,40 +679,62 @@ func inspectAndroidNetworkSecurityConfigXML(raw []byte) ([]map[string]string, bo
 	return observations, parsedRoot
 }
 
-func inspectIOSInfoPlistXML(raw []byte) ([]map[string]string, bool) {
-	decoder := xml.NewDecoder(bytes.NewReader(raw))
+func inspectIOSPropertyList(raw []byte, entitlements bool) ([]map[string]string, string, bool) {
+	var root map[string]interface{}
+	format, err := plist.Unmarshal(raw, &root)
+	if err != nil || root == nil {
+		return nil, "", false
+	}
+	formatName := plist.FormatNames[format]
 	observations := make([]map[string]string, 0)
-	parsedPlist := false
-	var currentKey string
-	inATS := false
-	for {
-		token, err := decoder.Token()
-		if err == io.EOF { break }
-		if err != nil { return nil, false }
-		switch item := token.(type) {
-		case xml.StartElement:
-			if item.Name.Local == "plist" { parsedPlist = true }
-			if item.Name.Local == "true" && inATS {
-				code := ""
-				if currentKey == "NSAllowsArbitraryLoads" { code = "IOS_ATS_ARBITRARY_LOADS_ENABLED" }
-				if currentKey == "NSAllowsArbitraryLoadsInWebContent" { code = "IOS_ATS_WEB_CONTENT_ARBITRARY_LOADS_ENABLED" }
-				if code != "" {
-					observations = append(observations, map[string]string{
-						"code": code,
-						"path": "NSAppTransportSecurity." + currentKey,
-						"observation": "iOS App Transport Security XML configuration explicitly enables arbitrary loads; review exceptions and intended scope.",
-					})
+	add := func(code, path, detail string) {
+		observations = append(observations, map[string]string{"code": code, "path": path, "observation": detail})
+	}
+	if !entitlements {
+		ats, _ := root["NSAppTransportSecurity"].(map[string]interface{})
+		if ats["NSAllowsArbitraryLoads"] == true {
+			add("IOS_ATS_ARBITRARY_LOADS_ENABLED", "NSAppTransportSecurity.NSAllowsArbitraryLoads", "iOS App Transport Security explicitly enables arbitrary network loads; review intended scope and exceptions.")
+		}
+		if ats["NSAllowsArbitraryLoadsInWebContent"] == true {
+			add("IOS_ATS_WEB_CONTENT_ARBITRARY_LOADS_ENABLED", "NSAppTransportSecurity.NSAllowsArbitraryLoadsInWebContent", "iOS App Transport Security explicitly enables arbitrary loads in Web content; review WebView and content trust boundaries.")
+		}
+		if ats["NSAllowsLocalNetworking"] == true {
+			add("IOS_ATS_LOCAL_NETWORKING_ALLOWED", "NSAppTransportSecurity.NSAllowsLocalNetworking", "iOS App Transport Security allows local-network connections; review whether this is required for the application.")
+		}
+		if exceptions, ok := ats["NSExceptionDomains"].(map[string]interface{}); ok {
+			for _, rawException := range exceptions {
+				exception, _ := rawException.(map[string]interface{})
+				if exception["NSExceptionAllowsInsecureHTTPLoads"] == true {
+					add("IOS_ATS_DOMAIN_HTTP_EXCEPTION", "NSAppTransportSecurity.NSExceptionDomains", "An ATS domain exception explicitly allows insecure HTTP; affected domain values are withheld.")
+				}
+				if version, ok := exception["NSExceptionMinimumTLSVersion"].(string); ok &&
+					(version == "TLSv1.0" || version == "TLSv1.1") {
+					add("IOS_ATS_LEGACY_TLS_EXCEPTION", "NSAppTransportSecurity.NSExceptionDomains.NSExceptionMinimumTLSVersion", "An ATS domain exception permits a legacy TLS minimum version; affected domain values are withheld.")
 				}
 			}
-		case xml.CharData:
-			value := strings.TrimSpace(string(item))
-			if value == "NSAppTransportSecurity" { inATS = true; currentKey = "" } else if value != "" && inATS { currentKey = value }
-		case xml.EndElement:
-			if item.Name.Local == "dict" && inATS { inATS = false; currentKey = "" }
+		}
+		if root["UIFileSharingEnabled"] == true || root["LSSupportsOpeningDocumentsInPlace"] == true {
+			add("IOS_DOCUMENT_FILE_SHARING_ENABLED", "UIFileSharingEnabled/LSSupportsOpeningDocumentsInPlace", "The application declares document file sharing or in-place document access; review sensitive local document exposure.")
+		}
+		if schemes, ok := root["LSApplicationQueriesSchemes"].([]interface{}); ok && len(schemes) > 0 {
+			add("IOS_CUSTOM_URL_SCHEME_QUERIES_DECLARED", "LSApplicationQueriesSchemes", "The application declares external URL schemes it may query; review cross-application trust and input validation.")
+		}
+	} else {
+		if root["get-task-allow"] == true || root["com.apple.security.get-task-allow"] == true {
+			add("IOS_DEBUG_ENTITLEMENT_ENABLED", "get-task-allow", "The signed application entitlements enable debugger attachment; verify this is not present in a production distribution.")
+		}
+		if environment, ok := root["aps-environment"].(string); ok && strings.EqualFold(environment, "development") {
+			add("IOS_PUSH_DEVELOPMENT_ENTITLEMENT", "aps-environment", "The signed application entitlements declare the development push environment.")
+		}
+		if groups, ok := root["keychain-access-groups"].([]interface{}); ok {
+			if containsWildcard(groups) {
+				add("IOS_KEYCHAIN_ACCESS_GROUP_WILDCARD", "keychain-access-groups", "The signed application entitlements contain a wildcard keychain access group.")
+			}
 		}
 	}
-	return observations, parsedPlist
+	return observations, formatName, true
 }
+
 func isSensitiveAndroidPermission(permission string) bool {
 	upper := strings.ToUpper(permission)
 	for _, fragment := range []string{
