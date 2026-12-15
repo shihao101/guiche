@@ -94,12 +94,15 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	testCaptchaAnswer := ""
+	if cfg.Environment == "test" { testCaptchaAnswer = os.Getenv("GQ_TEST_CAPTCHA_ANSWER") }
 	authService, err := auth.NewService(authRepository, auth.ServiceConfig{
 		HMACKey:            cfg.AuthHMACKey,
 		CaptchaTTL:         2 * time.Minute,
 		CaptchaMaxAttempts: 5,
 		SessionTTL:         12 * time.Hour,
 		SessionIdleTimeout: 30 * time.Minute,
+		TestCaptchaAnswer: testCaptchaAnswer,
 	})
 	if err != nil {
 		return err
