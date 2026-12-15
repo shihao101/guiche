@@ -276,18 +276,18 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		return AgentDelegation{}, fmt.Errorf("begin Agent delegation acceptance: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var parentAgentRunID, parentTaskID, childRole, objective string
+	var parentTaskID, childRole, objective string
 	var targetRefsJSON, capabilitiesJSON, dependenciesJSON, expectedJSON, budgetJSON, criteriaJSON []byte
 	var status string
 	err = tx.QueryRow(ctx, `
-		SELECT parent_agent_run_id::text,parent_task_id::text,child_role,objective,
+		SELECT parent_task_id::text,child_role,objective,
 		       target_refs,required_capabilities,dependency_task_ids,expected_output,
 		       proposed_budget,completion_criteria,status
 		FROM agent_delegations
 		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
 		FOR UPDATE
 	`, delegationID, projectID, runtimeRunID).Scan(
-		&parentAgentRunID, &parentTaskID, &childRole, &objective,
+		&parentTaskID, &childRole, &objective,
 		&targetRefsJSON, &capabilitiesJSON, &dependenciesJSON, &expectedJSON,
 		&budgetJSON, &criteriaJSON, &status,
 	)
@@ -315,7 +315,7 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		       COALESCE(task.command_id::text,''),COALESCE(task.plan_revision_id::text,''),
 		       COALESCE(task.domain,''),task.priority,delegation.context_references
 		FROM tasks task
-		JOIN agent_delegations delegation ON delegation.id=$5 AND delegation.project_id=task.project_id
+		JOIN agent_delegations delegation ON delegation.id=$1 AND delegation.project_id=task.project_id
 		JOIN agent_runs agent ON agent.id=COALESCE((
 			SELECT resumed.id FROM agent_runs resumed
 			WHERE resumed.resumes_agent_run_id=delegation.parent_agent_run_id
@@ -327,7 +327,7 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		JOIN runtime_runs run ON run.id=task.runtime_run_id AND run.project_id=task.project_id
 		WHERE task.id=$2 AND task.project_id=$3 AND task.runtime_run_id=$4
 		FOR UPDATE OF task,agent,run
-	`, parentAgentRunID, parentTaskID, projectID, runtimeRunID, delegationID).Scan(
+	`, delegationID, parentTaskID, projectID, runtimeRunID).Scan(
 		&parentTaskStatus, &parentAgentStatus, &runStatus, &engagementID,
 		&commandID, &planRevisionID, &domain, &priority, &contextRefsJSON,
 	)
