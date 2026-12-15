@@ -436,6 +436,21 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		ContextReference: json.RawMessage(`{"source":"expired-agent-lease"}`),
 	})
 	if err != nil { t.Fatalf("persist checkpoint before lease expiry: %v", err) }
+
+	executionSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil {
+		t.Fatalf("load persisted Runtime execution snapshot: %v", err)
+	}
+	if executionSnapshot.RunID != run.ID || len(executionSnapshot.PlanRevisions) != 1 ||
+		executionSnapshot.PlanRevisions[0].ID != revision.ID ||
+		len(executionSnapshot.Tasks) != 1 || executionSnapshot.Tasks[0].ID != tasks[0].ID ||
+		len(executionSnapshot.Agents) != 1 || executionSnapshot.Agents[0].ID != firstAgentLease.AgentRunID {
+		t.Fatalf("Runtime execution snapshot lost plan, Task or Agent identity: %+v", executionSnapshot)
+	}
+	if executionSnapshot.Agents[0].LatestCheckpoint == nil ||
+		executionSnapshot.Agents[0].LatestCheckpoint.ID != priorCheckpoint.ID {
+		t.Fatalf("Runtime execution snapshot did not include the immutable Agent checkpoint: %+v", executionSnapshot.Agents[0])
+	}
 	if _, err := repository.ClaimNextTask(ctx, "agent-worker-b", 30); err != nil {
 		t.Fatalf("second Agent worker should not claim a live Task lease: %v", err)
 	}
