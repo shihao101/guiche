@@ -127,7 +127,7 @@ function answer(system, user) {
 
   if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.")) {
     const payload = JSON.parse(user);
-    if (!payload.task?.id || (payload.coverage_test_cases ?? []).length < 2) {
+    if (!payload.task?.id || (!payload.task.parent_task_id && (payload.coverage_test_cases ?? []).length < 2)) {
       throw new Error("Evidence Analyst context lacks Task or Coverage cases");
     }
     const toolResults = payload.tool_results ?? [];
@@ -156,7 +156,7 @@ function answer(system, user) {
         evidence_ids: [evidenceID]
       }],
       evidence_ids: [evidenceID],
-      coverage_updates: [
+      coverage_updates: payload.task.parent_task_id ? [] : [
         {
           domain: "API",
           test_case_key: payload.coverage_test_cases[0].test_case_key,
