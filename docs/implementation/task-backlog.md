@@ -400,3 +400,16 @@
 - [ ] Await the next GitHub Actions run for the full Activity SSE reconnect browser test; existing Outbox PostgreSQL and Last-Event-ID route tests already pass.
 
 - [x] Runtime Run 与 Activity SSE 浏览器用例按文件内 serial 执行，避免 fullyParallel 配置下两个真实 Run 竞争同一项目；首个 Run 断言达到 SUCCEEDED/已完成后再启动 SSE 重连用例。
+
+
+## 2026-12-15 Runtime repeated-assessment and Activity reconnect repairs
+
+- [x] Root cause confirmed from #1296/#1297 real Worker logs: a subsequent Run on the same Engagement took over the stable Coverage item while the previous terminal state was retained; the result writer treated that valid cross-Run reassessment as a task failure.
+- [x] Coverage upsert now preserves terminal status only when old and new Tasks belong to the same Runtime Run; a new Run reopens the stable Coverage item for reassessment and clears stale blocker metadata.
+- [x] Coverage result persistence now locks by Engagement + stable test-case key, skips stale Tasks superseded by a newer Task, and treats repeated terminal results as idempotent rather than rolling back all Agent output.
+- [x] BLOCKED, NOT_TESTED and NOT_ASSESSED are retryable/actionable after a fresh AI planning decision; IN_PROGRESS is handled separately.
+- [x] Fix Memory PostgreSQL retrieval: bind the owner identity in the GLOBAL scope predicate and explicitly cast optional Task/Turn IDs to nullable UUIDs.
+- [x] Add PostgreSQL 18 integration coverage for user-owned GLOBAL Memory visibility, cross-user isolation and Run-level retrieval with empty Task/Turn scopes.
+- [x] Add PostgreSQL 18 assertions that same-Run replans preserve terminal Coverage, a distinct Run reopens it, and a late result from a superseded Task cannot overwrite the new owner.
+- [x] Replace unreliable Chromium context.setOffline SSE test with a loopback-only fault proxy that cuts the stream after one event, records the automatic Last-Event-ID reconnect, delays upstream resume and verifies intervening REST events are replayed into the UI.
+- [ ] Verify these changes together on the next GitHub Actions run; #1297 tested the pre-fix branch and failed on the already-terminal Coverage race plus the old Memory parameter bug.

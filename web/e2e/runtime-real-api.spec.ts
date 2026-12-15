@@ -57,7 +57,7 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
 });
 
 
-test("real Activity SSE reconnects with Last-Event-ID and replays events missed during a network interruption", async ({ page, browser }) => {
+test("real Activity SSE reconnects with Last-Event-ID and replays events missed during an interrupted stream", async ({ page, browser }) => {
   test.setTimeout(180_000);
 
   await page.goto("/");
@@ -68,11 +68,30 @@ test("real Activity SSE reconnects with Last-Event-ID and replays events missed 
   await page.getByRole("button", { name: /登录/ }).click();
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
 
-  let reconnectLastEventID = "";
+  await page.evaluate(async () => {
+    const response = await fetch("/__e2e_activity_proxy/__test/reset", { method: "POST" });
+    if (!response.ok) throw new Error("Unable to reset the CI Activity fault proxy");
+  });
+
+  let streamProjectID = "";
   await page.route("**/api/v1/projects/*/events/stream*", async (route) => {
-    const lastEventID = route.request().headers()["last-event-id"];
-    if (lastEventID) reconnectLastEventID = lastEventID;
-    await route.continue();
+    const url = new URL(route.request().url());
+    const match = url.pathname.match(/\/api\/v1\/projects\/([^/]+)\/events\/stream/);
+    if (match) streamProjectID = match[1];
+    url.pathname = "/__e2e_activity_proxy" + url.pathname;
+    await route.continue({ url: url.toString() });
+  });
+
+  const readProxyState = async () => page.evaluate(async () => {
+    const response = await fetch("/__e2e_activity_proxy/__test/state", { cache: "no-store" });
+    if (!response.ok) throw new Error("Unable to read the CI Activity fault proxy state");
+    return await response.json() as {
+      first_disconnect_done: boolean;
+      first_event_id: string;
+      reconnect_last_event_id: string;
+      reconnect_count: number;
+      reconnect_pending: boolean;
+    };
   });
 
   await page.getByRole("button", { name: "Agent 运行" }).click();
@@ -82,6 +101,7 @@ test("real Activity SSE reconnects with Last-Event-ID and replays events missed 
   const timeline = page.getByRole("region", { name: "项目统一活动时间线" });
   await expect(timeline).toBeVisible();
   await expect(timeline.locator(".project-activity-state")).toHaveText("实时连接", { timeout: 30_000 });
+  await expect.poll(() => streamProjectID).not.toBe("");
   const initialCount = await timeline.locator(".project-activity-event").count();
 
   const triggerContext = await browser.newContext();
@@ -100,31 +120,51 @@ test("real Activity SSE reconnects with Last-Event-ID and replays events missed 
     await triggerProject.click();
     await expect(triggerPage.getByLabel("启动测试任务所用的测试活动"))
       .toContainText("Guiche Runtime E2E Engagement", { timeout: 30_000 });
-    await triggerPage.getByLabel("测试目标与人工指令")
-      .fill("Generate live project activity while another browser is testing SSE reconnection.");
+    const triggerObjective = "Generate live project activity while another browser verifies Last-Event-ID replay.";
+    await triggerPage.getByLabel("测试目标与人工指令").fill(triggerObjective);
     await triggerPage.getByRole("button", { name: "提交 AI 测试任务" }).click();
     await expect(triggerPage.getByRole("status").filter({ hasText: "测试运行已提交" })).toBeVisible();
+    const triggerRun = triggerPage.locator(".runtime-run-row").filter({ hasText: triggerObjective });
+    await expect(triggerRun).toBeVisible({ timeout: 30_000 });
 
     await expect.poll(async () => timeline.locator(".project-activity-event").count(), { timeout: 30_000 })
       .toBeGreaterThan(initialCount);
+    await expect.poll(async () => (await readProxyState()).first_disconnect_done, { timeout: 30_000 })
+      .toBe(true);
 
-    // The EventSource has received a live event. Interrupt the browser network
-    // while the real Worker continues producing later events in PostgreSQL.
-    await page.context().setOffline(true);
-    await expect(timeline.locator(".project-activity-state")).toHaveText("重连中", { timeout: 10_000 });
-    await page.waitForTimeout(2_000);
-    const countBeforeResume = await timeline.locator(".project-activity-event").count();
-    await page.context().setOffline(false);
+    const disconnectedState = await readProxyState();
+    expect(disconnectedState.first_event_id).not.toBe("");
+    await expect.poll(async () => (await readProxyState()).reconnect_count, { timeout: 30_000 })
+      .toBeGreaterThan(0);
 
-    await expect.poll(() => reconnectLastEventID, { timeout: 30_000 }).not.toBe("");
+    // The proxy deliberately delays the resumed upstream stream for three
+    // seconds. Query the real REST replay during that gap to prove that later
+    // Activity rows were committed while the EventSource connection was cut.
+    const reconnectState = await readProxyState();
+    expect(reconnectState.reconnect_last_event_id).toBe(disconnectedState.first_event_id);
+    expect(reconnectState.reconnect_pending).toBe(true);
+    const missedSequences = await page.evaluate(async ({ projectID, after }) => {
+      const response = await fetch(
+        "/api/v1/projects/" + encodeURIComponent(projectID) + "/events?after=" +
+          encodeURIComponent(after) + "&limit=100",
+        { credentials: "same-origin", cache: "no-store" },
+      );
+      if (!response.ok) throw new Error("Unable to inspect Activity committed during the disconnect");
+      const payload = await response.json();
+      return (payload.data?.items ?? []).map((item: { sequence: number }) => item.sequence);
+    }, { projectID: streamProjectID, after: disconnectedState.first_event_id });
+    expect(missedSequences.length).toBeGreaterThan(0);
+
+    const expectedReplayLabels = missedSequences.map((sequence) => "#" + sequence);
     await expect(timeline.locator(".project-activity-state")).toHaveText("实时连接", { timeout: 30_000 });
-    await expect.poll(async () => timeline.locator(".project-activity-event").count(), { timeout: 30_000 })
-      .toBeGreaterThan(countBeforeResume);
+    await expect.poll(async () => timeline.locator(".project-activity-event code").allTextContents(), { timeout: 30_000 })
+      .toEqual(expect.arrayContaining(expectedReplayLabels));
 
     const sequenceLabels = await timeline.locator(".project-activity-event code").allTextContents();
     const sequences = sequenceLabels.map((value) => Number(value.replace("#", "")));
     expect(sequences.every(Number.isSafeInteger)).toBeTruthy();
     expect(new Set(sequences).size).toBe(sequences.length);
+    await expect(triggerRun).toContainText("已完成", { timeout: 120_000 });
   } finally {
     await triggerContext.close();
   }

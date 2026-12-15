@@ -39,9 +39,10 @@ func TestCoverageStateClassification(t *testing.T) {
 			t.Fatalf("%s should be actionable", status)
 		}
 	}
-	for _, status := range []string{"BLOCKED", "IN_PROGRESS"} {
-		if coverageStateIsActionable(status) {
-			t.Fatalf("%s must not be automatically retried", status)
-		}
+	if !coverageStateIsActionable("BLOCKED") {
+		t.Fatal("BLOCKED should be actionable after a fresh AI decision and new evidence")
+	}
+	if coverageStateIsActionable("IN_PROGRESS") {
+		t.Fatal("IN_PROGRESS must not be classified as a replan-ready state")
 	}
 }

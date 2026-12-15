@@ -690,11 +690,16 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 					latest_task_id = EXCLUDED.latest_task_id,
 					status = CASE
 						WHEN coverage_items.status IN ('TESTED_NO_ISSUE', 'CANDIDATE_FOUND', 'CONFIRMED', 'NOT_APPLICABLE', 'EXCLUDED')
+						 AND (SELECT runtime_run_id FROM tasks WHERE id = coverage_items.latest_task_id)
+						     = (SELECT runtime_run_id FROM tasks WHERE id = EXCLUDED.latest_task_id)
 							THEN coverage_items.status
 						ELSE 'PLANNED'
 					END,
 					blocker_reason = CASE
-						WHEN coverage_items.status IN ('BLOCKED', 'NOT_TESTED') THEN coverage_items.blocker_reason
+						WHEN coverage_items.status IN ('BLOCKED', 'NOT_TESTED')
+						 AND (SELECT runtime_run_id FROM tasks WHERE id = coverage_items.latest_task_id)
+						     = (SELECT runtime_run_id FROM tasks WHERE id = EXCLUDED.latest_task_id)
+							THEN coverage_items.blocker_reason
 						ELSE NULL
 					END,
 					updated_at = NOW()

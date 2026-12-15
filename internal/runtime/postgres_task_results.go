@@ -205,22 +205,33 @@ func persistTaskAgentResults(
 				return findingCount, coverageCount, fmt.Errorf("coverage update references unvalidated Evidence %s", evidenceID)
 			}
 		}
-		var coverageID, previousStatus string
+		var coverageID, previousStatus, latestTaskID string
 		err := tx.QueryRow(ctx, `
-			SELECT id::text, status
+			SELECT id::text, status, COALESCE(latest_task_id::text, '')
 			FROM coverage_items
 			WHERE project_id = $1 AND engagement_id = $2
-			  AND latest_task_id = $3 AND test_case_key = $4
+			  AND test_case_key = $3
 			FOR UPDATE
-		`, lease.ProjectID, lease.EngagementID, lease.TaskID, update.TestCaseKey).Scan(&coverageID, &previousStatus)
+		`, lease.ProjectID, lease.EngagementID, update.TestCaseKey).Scan(&coverageID, &previousStatus, &latestTaskID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return findingCount, coverageCount, fmt.Errorf("coverage item %s does not exist for Task", update.TestCaseKey)
+			return findingCount, coverageCount, fmt.Errorf("coverage item %s does not exist for Engagement", update.TestCaseKey)
 		}
 		if err != nil {
-			return findingCount, coverageCount, fmt.Errorf("load Task coverage item: %w", err)
+			return findingCount, coverageCount, fmt.Errorf("load Engagement Coverage item: %w", err)
 		}
-		if previousStatus != "PLANNED" && previousStatus != "IN_PROGRESS" {
-			return findingCount, coverageCount, fmt.Errorf("coverage item %s is already in terminal state %s", update.TestCaseKey, previousStatus)
+		// The newest planned Task owns this stable Coverage identity. A slower
+		// Task from a prior Run/revision may still finish, but must not overwrite
+		// the result expected by the newer Task.
+		if latestTaskID != lease.TaskID {
+			continue
+		}
+		// Replaying an already persisted result is idempotent. Terminal Coverage
+		// is retained within the same Run; a new Run resets it during planning.
+		if coverageStateIsTerminal(previousStatus) {
+			continue
+		}
+		if previousStatus != "IN_PROGRESS" && !coverageStateIsActionable(previousStatus) {
+			return findingCount, coverageCount, fmt.Errorf("coverage item %s has unsupported prior state %s", update.TestCaseKey, previousStatus)
 		}
 		var assessmentAt any
 		if update.Status == "TESTED_NO_ISSUE" || update.Status == "CANDIDATE_FOUND" || update.Status == "NOT_APPLICABLE" {

@@ -154,6 +154,16 @@ jobs:
           done
           cat /tmp/guiche-e2e-ollama.log
           exit 1
+      - name: Start deterministic Activity SSE fault proxy
+        run: |
+          node ./e2e/activity-sse-proxy.mjs >/tmp/guiche-activity-proxy.log 2>&1 &
+          echo $! >/tmp/guiche-activity-proxy.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:11435/__test/state >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/guiche-activity-proxy.log
+          exit 1
       - name: Migrate and seed real PostgreSQL API
         working-directory: .
         run: |
@@ -212,6 +222,7 @@ jobs:
             /tmp/guiche-api-e2e.log
             /tmp/guiche-worker-e2e.log
             /tmp/guiche-e2e-ollama.log
+            /tmp/guiche-activity-proxy.log
           if-no-files-found: warn
       - name: Upload npm dependency lock
         if: always()
