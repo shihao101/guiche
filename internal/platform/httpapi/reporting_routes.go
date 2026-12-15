@@ -41,7 +41,7 @@ func registerReportingRoutes(
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/reports/{reportID}", routes.get)
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/reports/{reportID}/generate", routes.generate)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/reports/{reportID}/versions", routes.versions)
-	mux.HandleFunc("GET /api/v1/projects/{projectID}/reports/jobs/{jobID}", routes.job)
+	mux.HandleFunc("GET /api/v1/projects/{projectID}/report-jobs/{jobID}", routes.job)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/reports/versions/{versionID}/artifacts", routes.artifacts)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/artifacts/{artifactID}/download", routes.download)
 }
