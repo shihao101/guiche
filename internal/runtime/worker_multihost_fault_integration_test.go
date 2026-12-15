@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"sync"
@@ -288,4 +290,120 @@ func TestPostgres18WorkerOSProcessKillExpiresLease(t *testing.T) {
 	if states[crashedID] != "STALE" || states[replacementID] != "HEALTHY" {
 		t.Fatalf("OS process crash recovery states=%v; want old lease STALE and replacement HEALTHY", states)
 	}
+}
+
+
+// postgresFaultProxy provides a controllable TCP network boundary for a
+// Worker-specific PostgreSQL pool. Partitioning closes established sockets
+// and rejects reconnects; healing allows the same process to reconnect.
+type postgresFaultProxy struct {
+	listener net.Listener
+	upstream string
+	partition atomic.Bool
+	mu sync.Mutex
+	connections map[net.Conn]struct{}
+}
+
+func newPostgresFaultProxy(t *testing.T, upstream string) *postgresFaultProxy {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil { t.Fatalf("listen for PostgreSQL fault proxy: %v", err) }
+	proxy := &postgresFaultProxy{listener:listener,upstream:upstream,connections:make(map[net.Conn]struct{})}
+	go proxy.acceptLoop()
+	t.Cleanup(proxy.Close)
+	return proxy
+}
+
+func (p *postgresFaultProxy) acceptLoop() {
+	for {
+		client, err := p.listener.Accept()
+		if err != nil { return }
+		if p.partition.Load() { _ = client.Close(); continue }
+		upstream, err := net.DialTimeout("tcp", p.upstream, 2*time.Second)
+		if err != nil { _ = client.Close(); continue }
+		p.mu.Lock()
+		p.connections[client] = struct{}{}
+		p.connections[upstream] = struct{}{}
+		p.mu.Unlock()
+		go p.bridge(client, upstream)
+	}
+}
+
+func (p *postgresFaultProxy) bridge(left, right net.Conn) {
+	done := make(chan struct{}, 2)
+	go func() { _, _ = io.Copy(right,left); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(left,right); done <- struct{}{} }()
+	<-done
+	_ = left.Close()
+	_ = right.Close()
+	<-done
+	p.mu.Lock()
+	delete(p.connections,left)
+	delete(p.connections,right)
+	p.mu.Unlock()
+}
+
+func (p *postgresFaultProxy) SetPartition(enabled bool) {
+	p.partition.Store(enabled)
+	if !enabled { return }
+	p.mu.Lock()
+	connections:=make([]net.Conn,0,len(p.connections))
+	for conn:=range p.connections { connections=append(connections,conn) }
+	p.mu.Unlock()
+	for _,conn:=range connections { _ = conn.Close() }
+}
+
+func (p *postgresFaultProxy) Addr() string { return p.listener.Addr().String() }
+
+func (p *postgresFaultProxy) Close() {
+	if p==nil||p.listener==nil{return}
+	_ = p.listener.Close()
+	p.SetPartition(true)
+}
+
+// TestPostgres18WorkerDatabaseNetworkPartitionAndHeal injects a real TCP
+// connectivity loss between one Worker pool and PostgreSQL, observes lease
+// expiry from an independent host, then heals the path and verifies recovery.
+func TestPostgres18WorkerDatabaseNetworkPartitionAndHeal(t *testing.T) {
+	databaseURL:=os.Getenv("GQ_TEST_DATABASE_URL")
+	if databaseURL==""{t.Skip("GQ_TEST_DATABASE_URL is not configured")}
+	ctx,cancel:=context.WithTimeout(context.Background(),20*time.Second);defer cancel()
+	adminPool,err:=pgxpool.New(ctx,databaseURL);if err!=nil{t.Fatal(err)};defer adminPool.Close()
+	schema:=fmt.Sprintf("gq_worker_partition_%d",time.Now().UnixNano())
+	quoted:=pgx.Identifier{schema}.Sanitize()
+	if _,err:=adminPool.Exec(ctx,"CREATE SCHEMA "+quoted);err!=nil{t.Fatal(err)}
+	defer func(){cleanup,stop:=context.WithTimeout(context.Background(),5*time.Second);defer stop();_,_=adminPool.Exec(cleanup,"DROP SCHEMA "+quoted+" CASCADE")}()
+	baseConfig,err:=pgxpool.ParseConfig(databaseURL);if err!=nil{t.Fatal(err)}
+	upstream:=net.JoinHostPort(baseConfig.ConnConfig.Host,fmt.Sprint(baseConfig.ConnConfig.Port))
+	proxy:=newPostgresFaultProxy(t,upstream)
+	proxyAddress,err:=net.ResolveTCPAddr("tcp",proxy.Addr());if err!=nil{t.Fatal(err)}
+	workerConfig,err:=pgxpool.ParseConfig(databaseURL);if err!=nil{t.Fatal(err)}
+	workerConfig.ConnConfig.Host="127.0.0.1"
+	workerConfig.ConnConfig.Port=uint16(proxyAddress.Port)
+	workerConfig.ConnConfig.RuntimeParams["search_path"]=schema
+	workerConfig.MaxConns=4
+	workerPool,err:=pgxpool.NewWithConfig(ctx,workerConfig);if err!=nil{t.Fatal(err)};defer workerPool.Close()
+	if err:=migrate.Run(ctx,workerPool,migrations.Files);err!=nil{t.Fatalf("apply isolated schema migrations: %v",err)}
+	repository,err:=NewPostgresRepository(workerPool);if err!=nil{t.Fatal(err)}
+	workerID,err:=identity.NewUUID();if err!=nil{t.Fatal(err)}
+	if err:=repository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:workerID,WorkerType:"AGENT",Hostname:"worker-node-partition",ProcessID:707,LeaseSeconds:2});err!=nil{t.Fatal(err)}
+	if err:=repository.SetWorkerInstanceStatus(ctx,workerID,"HEALTHY","","");err!=nil{t.Fatal(err)}
+	proxy.SetPartition(true)
+	partitionCtx,partitionCancel:=context.WithTimeout(ctx,2*time.Second)
+	heartbeatErr:=repository.HeartbeatWorkerInstance(partitionCtx,workerID,2)
+	partitionCancel()
+	if heartbeatErr==nil{t.Fatal("Worker heartbeat unexpectedly succeeded while PostgreSQL network path was partitioned")}
+	time.Sleep(2300*time.Millisecond)
+	// The observer uses the direct admin pool and is not affected by the
+	// Worker-specific network partition.
+	var leaseExpired bool
+	if err:=adminPool.QueryRow(ctx,"SELECT lease_expires_at<=NOW() FROM "+quoted+".worker_instances WHERE worker_id=$1",workerID).Scan(&leaseExpired);err!=nil{t.Fatal(err)}
+	if !leaseExpired{t.Fatal("Worker lease did not expire during PostgreSQL network partition")}
+	proxy.SetPartition(false)
+	healCtx,healCancel:=context.WithTimeout(ctx,5*time.Second);defer healCancel()
+	if err:=repository.HeartbeatWorkerInstance(healCtx,workerID,10);err!=nil{t.Fatalf("Worker pool did not reconnect after network heal: %v",err)}
+	if err:=repository.SetWorkerInstanceStatus(healCtx,workerID,"HEALTHY","","");err!=nil{t.Fatal(err)}
+	items,err:=repository.ListWorkerInstances(healCtx,10);if err!=nil{t.Fatal(err)}
+	for _,item:=range items{if item.WorkerID==workerID{if item.Status!="HEALTHY"{t.Fatalf("healed Worker status=%s, want HEALTHY",item.Status)};return}}
+	t.Fatalf("Worker %s was not present after network recovery",workerID)
 }
