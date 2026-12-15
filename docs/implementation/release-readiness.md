@@ -133,3 +133,14 @@ Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由
 - [ ] 多主机长时间压力、真实进程强杀、网络分区、PostgreSQL failover 和自动恢复验收。
 - [ ] 浏览器真实 API / DB / 用户授权端到端验收；当前 Playwright API 使用 mock。
 - 发布状态仍为 NOT READY；最终系统安全加固继续留在最后阶段。
+
+
+## 2026-12-15 新增阶段状态：Worker Fault Injection / Real API E2E / Skill & Tool Admin
+
+- PostgreSQL Migration：34 组。
+- Worker：多主机租约失效、替换进程和 PostgreSQL-backed Supervisor crash/restart 集成测试已加入。
+- Browser E2E：新增真实 Go API + PostgreSQL 18 登录、Skill 导入/启停、Tool / Capability 查询和登出流程；Mock 测试仅作为补充。
+- Skill Admin：全局导入、严格解析、不可变内容版本、SHA-256、默认禁用、启用/停用已实现。
+- Tool Admin：Tool 启停、Tool Version 状态切换和同一 Tool 活动版本互斥已实现。
+- 尚未完成：Kali 镜像拉取/签名/安装/运行时健康与回滚；项目级 Skill Binding、Skill 审核与热加载；真实物理主机 kill -9 / 网络分区 / PostgreSQL Failover；六领域完整实战能力；最终安全加固。
+- V1.0 总体验收状态仍为 NOT READY，不能将本阶段功能等同于完整产品验收。
