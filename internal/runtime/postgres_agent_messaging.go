@@ -113,7 +113,7 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 			return AgentMessage{}, fmt.Errorf("load idempotent Agent message: %w", err)
 		}
 		if existing.ProjectID != input.ProjectID || existing.ReceiverAgentRunID != input.ReceiverAgentRunID ||
-			existing.MessageType != input.MessageType || existing.ContentSchema != input.ContentSchema ||
+			existing.MessageType != input.MessageType || existing.CorrelationID != input.CorrelationID || existing.ContentSchema != input.ContentSchema ||
 			string(existing.Content) != string(input.Content) || string(existing.TrustClassification) != string(trust) {
 			return AgentMessage{}, ErrAgentCollaborationInvalid
 		}
@@ -215,7 +215,7 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		err := tx.QueryRow(ctx, `
 			UPDATE agent_messages
 			SET status='PROCESSING',attempts=attempts+1,lease_owner=$3,
-			    lease_until=NOW()+INTERVAL '60 seconds',lease_generation=lease_generation+1
+			    lease_until=NOW()+INTERVAL '300 seconds',lease_generation=lease_generation+1
 			WHERE id=$1 AND project_id=$2
 			  AND (status='PENDING' OR (status='PROCESSING' AND lease_until <= NOW()))
 			RETURNING attempts,lease_generation,lease_until
