@@ -151,8 +151,8 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 
 // ReceiveAgentMessages leases a bounded batch from one Agent Execution mailbox.
 // Delivery is at-least-once; consumers must acknowledge only after durable handling.
-func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID string, limit int) ([]AgentMessage, error) {
-	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || limit < 1 || limit > 50 {
+func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, workerID string, limit int) ([]AgentMessage, error) {
+	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || workerID == "" || limit < 1 || limit > 50 {
 		return nil, ErrAgentCollaborationInvalid
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -161,7 +161,7 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	if _, err := tx.Exec(ctx, `
-		UPDATE agent_messages SET status='EXPIRED'
+		UPDATE agent_messages SET status='EXPIRED',lease_owner=NULL,lease_until=NULL
 		WHERE project_id=$1 AND runtime_run_id=$2 AND receiver_agent_run_id=$3
 		  AND status IN ('PENDING','PROCESSING') AND expires_at <= NOW()
 	`, projectID, runtimeRunID, receiverAgentRunID); err != nil {
@@ -172,10 +172,12 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		SELECT id::text,project_id::text,runtime_run_id::text,
 		       sender_agent_run_id::text,receiver_agent_run_id::text,
 		       COALESCE(delegation_id::text,''),message_type,correlation_id::text,
-		       content_schema,content,trust_classification,attempts,created_at,expires_at
+		       content_schema,content,trust_classification,attempts,lease_generation,
+		       created_at,expires_at
 		FROM agent_messages
 		WHERE project_id=$1 AND runtime_run_id=$2 AND receiver_agent_run_id=$3
-		  AND status='PENDING' AND expires_at > NOW() AND attempts < max_attempts
+		  AND expires_at > NOW() AND attempts < max_attempts
+		  AND (status='PENDING' OR (status='PROCESSING' AND lease_until <= NOW()))
 		ORDER BY created_at,id
 		LIMIT $4
 		FOR UPDATE SKIP LOCKED
@@ -192,13 +194,11 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 			&item.SenderAgentRunID, &item.ReceiverAgentRunID,
 			&item.DelegationID, &item.MessageType, &item.CorrelationID,
 			&item.ContentSchema, &item.Content, &item.TrustClassification,
-			&item.Attempts, &createdAt, &expiresAt,
+			&item.Attempts, &item.LeaseGeneration, &createdAt, &expiresAt,
 		); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan Agent mailbox message: %w", err)
 		}
-		item.Status = "PROCESSING"
-		item.Attempts++
 		item.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
 		item.ExpiresAt = expiresAt.UTC().Format(time.RFC3339Nano)
 		items = append(items, item)
@@ -208,19 +208,33 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		return nil, fmt.Errorf("iterate Agent mailbox messages: %w", err)
 	}
 	rows.Close()
-	for _, item := range items {
-		if _, err := tx.Exec(ctx, `
-			UPDATE agent_messages SET status='PROCESSING',attempts=attempts+1
-			WHERE id=$1 AND project_id=$2 AND status='PENDING'
-		`, item.ID, projectID); err != nil {
-			return nil, fmt.Errorf("mark Agent message as processing: %w", err)
+
+	for index := range items {
+		item := &items[index]
+		var leaseExpiresAt time.Time
+		err := tx.QueryRow(ctx, `
+			UPDATE agent_messages
+			SET status='PROCESSING',attempts=attempts+1,lease_owner=$3,
+			    lease_until=NOW()+INTERVAL '60 seconds',lease_generation=lease_generation+1
+			WHERE id=$1 AND project_id=$2
+			  AND (status='PENDING' OR (status='PROCESSING' AND lease_until <= NOW()))
+			RETURNING attempts,lease_generation,lease_until
+		`, item.ID, projectID, workerID).Scan(&item.Attempts, &item.LeaseGeneration, &leaseExpiresAt)
+		if err != nil {
+			return nil, fmt.Errorf("lease Agent mailbox message: %w", err)
 		}
+		item.Status = "PROCESSING"
+		item.LeaseOwner = workerID
+		item.LeaseExpiresAt = leaseExpiresAt.UTC().Format(time.RFC3339Nano)
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE agent_messages SET status='FAILED',last_error_code='DELIVERY_ATTEMPTS_EXHAUSTED',
+		UPDATE agent_messages SET status='FAILED',lease_owner=NULL,lease_until=NULL,
+			last_error_code='DELIVERY_ATTEMPTS_EXHAUSTED',
 			last_error_summary='Message exceeded its delivery attempt limit.'
 		WHERE project_id=$1 AND runtime_run_id=$2 AND receiver_agent_run_id=$3
-		  AND status='PENDING' AND attempts >= max_attempts AND expires_at > NOW()
+		  AND status IN ('PENDING','PROCESSING') AND attempts >= max_attempts
+		  AND expires_at > NOW()
+		  AND (status='PENDING' OR lease_until <= NOW())
 	`, projectID, runtimeRunID, receiverAgentRunID); err != nil {
 		return nil, fmt.Errorf("fail exhausted Agent messages: %w", err)
 	}
@@ -231,21 +245,37 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 }
 
 // AcknowledgeAgentMessage marks a mailbox item as durably handled by its receiver.
-func (r *PostgresRepository) AcknowledgeAgentMessage(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID string) error {
-	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || messageID == "" {
+func (r *PostgresRepository) AcknowledgeAgentMessage(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID, workerID string, leaseGeneration int64) error {
+	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" ||
+		messageID == "" || workerID == "" || leaseGeneration <= 0 {
 		return ErrAgentCollaborationInvalid
 	}
 	command, err := r.pool.Exec(ctx, `
 		UPDATE agent_messages
-		SET status='ACKNOWLEDGED',acknowledged_at=COALESCE(acknowledged_at,NOW())
+		SET status='ACKNOWLEDGED',acknowledged_at=COALESCE(acknowledged_at,NOW()),
+		    lease_owner=NULL,lease_until=NULL
 		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
-		  AND receiver_agent_run_id=$4 AND status IN ('PENDING','PROCESSING','ACKNOWLEDGED')
+		  AND receiver_agent_run_id=$4 AND status='PROCESSING'
+		  AND lease_owner=$5 AND lease_generation=$6 AND lease_until > NOW()
 		  AND expires_at > NOW()
-	`, messageID, projectID, runtimeRunID, receiverAgentRunID)
+	`, messageID, projectID, runtimeRunID, receiverAgentRunID, workerID, leaseGeneration)
 	if err != nil {
 		return fmt.Errorf("acknowledge Agent message: %w", err)
 	}
 	if command.RowsAffected() == 1 {
+		return nil
+	}
+	var acknowledged bool
+	if err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM agent_messages
+			WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
+			  AND receiver_agent_run_id=$4 AND status='ACKNOWLEDGED'
+		)
+	`, messageID, projectID, runtimeRunID, receiverAgentRunID).Scan(&acknowledged); err != nil {
+		return fmt.Errorf("verify Agent message acknowledgement: %w", err)
+	}
+	if acknowledged {
 		return nil
 	}
 	return ErrAgentMessageUnavailable
