@@ -135,6 +135,9 @@ type AgentCheckpointInput struct {
 	RuntimeRunID string
 	TaskID string
 	AgentRunID string
+	WorkerID string
+	LeaseToken string
+	LeaseGeneration int64
 	CheckpointType string
 	StateSnapshot json.RawMessage
 	CurrentTurn int
@@ -254,7 +257,7 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 
 func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
 	if input.ProjectID == "" || input.RuntimeRunID == "" || input.TaskID == "" ||
-		input.AgentRunID == "" || input.CurrentTurn < 0 || input.CurrentStep < 0 ||
+		input.AgentRunID == "" || input.WorkerID == "" || input.LeaseToken == "" || input.LeaseGeneration <= 0 || input.CurrentTurn < 0 || input.CurrentStep < 0 ||
 		input.LastEventSequence < 0 {
 		return "", ErrAgentCheckpointInvalid
 	}
