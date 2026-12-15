@@ -259,6 +259,6 @@
 - [x] 新增 Capability Catalog PG18 集成断言，检查 API Schema Review 能力与内置 Handler 的真实映射。
 - [x] 新增 Playwright Chromium 浏览器 E2E：登录、一次性 CAPTCHA 失败刷新、登录后导航、主题切换、工作区入口、Capability 搜索与 Handler 状态、Worker 健康/STALE 展示和退出登录。
 - [x] CI Run #1079（提交 `1f91f18c961a573d0904b5bd15d4ec5fb70d59a7`）Go、Python、Web（含 Chromium E2E）、PostgreSQL 18 四个 Job 全部通过。
-- [ ] Capability Catalog 查询别名修复提交 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df` 与后续最新 HEAD 的全量 Actions 尚待验证。
+- [x] Capability Catalog 查询别名修复提交 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df` 与 PG18 Capability → Tool Version → Handler 映射断言由 Run #1126（提交 `2d2c79cfdc0e08df3f8085af0ed838ceb0d44355`）验证通过；Go / Python / Web（Playwright）/ PostgreSQL 18 四个 Job 全部成功。
 - [ ] 多主机长时间负载、真实进程 kill -9 / 网络分区 / PostgreSQL failover 故障注入尚未完成；当前 PG 测试验证了登记租约恢复和既有 Runtime Run / Task Lease fencing，不等于生产容量测试。
 - [ ] 浏览器 E2E 目前对 HTTP API 使用 Playwright route mock；尚未完成浏览器通过真实 API + PostgreSQL + 真实登录/授权数据的端到端系统验收。
