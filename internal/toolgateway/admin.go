@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -11,6 +12,20 @@ import (
 )
 
 var (
+	adminUUIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}package toolgateway
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+)
 	ErrToolNotFound = errors.New("Tool not found")
 	ErrToolVersionNotFound = errors.New("Tool version not found")
 	ErrToolStateInvalid = errors.New("Tool version state transition is invalid")
@@ -55,6 +70,7 @@ func (s *Service) ListToolInventory(ctx context.Context) ([]ToolInventoryItem,er
 }
 
 func (s *Service) SetToolEnabled(ctx context.Context,id string,enabled bool) error {
+	if !adminUUIDPattern.MatchString(id) { return ErrToolNotFound }
 	tag,err:=s.pool.Exec(ctx,`UPDATE tools SET enabled=$2,updated_at=NOW() WHERE id=$1`,id,enabled)
 	if err!=nil{return fmt.Errorf("change Tool enabled state: %w",err)}
 	if tag.RowsAffected()==0{return ErrToolNotFound}
@@ -62,6 +78,7 @@ func (s *Service) SetToolEnabled(ctx context.Context,id string,enabled bool) err
 }
 
 func (s *Service) SetToolVersionStatus(ctx context.Context,versionID,status string) error {
+	if !adminUUIDPattern.MatchString(versionID) { return ErrToolVersionNotFound }
 	status=strings.ToUpper(strings.TrimSpace(status))
 	if status!="ACTIVE" && status!="DISABLED" && status!="RETIRED" {return ErrToolStateInvalid}
 	tx,err:=s.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return err}
@@ -97,6 +114,7 @@ type ToolVersionItem struct {
 
 // ListToolVersions returns the full immutable version history for a Tool.
 func (s *Service) ListToolVersions(ctx context.Context, toolID string) ([]ToolVersionItem, error) {
+	if !adminUUIDPattern.MatchString(toolID) { return nil, ErrToolNotFound }
 	var exists bool
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tools WHERE id=$1)`, toolID).Scan(&exists); err != nil {
 		return nil, fmt.Errorf("check Tool existence: %w", err)
