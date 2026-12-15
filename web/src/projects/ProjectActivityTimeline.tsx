@@ -18,6 +18,7 @@ function eventLabel(value: string): string {
     AGENT_TASK_FAILED: "Agent Task 执行失败",
     MANUAL_CONSOLE_RUN_CREATED: "人工指令已进入规划",
     TOOL_RUN_COMPLETED: "工具调用完成",
+    TOOL_RUN_FAILED: "工具调用失败",
     EVIDENCE_CREATED: "新证据已保存",
     FINDING_CANDIDATE_CREATED: "新增候选漏洞",
     COVERAGE_UPDATED: "测试覆盖状态已更新",
