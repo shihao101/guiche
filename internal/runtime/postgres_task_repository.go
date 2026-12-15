@@ -179,11 +179,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 			return nil, fmt.Errorf("load previous Agent parent lineage: %w", err)
 		}
 		if lease.ParentAgentRunID == "" { lease.ParentAgentRunID = previousParentAgentRunID }
-		var hasCheckpoint bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_checkpoints WHERE agent_run_id=$1 AND project_id=$2)`, previousAgentRunID, lease.ProjectID).Scan(&hasCheckpoint); err != nil {
-			return nil, fmt.Errorf("check previous Agent checkpoint: %w", err)
-		}
-		if hasCheckpoint { lease.ResumeFromAgentRunID = previousAgentRunID }
+		lease.ResumeFromAgentRunID = previousAgentRunID
 		if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, previousAgentRunID); err != nil {
 			return nil, err
 		}
@@ -667,8 +663,11 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	}
 	if lease.ResumeFromAgentRunID != "" {
 		checkpoint, checkpointErr := r.LatestAgentCheckpoint(ctx, lease.ProjectID, lease.RuntimeRunID, lease.ResumeFromAgentRunID)
-		if checkpointErr != nil { return AgentTaskContext{}, fmt.Errorf("restore previous Agent checkpoint: %w", checkpointErr) }
-		result.ResumeCheckpoint = &checkpoint
+		if checkpointErr == nil {
+			result.ResumeCheckpoint = &checkpoint
+		} else if !errors.Is(checkpointErr, ErrTaskNotFound) {
+			return AgentTaskContext{}, fmt.Errorf("restore previous Agent checkpoint: %w", checkpointErr)
+		}
 	}
 	return result, nil
 }
