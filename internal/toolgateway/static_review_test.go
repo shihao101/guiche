@@ -56,6 +56,7 @@ func TestReviewCloudConfigurationSelfGeneratedDataset(t *testing.T) {
 		"network":{"CidrBlock":"0.0.0.0/0"},
 		"bindings":{"role":"roles/owner","members":["allUsers"]},
 		"aws":{"roleArn":"arn:aws:iam::123456789012:role/AdministratorAccess"},
+		"azure":{"roleDefinitionId":"8e3af657-a8ff-443c-a75c-2fe8c4bcb635"},
 		"kubernetes":{"verbs":["*"],"clusterRole":"cluster-admin","privileged":true,"hostNetwork":true},
 		"storage":{
 			"publicAccess":false,
