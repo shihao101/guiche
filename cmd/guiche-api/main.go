@@ -28,6 +28,8 @@ import (
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/internal/dockerexec"
+	"github.com/shihao101/guiche/internal/tooldeployment"
 	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/reporting"
@@ -192,7 +194,7 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, ToolDeployments: toolDeploymentService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -132,7 +131,7 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 		finalStatus, eventType = "FAILED","INSTALL_FAILED"
 		if installErr!=nil { finalError=installErr.Error() } else { finalError="Executor did not verify a healthy image" }
 		if len(finalError)>1024 { finalError=finalError[:1024] }
-	} else { healthAt=result.CompletedAt; if healthAt==nilTime(){healthAt=time.Now().UTC()} }
+	} else { completed := result.CompletedAt; if completed.IsZero() { completed = time.Now().UTC() }; healthAt = completed }
 	finishTx,beginErr:=s.pool.BeginTx(ctx,pgx.TxOptions{})
 	if beginErr!=nil{return Deployment{},fmt.Errorf("begin Tool deployment completion update: %w",beginErr)}
 	defer func(){_ = finishTx.Rollback(ctx)}()
@@ -147,6 +146,4 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 	return item,nil
 }
 
-func nilTime() any { return nil }
 func (s *Service) ExecutorConfigured() bool { return s!=nil&&s.executor!=nil }
-var _ = strings.TrimSpace

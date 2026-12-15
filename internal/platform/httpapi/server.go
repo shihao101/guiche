@@ -26,6 +26,7 @@ import (
 	"github.com/shihao101/guiche/internal/reporting"
 	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/internal/skillruntime"
+	"github.com/shihao101/guiche/internal/tooldeployment"
 )
 
 type BuildInfo struct {
@@ -51,6 +52,7 @@ type Dependencies struct {
 	Reporting      *reporting.Service
 	ToolGateway    *toolgateway.Service
 	SkillAdmin     *skillruntime.Admin
+	ToolDeployments *tooldeployment.Service
 }
 
 type Server struct {
@@ -104,6 +106,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.ToolGateway != nil {
 		registerToolAdminRoutes(mux, dependencies.Authentication, dependencies.ToolGateway, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.ToolDeployments != nil {
+		registerToolDeploymentRoutes(mux, dependencies.Authentication, dependencies.ToolDeployments, logger)
 	}
 	if dependencies.Authentication != nil && (dependencies.SkillAdmin != nil || dependencies.ToolGateway != nil) {
 		registerManagedAdminRoutes(mux, dependencies.Authentication, dependencies.SkillAdmin, dependencies.ToolGateway, logger)
