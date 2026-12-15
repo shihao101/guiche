@@ -116,12 +116,12 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 		case runErr := <-runResult:
 			cancelRun()
 			if ctx.Err() != nil {
-				_ = repository.SetWorkerInstanceStatus(workerStatusContext(), config.WorkerID, "STOPPED", "", "")
+				setWorkerStatusDetached(repository, config.WorkerID, "STOPPED", "", "")
 				return ctx.Err()
 			}
 			if runErr == nil { runErr = errors.New("worker loop exited unexpectedly") }
 			if heartbeatErr := takeWorkerHeartbeatError(heartbeatErrors); heartbeatErr != nil {
-				_ = repository.SetWorkerInstanceStatus(workerStatusContext(), config.WorkerID, "FAILED", "WORKER_HEARTBEAT_FAILED", heartbeatErr.Error())
+				setWorkerStatusDetached(repository, config.WorkerID, "FAILED", "WORKER_HEARTBEAT_FAILED", heartbeatErr.Error())
 				return fmt.Errorf("worker instance heartbeat lost: %w", heartbeatErr)
 			}
 			config.Logger.ErrorContext(ctx, "worker loop exited; restarting",
@@ -133,11 +133,11 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				_ = repository.SetWorkerInstanceStatus(workerStatusContext(), config.WorkerID, "STOPPED", "", "")
+				setWorkerStatusDetached(repository, config.WorkerID, "STOPPED", "", "")
 				return ctx.Err()
 			case heartbeatErr := <-heartbeatErrors:
 				timer.Stop()
-				_ = repository.SetWorkerInstanceStatus(workerStatusContext(), config.WorkerID, "FAILED", "WORKER_HEARTBEAT_FAILED", heartbeatErr.Error())
+				setWorkerStatusDetached(repository, config.WorkerID, "FAILED", "WORKER_HEARTBEAT_FAILED", heartbeatErr.Error())
 				return fmt.Errorf("worker instance heartbeat lost: %w", heartbeatErr)
 			case <-timer.C:
 			}
