@@ -2,6 +2,7 @@ package toolgateway
 
 import (
 	"archive/zip"
+	"fmt"
 	"bytes"
 	"strings"
 	"testing"
@@ -235,6 +236,12 @@ subjects:
 	}
 }
 
+func TestDecodeStructuredDocumentsRejectsScalarAndNullRoots(t *testing.T) {
+	for _, input := range [][]byte{[]byte("null"), []byte("true"), []byte("name: scalar")} {
+		if _,err:=decodeStructuredDocuments(input,10,1024);err==nil { t.Errorf("scalar root accepted: %q",input) }
+	}
+}
+
 func TestDecodeStructuredDocumentsEnforcesDocumentAndByteLimits(t *testing.T) {
 	if _,err:=decodeStructuredDocuments([]byte("a: 1\n---\nb: 2\n---\nc: 3"),2,1024);err==nil{
 		t.Fatal("YAML document count limit was not enforced")
@@ -382,6 +389,23 @@ func TestReviewMobilePackageExtractsBoundedAndroidManifestSecurityObservations(t
 	} {
 		if !codes[code] { t.Errorf("expected %s observation, got %v",code,codes) }
 	}
+}
+
+func TestReviewMobilePackageBoundsAggregateMetadataReads(t *testing.T) {
+	var buffer bytes.Buffer
+	writer:=zip.NewWriter(&buffer)
+	for i:=0;i<24;i++ {
+		file,err:=writer.Create(fmt.Sprintf("res/xml/network_security_config_%02d.xml",i))
+		if err!=nil{t.Fatal(err)}
+		if _,err:=file.Write([]byte(`<network-security-config><base-config cleartextTrafficPermitted="true"/></network-security-config>`));err!=nil{t.Fatal(err)}
+	}
+	if err:=writer.Close();err!=nil{t.Fatal(err)}
+	result,err:=reviewMobilePackage(evidence.Record{Title:"bounded.apk",ContentType:"application/octet-stream"},buffer.Bytes())
+	if err!=nil{t.Fatalf("reviewMobilePackage: %v",err)}
+	if result["metadata_entries_read"]!=16 || result["metadata_entries_skipped"]!=8 {
+		t.Fatalf("aggregate metadata limit not reflected: %#v",result)
+	}
+	if result["metadata_bytes_read"].(int64)>4<<20 { t.Fatalf("metadata byte budget exceeded: %#v",result["metadata_bytes_read"]) }
 }
 
 func TestReviewMobilePackageExtractsIOSAppTransportSecurityMetadata(t *testing.T) {
