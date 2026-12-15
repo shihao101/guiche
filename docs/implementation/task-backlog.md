@@ -623,3 +623,12 @@
 - [x] Enforce 200-file, 1 MiB-per-file and 5 MiB aggregate source read budgets, with skipped file counts.
 - [x] Fix Cloud YAML subject principal detection and route all Android network security config reads through the aggregate mobile metadata budget.
 - [ ] Verify Go and PostgreSQL/browser Actions on latest HEAD; local builds/tests were not run by request.
+
+## 2026-12-16 LLM application configuration review depth expansion
+
+- [x] Parse bounded single-document JSON/YAML LLM application configuration.
+- [x] Identify broad shell/exec, Python/code interpreter, file-write, SQL/database, HTTP, browser and computer-control tool surfaces.
+- [x] Flag missing explicit untrusted-input boundaries and configuration-declared HTTP endpoints as observations only.
+- [x] Redact API keys, client secrets, passwords, access/refresh tokens, Bearer tokens, URL query credentials and PEM private-key blocks before emitting prompt excerpts.
+- [x] Mark supplied prompt text as untrusted configuration data and add synthetic regression tests.
+- [ ] Verify latest Go, PostgreSQL 18 and real API/browser Actions; no local build/tests were run by request.
