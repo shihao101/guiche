@@ -251,6 +251,29 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                           </article>
                         )) : <small>尚无 Agent Execution 记录。</small>}
                       </section>
+                      <section className="runtime-run-detail-section" aria-label="Agent 消息协作时间线">
+                        <strong>Agent 消息协作时间线</strong>
+                        {detail.messages.length ? detail.messages.map((message) => (
+                          <article className="runtime-run-task" key={message.id}>
+                            <div className="runtime-run-task-heading">
+                              <b>{message.sender_profile_name} → {message.receiver_profile_name}</b>
+                              <span>{message.message_type} · {message.status}</span>
+                            </div>
+                            <small>Message：{message.id} · Correlation：{message.correlation_id}</small>
+                            {message.delegation_id && <small>关联委派：{message.delegation_id}</small>}
+                            <small>发送：{timeLabel(message.created_at)} · 尝试次数：{message.attempts}{message.acknowledged_at ? " · 已确认：" + timeLabel(message.acknowledged_at) : " · 尚未确认"}</small>
+                            {message.last_error_summary && <small className="runtime-run-error-summary">{message.last_error_code}: {message.last_error_summary}</small>}
+                            <details>
+                              <summary>查看结构化消息与信任分类</summary>
+                              <pre>{JSON.stringify({
+                                content_schema: message.content_schema,
+                                content: message.content,
+                                trust_classification: message.trust_classification,
+                              }, null, 2)}</pre>
+                            </details>
+                          </article>
+                        )) : <small>当前 Run 尚无 Agent 间消息；委派、协作或交接发生后会在此显示。</small>}
+                      </section>
                       <section className="runtime-run-detail-section">
                         <strong>动态 Agent 委派关系</strong>
                         {detail.delegations.length ? detail.delegations.map((delegation) => (

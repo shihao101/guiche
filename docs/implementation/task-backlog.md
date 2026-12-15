@@ -126,7 +126,7 @@
 - [x] V1.0 报告范围限定为 Markdown/HTML；PDF/DOCX 不作为待完成项。
 - [x] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯（当前新增了受约束模型叙述、引用 ID 校验和模型调用预算；待最新 Actions 验收）。
 - [ ] 任务取消、失败重试策略、租约过期恢复与并发竞争测试。
-- [ ] 浏览器端报告管理与下载 E2E。
+- [x] 浏览器端报告管理与下载 E2E（真实 API、Report Worker、Markdown/HTML 下载及来源追溯已通过 #1300 验收）。
 
 
 ## 2026-12-15 追加研发记录：Agent Resume Recovery 与报告格式收敛
@@ -156,7 +156,7 @@
 - [x] 工作台导航接通项目、资产、测试运行、Agent 活动、漏洞/证据/覆盖和报告页面。
 - [x] 右侧项目快捷面板替换静态占位；未接入的工具/能力和系统管理入口明确显示待实现。
 - [x] CI Run #978：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；提交 `38c5a91`。
-- [ ] 浏览器端登录到启动 Runtime Run、实时事件、Finding/Coverage 和 Markdown/HTML 报告下载的完整 E2E。
+- [x] 浏览器端登录到启动 Runtime Run、实时事件、Finding/Coverage 和 Markdown/HTML 报告下载的完整 E2E（真实 API + PostgreSQL + Worker）。
 
 ## 2026-12-15 追加研发记录：Runtime 执行可视化
 
@@ -344,11 +344,11 @@
 - [x] 验证 Outbox PUBLISHED 状态、attempts、lease lock 清理。
 - [x] 验证超过一分钟的 PUBLISHING 过期锁可重新领取并成功发布。
 - [x] 将 internal/activity 纳入 PostgreSQL 18 Integration Job。
-- [ ] 浏览器端真实 Outbox/SSE 断线续传完整流程仍需补齐。
+- [x] 浏览器端真实 Outbox/SSE 断线续传完整流程：真实 Worker 写入 Outbox、故障代理中断 SSE、Last-Event-ID 重连、REST 回放及 UI 恢复均已验证。
 
 
 - [x] Activity SSE 路由层 HTTP 测试覆盖有效 Session、Last-Event-ID 续传和事件序号单调推进；重连不会回放旧事件。
-- [ ] 端到端浏览器中触发 Outbox 写入、EventSource 断线重连并验证 UI 自动恢复仍待完成。
+- [x] 端到端浏览器触发 Outbox 写入、EventSource 断线重连并验证 UI 自动恢复已通过 #1300。
 
 
 ## 2026-12-15 项目级 Skill 绑定与 Runtime 隔离
@@ -363,7 +363,7 @@
 - [x] Go HTTP 权限测试覆盖缺少平台权限与跨项目访问拒绝。
 - [x] PostgreSQL 18 集成测试覆盖未绑定不注入、项目间隔离、Profile 过滤、全局停用优先级。
 - [x] Playwright 覆盖项目选择、绑定、解除绑定，以及全局禁用 Skill 不可绑定。
-- [ ] 仍需 Actions 验收 Migration 000038 与新 Runtime/API/UI 流程；失败项修复后才能标记本阶段验收通过。
+- [x] Migration 000038、项目 Skill 版本固定、Project/Workspace 权限、Runtime 注入隔离和真实浏览器绑定流程均通过 #1300 Actions。
 
 
 ## 2026-12-15 Project-scoped Skill binding real browser coverage
@@ -372,8 +372,8 @@
 - [x] Preserve layered authorization: platform Skill administration permission plus project.read/project.manage membership check; persistence also checks actor project.manage permission.
 - [x] Seed a real PostgreSQL Project and globally ACTIVE user Skill for browser verification.
 - [x] Add real API Playwright coverage for loading project Skill bindings and binding/unbinding a Skill through the browser.
-- [ ] Verify repaired Go source with GitHub Actions; prior #1289 failed before dependent jobs due malformed source.
-- [ ] Verify PostgreSQL 18 project binding isolation, immutable version pinning and real API browser binding in the next Actions run before accepting this slice.
+- [x] Repaired Go source and project Skill binding implementation verified by #1300 Go and PostgreSQL 18 jobs; #1289 remains historical only.
+- [x] PostgreSQL 18 project binding isolation, immutable version pinning and real API browser binding verified by #1300.
 - [x] Corrected migration 000038 after PostgreSQL exposed the pre-existing project_skill_bindings table from migration 000005; up/down now add/remove only the binding actor column.
 
 - [x] Fix direct-handler route test to populate the Go 1.22+ PathValue used by the project-scoped handler; verify through the next Go Actions run.
@@ -386,7 +386,7 @@
 - [x] Web E2E Job 启动真实 Orchestrator / Agent / Report / Activity Outbox Worker，不再仅依赖 REST API Mock。
 - [x] Playwright 通过真实 API 登录并提交 Runtime Run，检查 Plan Revision、Agent、api.schema_review Tool、Evidence、Finding Judge 结论与 Coverage。
 - [x] 所有目标数据均为合成 fixture；Ollama 仅 loopback，API Schema Review 仅解析已上传 Evidence，不发起网络扫描。
-- [ ] 由下一轮 GitHub Actions 验证真实 Worker 运行链路；若启动或模型协议失败，按日志修复后继续推送。
+- [x] 真实 Worker 运行链路、AI Planner/Agent/Tool/Evidence/Finding/Coverage 浏览器验收通过 #1300。
 
 - [x] #1294 真实 Runtime E2E Job 已成功启动 Ollama、API 和四类 Worker；Go/Python/PostgreSQL 均通过。浏览器首轮失败仅为导航按钮严格匹配及 Worker 空状态断言与新启动环境不符，已改为校验四个健康 Worker 并使用唯一导航项定位；Runtime 真实浏览器流程等待下一轮 Actions 验收。
 
@@ -397,7 +397,7 @@
 - [x] Interrupt the first browser network after it receives an SSE event, verify EventSource reports reconnecting, then verify the reconnect carries Last-Event-ID.
 - [x] Verify events committed while the browser was offline are replayed after reconnect and event sequence IDs are not duplicated.
 - [x] Add a bounded delay to the loopback-only deterministic Ollama test service so the Worker produces observable events across the interruption window.
-- [ ] Await the next GitHub Actions run for the full Activity SSE reconnect browser test; existing Outbox PostgreSQL and Last-Event-ID route tests already pass.
+- [x] Full Activity SSE reconnect browser test passed in #1300, including real Outbox replay during the injected disconnect.
 
 - [x] Runtime Run 与 Activity SSE 浏览器用例按文件内 serial 执行，避免 fullyParallel 配置下两个真实 Run 竞争同一项目；首个 Run 断言达到 SUCCEEDED/已完成后再启动 SSE 重连用例。
 
@@ -412,7 +412,7 @@
 - [x] Add PostgreSQL 18 integration coverage for user-owned GLOBAL Memory visibility, cross-user isolation and Run-level retrieval with empty Task/Turn scopes.
 - [x] Add PostgreSQL 18 assertions that same-Run replans preserve terminal Coverage, a distinct Run reopens it, and a late result from a superseded Task cannot overwrite the new owner.
 - [x] Replace unreliable Chromium context.setOffline SSE test with a loopback-only fault proxy that cuts the stream after one event, records the automatic Last-Event-ID reconnect, delays upstream resume and verifies intervening REST events are replayed into the UI.
-- [ ] Verify these changes together on the next GitHub Actions run; #1297 tested the pre-fix branch and failed on the already-terminal Coverage race plus the old Memory parameter bug.
+- [x] Coverage reassessment race, stale Task fencing and Memory owner/nullable UUID fixes verified by #1300 Go and PostgreSQL 18 jobs.
 
 
 ## 2026-12-15 Real browser route capture and report downloads
@@ -420,7 +420,7 @@
 - [x] #1298 verified that the main Runtime browser flow now succeeds, Memory retrieval emits no warning, and PostgreSQL 18 / Go / Python jobs pass; the remaining SSE test failure was only that its interceptor was registered after the default workspace had already mounted EventSource.
 - [x] Register the Activity proxy route before the first page navigation so the first EventSource connection and all reconnects are observed and fault-injected.
 - [x] Add real browser report delivery coverage: create a Project Report, wait for the real Report Worker, download Markdown and HTML, and validate source-traceability content.
-- [ ] Verify the corrected SSE interception and report downloads in the next GitHub Actions browser job.
+- [x] Corrected SSE interception and real Markdown/HTML report downloads verified by #1300 browser E2E.
 
 - [x] #1299 SSE reconnect browser test passed end-to-end with the real loopback proxy; the only browser failure was a strict-mode ambiguity between duplicate Report navigation buttons. The navigation locator now selects the primary sidebar item; report download and final browser rerun remain pending.
 
@@ -436,4 +436,12 @@
 - [x] Model invocation ID and model identity are visible in the generated report artifact; actual invocation/usage is recorded by Model Gateway.
 - [x] Unit tests cover valid citations, unknown IDs, unlinked Evidence, absent citations, bad integrity state and token bounds.
 - [x] Real API/browser E2E asserts the generated Markdown and HTML contain the AI narrative and model provenance, using only the CI loopback deterministic Ollama server.
-- [ ] Verify this AI narrative integration and the browser report download workflow in the next GitHub Actions run.
+- [x] Evidence-constrained AI narrative, model provenance and Markdown/HTML downloads verified by #1300 browser E2E.
+
+
+## 2026-12-15 Runtime Agent Message visibility
+
+- [x] Expose persisted Agent-to-Agent messages in the Runtime execution detail timeline, including sender/receiver, type/status, correlation ID, delivery attempts, acknowledgement and error state.
+- [x] Keep structured message content and trust classification collapsed by default and render them as escaped JSON text; do not interpret Agent-provided content as HTML or instructions.
+- [ ] Add a deterministic real multi-Agent delegation fixture and assert at least one delivered/acknowledged Agent Message is visible in browser E2E.
+- [ ] Extend the execution snapshot with full checkpoint history (not only the latest checkpoint) and display it in the Runtime workspace.
