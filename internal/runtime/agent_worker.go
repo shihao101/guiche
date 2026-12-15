@@ -251,7 +251,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		if roleErr != nil {
 			w.logger.WarnContext(ctx, "delegated Agent Definition discovery unavailable", slog.String("task_id", lease.TaskID), slog.Any("error", roleErr))
 		} else {
-			taskContext.AvailableAgentRoles = roles
+			for _, role := range roles {
+				if role.Name != taskContext.AgentProfileName { taskContext.AvailableAgentRoles = append(taskContext.AvailableAgentRoles, role) }
+			}
 		}
 		related, relatedErr := collaboration.ListRelatedAgentRuns(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
 		if relatedErr != nil {
