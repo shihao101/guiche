@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/shihao101/guiche/internal/evidence"
 )
 
@@ -99,11 +101,15 @@ func reviewEvidence(record evidence.Record, content []byte, capability string) (
 	}
 }
 
+const maxAPISchemaBytes = 5 << 20
+
 func reviewAPISchema(content []byte) (map[string]any, error) {
-	var document map[string]any
-	if err := json.Unmarshal(content, &document); err != nil { return nil, err }
-	if document["openapi"] == nil && document["swagger"] == nil {
-		return nil, errors.New("not an OpenAPI or Swagger JSON document")
+	if len(content) == 0 || len(content) > maxAPISchemaBytes {
+		return nil, errors.New("OpenAPI or Swagger document is empty or exceeds the 5 MiB limit")
+	}
+	document, err := decodeAPISchemaDocument(content)
+	if err != nil {
+		return nil, err
 	}
 	paths, _ := document["paths"].(map[string]any)
 	methods := []string{"get", "post", "put", "patch", "delete", "head", "options"}
@@ -120,7 +126,11 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 			"code": code, "path": path, "observation": observation,
 		})
 	}
-	for name, raw := range securitySchemes {
+	schemeNames := make([]string, 0, len(securitySchemes))
+	for name := range securitySchemes { schemeNames = append(schemeNames, name) }
+	sort.Strings(schemeNames)
+	for _, name := range schemeNames {
+		raw := securitySchemes[name]
 		scheme, ok := raw.(map[string]any)
 		if !ok { continue }
 		schemeType := strings.ToLower(fmt.Sprint(scheme["type"]))
@@ -153,7 +163,10 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 		for requirementIndex, raw := range requirements {
 			requirement, ok := raw.(map[string]any)
 			if !ok { continue }
-			for schemeName := range requirement {
+			schemeNames := make([]string, 0, len(requirement))
+			for schemeName := range requirement { schemeNames = append(schemeNames, schemeName) }
+			sort.Strings(schemeNames)
+			for _, schemeName := range schemeNames {
 				if _, exists := securitySchemes[schemeName]; !exists {
 					addSecurityObservation("SECURITY_SCHEME_REFERENCE_UNDEFINED",
 						fmt.Sprintf("%s[%d].%s", location, requirementIndex, schemeName),
@@ -165,7 +178,11 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 	if globalSecurity, exists := document["security"]; exists {
 		checkSecurityReferences(globalSecurity, "security")
 	}
-	for path, raw := range paths {
+	pathNames := make([]string, 0, len(paths))
+	for path := range paths { pathNames = append(pathNames, path) }
+	sort.Strings(pathNames)
+	for _, path := range pathNames {
+		raw := paths[path]
 		item, ok := raw.(map[string]any)
 		if !ok { continue }
 		for _, method := range methods {
@@ -213,6 +230,23 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 		"security_observation_count": len(securityObservations),
 		"security_observations": securityObservations[:min(len(securityObservations), 200)],
 	}, nil
+}
+
+func decodeAPISchemaDocument(content []byte) (map[string]any, error) {
+	var document map[string]any
+	if err := json.Unmarshal(content, &document); err == nil {
+		if document != nil && (document["openapi"] != nil || document["swagger"] != nil) {
+			return document, nil
+		}
+		return nil, errors.New("not an OpenAPI or Swagger JSON document")
+	}
+	if err := yaml.Unmarshal(content, &document); err != nil {
+		return nil, fmt.Errorf("parse OpenAPI or Swagger JSON/YAML document: %w", err)
+	}
+	if document == nil || (document["openapi"] == nil && document["swagger"] == nil) {
+		return nil, errors.New("not an OpenAPI or Swagger JSON/YAML document")
+	}
+	return document, nil
 }
 
 func nestedMap(root map[string]any, keys ...string) (map[string]any, bool) {
