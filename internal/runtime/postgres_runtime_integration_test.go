@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/assessment"
+	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/asset"
 	"github.com/shihao101/guiche/internal/database/migrate"
 	"github.com/shihao101/guiche/internal/evidence"
@@ -1004,6 +1005,27 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	runAfterReplan, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
 	if err != nil || runAfterReplan.Status != RunRunning {
 		t.Fatalf("Runtime Run after Planner persisted re-plan = %+v, error=%v; want RUNNING", runAfterReplan, err)
+	}
+	outboxWorker, err := activity.NewOutboxWorker(pool, "integration-activity-outbox", time.Second, nil)
+	if err != nil {
+		t.Fatalf("initialize Activity Outbox Worker: %v", err)
+	}
+	publishedEvents, err := outboxWorker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("publish committed Activity Outbox events: %v", err)
+	}
+	if publishedEvents == 0 {
+		t.Fatal("Activity Outbox Worker did not publish any committed activity events")
+	}
+	var publishedOutboxCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM event_outbox
+		WHERE project_id=$1 AND status='PUBLISHED'
+	`, createdProject.ID).Scan(&publishedOutboxCount); err != nil {
+		t.Fatalf("count published Activity Outbox rows: %v", err)
+	}
+	if publishedOutboxCount == 0 {
+		t.Fatal("Activity Outbox rows were not durably marked PUBLISHED")
 	}
 
 }
