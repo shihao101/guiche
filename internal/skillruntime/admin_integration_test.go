@@ -59,7 +59,7 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if err!=nil||!strings.Contains(guidance,"Use only authorized evidence"){t.Fatalf("managed Skill guidance=%q error=%v",guidance,err)}
 	if err:=admin.SetEnabled(ctx,item.ID,false);err!=nil{t.Fatal(err)}
 	if err:=registry.RefreshManagedSkills(ctx);err!=nil{t.Fatalf("refresh disabled managed Skill: %v",err)}
-	if _,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_surface_review"});err==nil{t.Fatal("disabled managed Skill remained loadable after registry refresh")}
+	if guidance,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_surface_review"});err!=nil||guidance!=""{t.Fatalf("disabled managed Skill guidance=%q error=%v; want no guidance and no task failure",guidance,err)}
 
 
 	invalid:=[]byte("---\nname: invalid-skill\ndescription: invalid domain\ndomain: UNKNOWN\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\ninvalid\n")
