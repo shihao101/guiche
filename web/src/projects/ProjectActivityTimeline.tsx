@@ -22,6 +22,7 @@ function eventLabel(value: string): string {
     EVIDENCE_CREATED: "新证据已保存",
     FINDING_CANDIDATE_CREATED: "新增候选漏洞",
     COVERAGE_UPDATED: "测试覆盖状态已更新",
+    AGENT_DELEGATION_CANCELLED: "专家委派及子执行已取消",
     AGENT_DELEGATION_PROPOSED: "Agent 提出专家委派",
     AGENT_DELEGATION_ACCEPTED: "专家委派已创建子任务",
     AGENT_MESSAGE_SENT: "Agent 发送协作消息",
