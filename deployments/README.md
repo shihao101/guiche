@@ -6,6 +6,7 @@ Use **`deploy/README.md` and `deploy/systemd/`** for the mainline deployment. Th
 
 The canonical environment examples are:
 
+- `deploy/systemd/api.env.example`
 - `deploy/systemd/executor.env.example`
 - `deploy/systemd/worker.env.example`
 
