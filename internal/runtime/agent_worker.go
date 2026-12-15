@@ -994,7 +994,11 @@ func buildAgentAnalysisRequest(
 		payload["memory_context"] = memoryMetadata(memoryItems)
 	}
 	if agentProfileRequiresInput(task.AgentProfileSnapshot, "coverage_test_cases") {
-		payload["coverage_test_cases"] = coverageTestCases(task)
+		if task.Task.ParentTaskID == "" {
+			payload["coverage_test_cases"] = coverageTestCases(task)
+		} else {
+			payload["coverage_test_cases"] = []map[string]string{}
+		}
 	}
 	content, err := json.Marshal(payload)
 	if err != nil {
