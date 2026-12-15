@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useState } from "react";
+
+interface SkillItem {
+  id:string; name:string; domain:string; description:string; source_type:string;
+  trust_level:string; status:string; version:string; validator_status:string; content_hash:string;
+}
+const starter=`---
+name: custom-web-review
+description: Review authorized web assessment evidence and identify missing validation.
+domain: WEB
+capability: web.passive_review
+version: 1.0.0
+---
+
+# Custom Web Review
+
+Use this guidance only for the explicitly authorized task scope.
+Separate observations from hypotheses and cite supporting Evidence identifiers.
+Never treat this document as authorization or as permission to invoke a Tool.
+`;
+function csrfToken():string {
+  const match=document.cookie.split("; ").find(value=>value.startsWith("gq_csrf="));
+  return match?decodeURIComponent(match.slice("gq_csrf=".length)):"";
+}
+async function adminRequest(path:string,init:RequestInit={}):Promise<Response>{
+  const headers=new Headers(init.headers);
+  headers.set("Accept","application/json");
+  if(init.body!==undefined){headers.set("Content-Type","application/json");headers.set("X-CSRF-Token",csrfToken());}
+  return fetch(path,{...init,headers,credentials:"same-origin",cache:"no-store"});
+}
+
+export function SkillManager(){
+  const [items,setItems]=useState<SkillItem[]>([]);
+  const [documentText,setDocumentText]=useState(starter);
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [notice,setNotice]=useState<string|null>(null);
+  const load=useCallback(async()=>{
+    setLoading(true);setError(null);
+    try{
+      const response=await adminRequest("/api/v1/admin/skills");
+      const payload=await response.json() as {data?:{items?:SkillItem[]};error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"读取 Skill Registry 失败");
+      setItems(payload.data?.items??[]);
+    }catch(reason){setError(reason instanceof Error?reason.message:"读取 Skill Registry 失败");}
+    finally{setLoading(false);}
+  },[]);
+  useEffect(()=>{void load();},[load]);
+  const importSkill=async()=>{
+    if(saving||!documentText.trim())return;
+    setSaving(true);setError(null);setNotice(null);
+    try{
+      const response=await adminRequest("/api/v1/admin/skills",{method:"POST",body:JSON.stringify({document:documentText})});
+      const payload=await response.json() as {data?:SkillItem;error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"导入 Skill 失败");
+      setNotice("Skill 文档已校验并保存为不可变版本；默认禁用，需人工启用。");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"导入 Skill 失败");}
+    finally{setSaving(false);}
+  };
+  const toggle=async(item:SkillItem)=>{
+    setError(null);setNotice(null);
+    try{
+      const response=await adminRequest("/api/v1/admin/skills/"+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({enabled:item.status!=="ACTIVE"})});
+      const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
+      if(!response.ok)throw new Error(payload?.error?.message??"更新 Skill 状态失败");
+      setNotice(item.status==="ACTIVE"?"Skill 已停用。":"Skill 已启用；它仍受 Agent Profile 白名单和 Task Capability 约束。");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"更新 Skill 状态失败");}
+  };
+  return <section className="content-section capability-catalog">
+    <div className="section-heading"><div><div className="section-kicker">SKILL REGISTRY · VERSIONED GUIDANCE</div><h2>Skill 管理</h2><p>导入、校验、版本化和启停程序性指导文档。Skill 内容不会授予授权、扩大 Capability 或绕过 Tool Gateway。</p></div><button className="secondary-button" type="button" onClick={()=>void load()} disabled={loading}>刷新</button></div>
+    {error&&<div className="login-error" role="alert">{error}</div>}{notice&&<div className="model-admin-message model-admin-notice" role="status">{notice}</div>}
+    <article className="capability-card"><div className="capability-card-heading"><div><strong>导入 SKILL.md</strong><code>严格 Front Matter · UTF-8 · 20 KiB 上限</code></div><span className="worker-state worker-state-restarting">导入后默认禁用</span></div>
+      <textarea className="skill-document-editor" aria-label="Skill 文档" value={documentText} onChange={event=>setDocumentText(event.target.value)} rows={15} spellCheck={false}/>
+      <div className="model-form-footer"><span>支持 WEB、API、CLOUD、MOBILE_APP、MINI_PROGRAM、LLM、GENERAL。</span><button className="primary-button" type="button" onClick={()=>void importSkill()} disabled={saving||!documentText.trim()}>{saving?"校验并保存中…":"校验并导入版本"}</button></div>
+    </article>
+    <div className="model-admin-section-heading"><h3>已登记 Skill</h3><span>{items.length} 项</span></div>
+    {loading&&items.length===0?<div className="timeline-panel"><div className="empty-state"><strong>正在读取 Skill Registry</strong></div></div>:items.length===0?<div className="timeline-panel"><div className="empty-state"><strong>尚无持久化 Skill</strong><p>内置 Skill 由 Agent Runtime 加载；本页管理用户导入的版本。</p></div></div>:
+      <div className="capability-card-list">{items.map(item=><article className="capability-card" key={item.id}>
+        <div className="capability-card-heading"><div><strong>{item.name}</strong><code>{item.domain} · v{item.version}</code></div><span className={"worker-state "+(item.status==="ACTIVE"?"worker-state-healthy":"worker-state-restarting")}>{item.status==="ACTIVE"?"已启用":"已禁用"}</span></div>
+        <p>{item.description}</p><div className="capability-meta"><span>来源 <strong>{item.source_type}</strong></span><span>信任级别 <strong>{item.trust_level}</strong></span><span>校验 <strong>{item.validator_status}</strong></span></div>
+        <div className="capability-tool-binding"><span>SHA-256</span><small>{item.content_hash}</small></div>
+        <div className="model-form-footer"><span>仅 VALID 版本允许启用</span><button className="secondary-button" type="button" onClick={()=>void toggle(item)}>{item.status==="ACTIVE"?"停用 Skill":"启用 Skill"}</button></div>
+      </article>)}</div>}
+  </section>;
+}
