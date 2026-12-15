@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+	"time"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ type agentDelegationRuntimeRepository interface {
 	ProposeAgentDelegation(context.Context, AgentDelegationProposal) (AgentDelegation, error)
 	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
 	RejectAgentDelegation(context.Context, string, string, string, string) error
+	CancelAgentDelegation(context.Context, string, string, string, string) error
 	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
 	ListRelatedAgentRuns(context.Context, string, string, string) ([]AgentRelatedRun, error)
 	ListAgentRunResumeLineage(context.Context, string, string, string) ([]string, error)
@@ -109,7 +111,21 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 			}
 			return nil
 		}
-		if err := ctx.Err(); err != nil { return err }
+		if err := ctx.Err(); err != nil {
+			// Parent cancellation must not orphan accepted/running specialists.
+			// Use a bounded cleanup context because the task context is already done.
+			for _, delegationID := range delegationIDs {
+				cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID,
+					delegationID, "Parent Agent execution was cancelled before delegated work completed.")
+				cleanupCancel()
+				if cancelErr != nil {
+					w.logger.Error("failed to cancel delegated Agent after parent cancellation",
+						"delegation_id", delegationID, "error", cancelErr)
+				}
+			}
+			return err
+		}
 
 		// A worker may be running with a single Agent consumer. Process a queued
 		// child inline when possible; otherwise yield briefly for another worker.
