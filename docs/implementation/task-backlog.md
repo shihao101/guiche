@@ -607,3 +607,11 @@
 - [x] Detect partial wildcard tool permissions in LLM configuration.
 - [x] Add deterministic tests for Swagger/OpenAPI, mini-program archive config and partial wildcard permissions.
 - [ ] Verify Go, PostgreSQL 18 and real API/browser E2E Actions on latest HEAD; local build/tests were not run by request.
+
+## 2026-12-16 API / Cloud YAML and mobile archive limits
+
+- [x] Support bounded JSON/YAML OpenAPI and Swagger parsing with deterministic path and security scheme ordering.
+- [x] Support bounded multi-document Cloud/Kubernetes YAML and additional role-binding/container posture observations.
+- [x] Cap APK/IPA matching metadata extraction at 16 entries and 4 MiB aggregate uncompressed bytes; report skipped metadata.
+- [x] Add synthetic regression tests for YAML schemas, Kubernetes manifests and archive read limits.
+- [ ] Verify latest Go checks and database/browser regression Actions; no local builds/tests were run by request.
