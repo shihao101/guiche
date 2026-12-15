@@ -100,9 +100,7 @@ func reviewEvidence(record evidence.Record, content []byte, capability string) (
 
 func reviewAPISchema(content []byte) (map[string]any, error) {
 	var document map[string]any
-	if err := json.Unmarshal(content, &document); err != nil {
-		return nil, err
-	}
+	if err := json.Unmarshal(content, &document); err != nil { return nil, err }
 	if document["openapi"] == nil && document["swagger"] == nil {
 		return nil, errors.New("not an OpenAPI or Swagger JSON document")
 	}
@@ -111,46 +109,120 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 	operations := make([]map[string]any, 0)
 	withoutSecurity := make([]string, 0)
 	anonymousAccess := make([]string, 0)
+	securityObservations := make([]map[string]string, 0)
+	securitySchemes, _ := nestedMap(document, "components", "securitySchemes")
+	if len(securitySchemes) == 0 {
+		securitySchemes, _ = document["securityDefinitions"].(map[string]any)
+	}
+	addSecurityObservation := func(code, path, observation string) {
+		securityObservations = append(securityObservations, map[string]string{
+			"code": code, "path": path, "observation": observation,
+		})
+	}
+	for name, raw := range securitySchemes {
+		scheme, ok := raw.(map[string]any)
+		if !ok { continue }
+		schemeType := strings.ToLower(fmt.Sprint(scheme["type"]))
+		schemeName := strings.ToLower(fmt.Sprint(scheme["scheme"]))
+		location := strings.ToLower(fmt.Sprint(scheme["in"]))
+		flow := strings.ToLower(fmt.Sprint(scheme["flow"]))
+		if schemeType == "apikey" && location == "query" {
+			addSecurityObservation("API_KEY_IN_QUERY_STRING", "securitySchemes."+name, "API key authentication places credentials in the URL query string; review URL logging, browser history and referrer exposure.")
+		}
+		if schemeType == "http" && schemeName == "basic" {
+			addSecurityObservation("HTTP_BASIC_AUTH_SCHEME", "securitySchemes."+name, "The API schema declares HTTP Basic authentication; ensure it is only used over TLS and evaluate stronger alternatives.")
+		}
+		if schemeType == "oauth2" {
+			if flow == "implicit" {
+				addSecurityObservation("OAUTH_IMPLICIT_GRANT", "securitySchemes."+name, "The Swagger 2 schema declares the OAuth implicit grant, which is deprecated for modern clients.")
+			}
+			flows, _ := scheme["flows"].(map[string]any)
+			for _, flowName := range []string{"implicit", "password"} {
+				if _, exists := flows[flowName]; exists {
+					code := "OAUTH_IMPLICIT_GRANT"
+					if flowName == "password" { code = "OAUTH_PASSWORD_GRANT" }
+					addSecurityObservation(code, "securitySchemes."+name+".flows."+flowName, "The OpenAPI OAuth configuration declares a legacy or high-risk OAuth grant; review current OAuth security guidance and client requirements.")
+				}
+			}
+		}
+	}
+	checkSecurityReferences := func(value any, location string) {
+		requirements, ok := value.([]any)
+		if !ok { return }
+		for requirementIndex, raw := range requirements {
+			requirement, ok := raw.(map[string]any)
+			if !ok { continue }
+			for schemeName := range requirement {
+				if _, exists := securitySchemes[schemeName]; !exists {
+					addSecurityObservation("SECURITY_SCHEME_REFERENCE_UNDEFINED",
+						fmt.Sprintf("%s[%d].%s", location, requirementIndex, schemeName),
+						"Security requirement references a scheme that is not declared in the document.")
+				}
+			}
+		}
+	}
+	if globalSecurity, exists := document["security"]; exists {
+		checkSecurityReferences(globalSecurity, "security")
+	}
 	for path, raw := range paths {
 		item, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
+		if !ok { continue }
 		for _, method := range methods {
 			operation, ok := item[method].(map[string]any)
-			if !ok {
-				continue
-			}
+			if !ok { continue }
 			entry := map[string]any{"path": path, "method": strings.ToUpper(method)}
-			if operation["operationId"] != nil {
-				entry["operation_id"] = operation["operationId"]
-			}
+			if operation["operationId"] != nil { entry["operation_id"] = operation["operationId"] }
 			operations = append(operations, entry)
 			_, globalSecurityDeclared := document["security"]
 			operationSecurity, operationSecurityDeclared := operation["security"]
-			if !operationSecurityDeclared {
-				operationSecurity = document["security"]
-			}
+			if !operationSecurityDeclared { operationSecurity = document["security"] }
 			operationRef := strings.ToUpper(method) + " " + path
-			if !globalSecurityDeclared && !operationSecurityDeclared {
-				withoutSecurity = append(withoutSecurity, operationRef)
-			}
-			if !securityEnforcesAuthentication(operationSecurity) {
-				anonymousAccess = append(anonymousAccess, operationRef)
+			if !globalSecurityDeclared && !operationSecurityDeclared { withoutSecurity = append(withoutSecurity, operationRef) }
+			if !securityEnforcesAuthentication(operationSecurity) { anonymousAccess = append(anonymousAccess, operationRef) }
+			if operationSecurityDeclared { checkSecurityReferences(operationSecurity, "paths."+path+"."+method+".security") }
+		}
+	}
+	servers, _ := document["servers"].([]any)
+	for index, raw := range servers {
+		server, ok := raw.(map[string]any)
+		if !ok { continue }
+		serverURL, _ := server["url"].(string)
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(serverURL)), "http://") {
+			addSecurityObservation("INSECURE_HTTP_SERVER_URL", fmt.Sprintf("servers[%d].url", index), "The OpenAPI server URL uses plaintext HTTP; verify whether this is a deliberate local/test endpoint.")
+		}
+	}
+	if schemes, ok := document["schemes"].([]any); ok {
+		for _, raw := range schemes {
+			if strings.EqualFold(fmt.Sprint(raw), "http") {
+				addSecurityObservation("INSECURE_HTTP_SERVER_SCHEME", "schemes", "The Swagger 2 document declares HTTP as an available transport scheme.")
+				break
 			}
 		}
 	}
 	return map[string]any{
-		"status":                               "SCHEMA_PARSED",
-		"api_title":                            nestedString(document, "info", "title"),
-		"api_version":                          nestedString(document, "info", "version"),
-		"path_count":                           len(paths),
-		"operation_count":                      len(operations),
-		"operations":                           operations[:min(len(operations), 120)],
+		"status": "SCHEMA_PARSED",
+		"api_title": nestedString(document, "info", "title"),
+		"api_version": nestedString(document, "info", "version"),
+		"path_count": len(paths),
+		"operation_count": len(operations),
+		"operations": operations[:min(len(operations), 120)],
 		"operations_without_declared_security": withoutSecurity[:min(len(withoutSecurity), 120)],
 		"operations_allowing_anonymous_access": anonymousAccess[:min(len(anonymousAccess), 120)],
-		"security_scheme_count":                nestedMapLength(document, "components", "securitySchemes"),
+		"security_scheme_count": len(securitySchemes),
+		"security_observation_count": len(securityObservations),
+		"security_observations": securityObservations[:min(len(securityObservations), 200)],
 	}, nil
+}
+
+func nestedMap(root map[string]any, keys ...string) (map[string]any, bool) {
+	var current any = root
+	for _, key := range keys {
+		item, ok := current.(map[string]any)
+		if !ok { return nil, false }
+		current = item[key]
+	}
+	result, ok := current.(map[string]any)
+	return result, ok
 }
 
 // securityEnforcesAuthentication returns true only when every OpenAPI security
