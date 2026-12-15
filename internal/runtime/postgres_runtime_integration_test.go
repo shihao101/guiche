@@ -444,6 +444,12 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if secondAgentLease.ResumeFromAgentRunID != firstAgentLease.AgentRunID {
 		t.Fatalf("reclaimed Agent Run did not retain checkpoint lineage: %+v", secondAgentLease)
 	}
+	resumeLineage, err := repository.ListAgentRunResumeLineage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
+	if err != nil || len(resumeLineage) != 2 ||
+		resumeLineage[0] != secondAgentLease.AgentRunID ||
+		resumeLineage[1] != firstAgentLease.AgentRunID {
+		t.Fatalf("Agent resume lineage = %v, error=%v; want current run followed by its expired predecessor", resumeLineage, err)
+	}
 	if _, staleErr := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: firstAgentLease.TaskID,
 		AgentRunID: firstAgentLease.AgentRunID, WorkerID: firstAgentLease.WorkerID,
