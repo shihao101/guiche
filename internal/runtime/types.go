@@ -385,6 +385,7 @@ type PlanRevision struct {
 
 type PlannedTask struct {
 	ID                   string
+	ParentTaskID         string
 	RuntimeRunID         string
 	PlanRevisionID       string
 	ProjectID            string
