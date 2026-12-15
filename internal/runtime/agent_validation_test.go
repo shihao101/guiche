@@ -303,16 +303,22 @@ func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
 		ProposedBudget:map[string]int64{"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096},
 		CompletionCriteria:[]string{"Return evidence-linked observations."},
 	}
+	cloneValid := func() agentDelegationCall {
+		v := valid
+		v.ProposedBudget = map[string]int64{}
+		for key, value := range valid.ProposedBudget { v.ProposedBudget[key] = value }
+		return v
+	}
 	cases := []struct{name string; plan agentPlan}{
 		{name:"unknown role",plan:agentPlan{DelegationRequests:[]agentDelegationCall{{ChildRole:"Unknown Specialist"}}}},
-		{name:"capability escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=valid; v.RequiredCapabilities=[]string{"builtin.shell"}; return v }()}}},
-		{name:"target escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=valid; v.TargetRefs=[]string{"DOMAIN:outside.example"}; return v }()}}},
-		{name:"budget escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=valid; v.ProposedBudget["max_tool_calls"]=13; return v }()}}},
+		{name:"capability escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.RequiredCapabilities=[]string{"builtin.shell"}; return v }()}}},
+		{name:"target escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.TargetRefs=[]string{"DOMAIN:outside.example"}; return v }()}}},
+		{name:"budget escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.ProposedBudget["max_tool_calls"]=13; return v }()}}},
 		{name:"unrelated message recipient",plan:agentPlan{MessagesToSend:[]agentMessageCall{{ReceiverAgentRunID:"agent-unrelated",MessageType:AgentMessageProgressUpdate,ContentSchema:"agent_message_v1",Content:map[string]any{"summary":"claim"}}}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name,func(t *testing.T){
-			if tc.name=="unknown role" { tc.plan.DelegationRequests[0]=valid; tc.plan.DelegationRequests[0].ChildRole="Unknown Specialist" }
+			if tc.name=="unknown role" { tc.plan.DelegationRequests[0]=cloneValid(); tc.plan.DelegationRequests[0].ChildRole="Unknown Specialist" }
 			if err:=validateAgentPlan(task,nil,tc.plan);err==nil { t.Fatal("out-of-scope collaboration request was accepted") }
 		})
 	}
