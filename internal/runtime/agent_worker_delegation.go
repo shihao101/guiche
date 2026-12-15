@@ -24,6 +24,14 @@ type agentDelegationRuntimeRepository interface {
 	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
 }
 
+type agentCheckpointState struct {
+	DecisionRound int `json:"decision_round"`
+	ToolResults []agentToolResult `json:"tool_results"`
+	ToolRunIDs []string `json:"tool_run_ids"`
+	EvidenceIDs []string `json:"evidence_ids"`
+	PendingDelegationIDs []string `json:"pending_delegation_ids"`
+}
+
 type agentCheckpointRuntimeRepository interface {
 	SaveAgentCheckpoint(context.Context, AgentCheckpointInput) (AgentCheckpoint, error)
 }
