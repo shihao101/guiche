@@ -61,3 +61,11 @@
 - [ ] 最新 Outbox PostgreSQL 18 集成测试（通知订阅、payload、PUBLISHED 状态、过期锁恢复）通过 CI。
 - [ ] 浏览器 SSE 断线续传、实时事件渲染和全流程 E2E 通过。
 - 发布就绪状态仍为 NOT READY。
+
+
+## 2026-12-15 Agent 调度预算与 SSE 续传
+
+- 已修复委派并发额度未累计扣减的问题，并新增 PG18 预算拒绝断言。
+- 已修复前端 stream_error 处理导致 EventSource 无法自动续传的问题。
+- [ ] 最新 HEAD Actions 验证和浏览器断线重连 E2E。
+- 发布就绪状态仍为 NOT READY。

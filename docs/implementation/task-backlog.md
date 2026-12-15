@@ -194,3 +194,13 @@
 - [x] Outbox Worker 已接入正式 guiche-worker 进程，与 Orchestrator、Agent、Report Worker 一同启停。
 - [ ] PostgreSQL 18 集成测试正在扩展，覆盖真实 NOTIFY 订阅、事件 payload、PUBLISHED 状态和过期锁恢复；以最新分支 HEAD 的 Actions 结果为准。
 - [ ] 浏览器 E2E 验证 REST 初始回放、SSE 更新、断线重连、Outbox 通知和事件关联 UI。
+
+
+## 2026-12-15 追加研发记录：Agent 并发委派预算与 SSE 自动续传修复
+
+- [x] 修复 Agent Delegation 对 max_concurrency 只检查单个 Child 提案、未扣除同一 Parent Agent 已预留并发额度的问题。
+- [x] 在 Parent Task / Budget 行锁保护的事务内，汇总 PROPOSED / ACCEPTED / QUEUED / RUNNING 委派的 max_concurrency 预留量；新提案只能使用剩余额度，避免多个 Child 提案分别通过而超卖并发预算。
+- [x] PostgreSQL 18 集成测试将 Parent max_concurrency 限定为 1，验证第一个 Child 预留后第二个 Child 提案被 ErrAgentDelegationBudget 拒绝。
+- [x] 修复 Web ProjectActivityTimeline 在收到 stream_error 后主动 close EventSource、导致浏览器自动 Last-Event-ID 重连被永久关闭的问题；现在保留 EventSource，由浏览器重连并从服务端 Last-Event-ID 游标续传。
+- [ ] 新增并发竞争测试，验证两个同时到达的 Child 提案只有一个能获得最后一个并发预留。
+- [ ] 最新 HEAD 的 Go / Web / PostgreSQL 18 Actions 验证；浏览器 E2E 仍待完成。

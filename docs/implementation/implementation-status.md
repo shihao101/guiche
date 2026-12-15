@@ -100,3 +100,11 @@
 - 新增 PostgreSQL Outbox Publisher，使用事务内 pg_notify 和状态更新，支持 SKIP LOCKED 并发领取及过期 PUBLISHING 锁回收；已接入正式 Worker 进程。
 - PostgreSQL 18 的 Outbox 通知和锁恢复集成测试已提交，等待最新 HEAD 的 Actions 验证。
 - P15 仍为 PARTIAL；浏览器端断线重连和完整工作台 E2E 未完成，不能标记 VERIFIED。
+
+
+## 2026-12-15 Agent 并发委派预算与 SSE 恢复修复
+
+- Agent Delegation 现在把仍处于 PROPOSED / ACCEPTED / QUEUED / RUNNING 的子委派 max_concurrency 纳入 Parent Task 的剩余额度核算；事务内 Parent Task / Budget 行锁串行化同一父 Agent 的提案。
+- PostgreSQL 集成测试覆盖 max_concurrency=1 时第二个并发 Child 提案被拒绝。
+- ProjectActivityTimeline 不再在 stream_error 时 close EventSource，避免禁用浏览器 Last-Event-ID 自动重连。
+- 新增提交尚未由 GitHub Actions 验证；当前阶段状态保持 IN_PROGRESS。
