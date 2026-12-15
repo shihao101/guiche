@@ -204,3 +204,6 @@
 - [x] 修复 Web ProjectActivityTimeline 在收到 stream_error 后主动 close EventSource、导致浏览器自动 Last-Event-ID 重连被永久关闭的问题；现在保留 EventSource，由浏览器重连并从服务端 Last-Event-ID 游标续传。
 - [ ] 新增并发竞争测试，验证两个同时到达的 Child 提案只有一个能获得最后一个并发预留。
 - [ ] 最新 HEAD 的 Go / Web / PostgreSQL 18 Actions 验证；浏览器 E2E 仍待完成。
+
+
+- [x] 项目活动时间线补齐 Agent Delegation 提案/接受、Agent Message 发送、Agent Checkpoint 保存事件的中文语义标签，避免核心协作事件以原始枚举名呈现。
