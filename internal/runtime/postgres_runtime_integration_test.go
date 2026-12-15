@@ -827,6 +827,24 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if toolRunCount != 1 {
 		t.Fatalf("completed API schema Tool Runs = %d, want 1", toolRunCount)
 	}
+	executionSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil {
+		t.Fatalf("load complete Runtime execution graph: %v", err)
+	}
+	if len(executionSnapshot.ToolRuns) != 1 || executionSnapshot.ToolRuns[0].Status != "COMPLETED" ||
+		executionSnapshot.ToolRuns[0].CapabilityKey != "api.schema_review" ||
+		executionSnapshot.ToolRuns[0].ToolName == "" || executionSnapshot.ToolRuns[0].OutputHash == "" {
+		t.Fatalf("Runtime execution snapshot lost Tool Run execution provenance: %+v", executionSnapshot.ToolRuns)
+	}
+	if len(executionSnapshot.Evidence) == 0 {
+		t.Fatal("Runtime execution snapshot did not include Task-linked Evidence")
+	}
+	if len(executionSnapshot.Findings) == 0 || len(executionSnapshot.Findings[0].EvidenceIDs) == 0 {
+		t.Fatalf("Runtime execution snapshot did not link Finding to Evidence: %+v", executionSnapshot.Findings)
+	}
+	if len(executionSnapshot.Coverage) == 0 {
+		t.Fatal("Runtime execution snapshot did not include Task-linked Coverage")
+	}
 	var agentInvocationCount int
 	if err := pool.QueryRow(ctx, `
 		SELECT COUNT(*) FROM llm_invocations

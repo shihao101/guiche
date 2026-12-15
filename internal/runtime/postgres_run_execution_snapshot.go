@@ -29,6 +29,10 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		Agents: make([]RuntimeAgentSnapshot, 0),
 		Delegations: make([]RuntimeDelegationSnapshot, 0),
 		Messages: make([]RuntimeAgentMessageSnapshot, 0),
+		ToolRuns: make([]RuntimeToolRunSnapshot, 0),
+		Evidence: make([]RuntimeEvidenceSnapshot, 0),
+		Findings: make([]RuntimeFindingSnapshot, 0),
+		Coverage: make([]RuntimeCoverageSnapshot, 0),
 	}
 
 	planRows, err := r.pool.Query(ctx, `
@@ -240,6 +244,128 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		return result, fmt.Errorf("iterate Runtime Run Agent messages: %w", err)
 	}
 	messageRows.Close()
+
+
+	toolRows, err := r.pool.Query(ctx, `
+		SELECT tr.id::text, tr.task_id::text, COALESCE(tr.agent_run_id::text,''),
+		       tool.name, version.version, tr.capability_key, tr.target_refs,
+		       tr.input_summary, tr.execution_environment, tr.status, tr.exit_code,
+		       COALESCE(tr.output_ref,''), COALESCE(tr.output_hash,''), tr.duration_ms,
+		       tr.started_at, tr.completed_at, tr.created_at
+		FROM tool_runs tr
+		JOIN tools tool ON tool.id=tr.tool_id
+		JOIN tool_versions version ON version.id=tr.tool_version_id AND version.tool_id=tr.tool_id
+		JOIN tasks task ON task.id=tr.task_id AND task.project_id=tr.project_id
+		WHERE task.runtime_run_id=$1 AND tr.project_id=$2
+		ORDER BY tr.created_at, tr.id
+		LIMIT 500
+	`, runID, projectID)
+	if err != nil { return result, fmt.Errorf("list Runtime Run Tool Runs: %w", err) }
+	for toolRows.Next() {
+		var item RuntimeToolRunSnapshot
+		var targets, input, environment []byte
+		if err := toolRows.Scan(&item.ID,&item.TaskID,&item.AgentRunID,&item.ToolName,&item.ToolVersion,
+			&item.CapabilityKey,&targets,&input,&environment,&item.Status,&item.ExitCode,
+			&item.OutputRef,&item.OutputHash,&item.DurationMS,&item.StartedAt,&item.CompletedAt,&item.CreatedAt); err != nil {
+			toolRows.Close()
+			return result, fmt.Errorf("scan Runtime Run Tool Run: %w", err)
+		}
+		if err := json.Unmarshal(targets,&item.TargetRefs); err != nil { toolRows.Close(); return result, fmt.Errorf("decode Tool Run targets: %w",err) }
+		if err := json.Unmarshal(input,&item.InputSummary); err != nil { toolRows.Close(); return result, fmt.Errorf("decode Tool Run input summary: %w",err) }
+		if err := json.Unmarshal(environment,&item.ExecutionEnvironment); err != nil { toolRows.Close(); return result, fmt.Errorf("decode Tool Run execution environment: %w",err) }
+		if item.TargetRefs == nil { item.TargetRefs = []string{} }
+		if item.InputSummary == nil { item.InputSummary = map[string]any{} }
+		if item.ExecutionEnvironment == nil { item.ExecutionEnvironment = map[string]any{} }
+		result.ToolRuns = append(result.ToolRuns,item)
+	}
+	if err := toolRows.Err(); err != nil { toolRows.Close(); return result, fmt.Errorf("iterate Runtime Run Tool Runs: %w",err) }
+	toolRows.Close()
+
+	evidenceRows, err := r.pool.Query(ctx, `
+		SELECT evidence.id::text, COALESCE(evidence.task_id::text,''), evidence.source_type,
+		       evidence.source_ref, evidence.title, evidence.summary, evidence.content_hash,
+		       evidence.content_type, evidence.size_bytes, evidence.integrity_state,
+		       evidence.redaction_state, evidence.collected_at
+		FROM evidence
+		JOIN tasks task ON task.id=evidence.task_id AND task.project_id=evidence.project_id
+		WHERE task.runtime_run_id=$1 AND evidence.project_id=$2
+		ORDER BY evidence.collected_at, evidence.id
+		LIMIT 500
+	`, runID, projectID)
+	if err != nil { return result, fmt.Errorf("list Runtime Run Evidence: %w",err) }
+	for evidenceRows.Next() {
+		var item RuntimeEvidenceSnapshot
+		if err := evidenceRows.Scan(&item.ID,&item.TaskID,&item.SourceType,&item.SourceRef,&item.Title,
+			&item.Summary,&item.ContentHash,&item.ContentType,&item.SizeBytes,&item.IntegrityState,
+			&item.RedactionState,&item.CollectedAt); err != nil {
+			evidenceRows.Close()
+			return result, fmt.Errorf("scan Runtime Run Evidence: %w",err)
+		}
+		result.Evidence = append(result.Evidence,item)
+	}
+	if err := evidenceRows.Err(); err != nil { evidenceRows.Close(); return result, fmt.Errorf("iterate Runtime Run Evidence: %w",err) }
+	evidenceRows.Close()
+
+	findingRows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT finding.id::text, finding.title, finding.domain, finding.severity,
+		       finding.confidence, finding.status, finding.reasoning, finding.created_at
+		FROM findings finding
+		JOIN finding_evidence relation ON relation.finding_id=finding.id AND relation.project_id=finding.project_id
+		JOIN evidence ON evidence.id=relation.evidence_id AND evidence.project_id=relation.project_id
+		JOIN tasks task ON task.id=evidence.task_id AND task.project_id=evidence.project_id
+		WHERE task.runtime_run_id=$1 AND finding.project_id=$2
+		ORDER BY finding.created_at, finding.id
+		LIMIT 500
+	`, runID, projectID)
+	if err != nil { return result, fmt.Errorf("list Runtime Run Findings: %w",err) }
+	for findingRows.Next() {
+		var item RuntimeFindingSnapshot
+		if err := findingRows.Scan(&item.ID,&item.Title,&item.Domain,&item.Severity,&item.Confidence,
+			&item.Status,&item.Reasoning,&item.CreatedAt); err != nil {
+			findingRows.Close()
+			return result, fmt.Errorf("scan Runtime Run Finding: %w",err)
+		}
+		item.EvidenceIDs = make([]string,0)
+		evidenceIDRows, err := r.pool.Query(ctx, `
+			SELECT relation.evidence_id::text
+			FROM finding_evidence relation
+			JOIN evidence ON evidence.id=relation.evidence_id AND evidence.project_id=relation.project_id
+			JOIN tasks task ON task.id=evidence.task_id AND task.project_id=evidence.project_id
+			WHERE relation.finding_id=$1 AND relation.project_id=$2 AND task.runtime_run_id=$3
+			ORDER BY relation.evidence_id
+		`, item.ID, projectID, runID)
+		if err != nil { findingRows.Close(); return result, fmt.Errorf("list Finding Evidence references: %w",err) }
+		for evidenceIDRows.Next() { var id string; if err := evidenceIDRows.Scan(&id); err != nil { evidenceIDRows.Close(); findingRows.Close(); return result, fmt.Errorf("scan Finding Evidence reference: %w",err) }; item.EvidenceIDs=append(item.EvidenceIDs,id) }
+		if err := evidenceIDRows.Err(); err != nil { evidenceIDRows.Close(); findingRows.Close(); return result, fmt.Errorf("iterate Finding Evidence references: %w",err) }
+		evidenceIDRows.Close()
+		result.Findings=append(result.Findings,item)
+	}
+	if err := findingRows.Err(); err != nil { findingRows.Close(); return result, fmt.Errorf("iterate Runtime Run Findings: %w",err) }
+	findingRows.Close()
+
+	coverageRows, err := r.pool.Query(ctx, `
+		SELECT coverage.id::text, COALESCE(coverage.latest_task_id::text,''),
+		       COALESCE(coverage.latest_evidence_id::text,''), coverage.domain, coverage.category,
+		       coverage.test_dimension, coverage.description, coverage.status,
+		       COALESCE(coverage.blocker_reason,''), coverage.updated_at
+		FROM coverage_items coverage
+		JOIN tasks task ON task.id=coverage.latest_task_id AND task.project_id=coverage.project_id
+		WHERE task.runtime_run_id=$1 AND coverage.project_id=$2
+		ORDER BY coverage.updated_at, coverage.id
+		LIMIT 500
+	`, runID, projectID)
+	if err != nil { return result, fmt.Errorf("list Runtime Run Coverage: %w",err) }
+	for coverageRows.Next() {
+		var item RuntimeCoverageSnapshot
+		if err := coverageRows.Scan(&item.ID,&item.TaskID,&item.EvidenceID,&item.Domain,&item.Category,
+			&item.TestDimension,&item.Description,&item.Status,&item.BlockerReason,&item.UpdatedAt); err != nil {
+			coverageRows.Close()
+			return result, fmt.Errorf("scan Runtime Run Coverage: %w",err)
+		}
+		result.Coverage=append(result.Coverage,item)
+	}
+	if err := coverageRows.Err(); err != nil { coverageRows.Close(); return result, fmt.Errorf("iterate Runtime Run Coverage: %w",err) }
+	coverageRows.Close()
 
 	return result,nil
 }

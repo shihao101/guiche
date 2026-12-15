@@ -276,10 +276,32 @@ export interface RuntimeAgentMessageSnapshot {
   status: string; attempts: number; created_at: string; acknowledged_at?: string;
   last_error_code?: string; last_error_summary?: string;
 }
+export interface RuntimeToolRunSnapshot {
+  id: string; task_id: string; agent_run_id?: string; tool_name: string; tool_version: string;
+  capability_key: string; target_refs: string[]; input_summary: Record<string, unknown>;
+  execution_environment: Record<string, unknown>; status: string; exit_code?: number;
+  output_ref?: string; output_hash?: string; duration_ms?: number;
+  started_at?: string; completed_at?: string; created_at: string;
+}
+export interface RuntimeEvidenceSnapshot {
+  id: string; task_id?: string; source_type: string; source_ref: string; title: string;
+  summary: string; content_hash: string; content_type: string; size_bytes: number;
+  integrity_state: string; redaction_state: string; collected_at: string;
+}
+export interface RuntimeFindingSnapshot {
+  id: string; title: string; domain: string; severity: string; confidence: string;
+  status: string; reasoning: string; evidence_ids: string[]; created_at: string;
+}
+export interface RuntimeCoverageSnapshot {
+  id: string; task_id?: string; evidence_id?: string; domain: string; category: string;
+  test_dimension: string; description: string; status: string; blocker_reason?: string; updated_at: string;
+}
 export interface RuntimeExecutionSnapshot {
   run_id: string; plan_revisions: RuntimePlanRevisionSnapshot[]; tasks: RuntimeTaskSnapshot[];
   agents: RuntimeAgentSnapshot[]; delegations: RuntimeDelegationSnapshot[];
-  messages: RuntimeAgentMessageSnapshot[];
+  messages: RuntimeAgentMessageSnapshot[]; tool_runs: RuntimeToolRunSnapshot[];
+  evidence: RuntimeEvidenceSnapshot[]; findings: RuntimeFindingSnapshot[];
+  coverage: RuntimeCoverageSnapshot[];
 }
 export function getRuntimeExecutionSnapshot(projectID: string, runID: string): Promise<RuntimeExecutionSnapshot> {
   return request<RuntimeExecutionSnapshot>(

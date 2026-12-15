@@ -234,6 +234,57 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                         )) : <small>当前 Run 尚无 Agent 委派记录。</small>}
                       </section>
                       <section className="runtime-run-detail-section">
+                        <strong>工具执行明细</strong>
+                        {detail.tool_runs.length ? detail.tool_runs.map((tool) => (
+                          <article className="runtime-run-task" key={tool.id}>
+                            <div className="runtime-run-task-heading"><b>{tool.tool_name} · {tool.tool_version}</b><span>{tool.status}</span></div>
+                            <small>Capability：{tool.capability_key} · Exit：{tool.exit_code ?? "—"} · 耗时：{tool.duration_ms ?? "—"} ms</small>
+                            <small>Tool Run：{tool.id} · Task：{tool.task_id}</small>
+                            {tool.agent_run_id && <small>Agent Run：{tool.agent_run_id}</small>}
+                            <small>目标：{tool.target_refs.join("、") || "未记录"}</small>
+                            {tool.output_ref && <small>输出引用：{tool.output_ref}</small>}
+                            {tool.output_hash && <small>输出 SHA-256：{tool.output_hash}</small>}
+                            <details><summary>输入摘要与执行环境</summary><pre>{JSON.stringify({input_summary:tool.input_summary,execution_environment:tool.execution_environment},null,2)}</pre></details>
+                          </article>
+                        )) : <small>当前 Run 尚无 Tool Run 记录。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section">
+                        <strong>Evidence 证据链</strong>
+                        {detail.evidence.length ? detail.evidence.map((evidence) => (
+                          <article className="runtime-run-task" key={evidence.id}>
+                            <b>{evidence.title}</b>
+                            <p>{evidence.summary}</p>
+                            <small>{evidence.source_type} · {evidence.content_type} · {evidence.size_bytes} bytes</small>
+                            <small>Evidence：{evidence.id} · SHA-256：{evidence.content_hash}</small>
+                            <small>完整性：{evidence.integrity_state} · 脱敏：{evidence.redaction_state}</small>
+                            {evidence.task_id && <small>关联 Task：{evidence.task_id}</small>}
+                          </article>
+                        )) : <small>当前 Run 尚无关联 Task 的 Evidence。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section">
+                        <strong>Finding 漏洞判断</strong>
+                        {detail.findings.length ? detail.findings.map((finding) => (
+                          <article className="runtime-run-task" key={finding.id}>
+                            <div className="runtime-run-task-heading"><b>{finding.title}</b><span>{finding.severity} · {finding.status}</span></div>
+                            <small>{finding.domain} · 置信度：{finding.confidence} · Finding：{finding.id}</small>
+                            <p>{finding.reasoning}</p>
+                            <small>支撑 Evidence：{finding.evidence_ids.join("、") || "无"}</small>
+                          </article>
+                        )) : <small>当前 Run 尚无由本次 Run Evidence 支撑的 Finding。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section">
+                        <strong>Coverage 覆盖状态</strong>
+                        {detail.coverage.length ? detail.coverage.map((coverage) => (
+                          <article className="runtime-run-task" key={coverage.id}>
+                            <div className="runtime-run-task-heading"><b>{coverage.domain} · {coverage.category}</b><span>{coverage.status}</span></div>
+                            <p>{coverage.description}</p>
+                            <small>{coverage.test_dimension} · Coverage：{coverage.id}</small>
+                            <small>关联 Task：{coverage.task_id || "—"} · Evidence：{coverage.evidence_id || "—"}</small>
+                            {coverage.blocker_reason && <small className="runtime-run-error-summary">阻塞原因：{coverage.blocker_reason}</small>}
+                          </article>
+                        )) : <small>当前 Run 尚无关联 Task 的 Coverage 记录。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section">
                         <strong>Agent 消息协作时间线</strong>
                         {detail.messages.length ? detail.messages.map((message) => (
                           <article className="runtime-run-delegation" key={message.id}>

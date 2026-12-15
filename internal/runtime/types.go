@@ -144,6 +144,66 @@ type RuntimeAgentMessageSnapshot struct {
 	LastErrorSummary string `json:"last_error_summary,omitempty"`
 }
 
+type RuntimeToolRunSnapshot struct {
+	ID string `json:"id"`
+	TaskID string `json:"task_id"`
+	AgentRunID string `json:"agent_run_id,omitempty"`
+	ToolName string `json:"tool_name"`
+	ToolVersion string `json:"tool_version"`
+	CapabilityKey string `json:"capability_key"`
+	TargetRefs []string `json:"target_refs"`
+	InputSummary map[string]any `json:"input_summary"`
+	ExecutionEnvironment map[string]any `json:"execution_environment"`
+	Status string `json:"status"`
+	ExitCode *int `json:"exit_code,omitempty"`
+	OutputRef string `json:"output_ref,omitempty"`
+	OutputHash string `json:"output_hash,omitempty"`
+	DurationMS *int64 `json:"duration_ms,omitempty"`
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type RuntimeEvidenceSnapshot struct {
+	ID string `json:"id"`
+	TaskID string `json:"task_id,omitempty"`
+	SourceType string `json:"source_type"`
+	SourceRef string `json:"source_ref"`
+	Title string `json:"title"`
+	Summary string `json:"summary"`
+	ContentHash string `json:"content_hash"`
+	ContentType string `json:"content_type"`
+	SizeBytes int64 `json:"size_bytes"`
+	IntegrityState string `json:"integrity_state"`
+	RedactionState string `json:"redaction_state"`
+	CollectedAt time.Time `json:"collected_at"`
+}
+
+type RuntimeFindingSnapshot struct {
+	ID string `json:"id"`
+	Title string `json:"title"`
+	Domain string `json:"domain"`
+	Severity string `json:"severity"`
+	Confidence string `json:"confidence"`
+	Status string `json:"status"`
+	Reasoning string `json:"reasoning"`
+	EvidenceIDs []string `json:"evidence_ids"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type RuntimeCoverageSnapshot struct {
+	ID string `json:"id"`
+	TaskID string `json:"task_id,omitempty"`
+	EvidenceID string `json:"evidence_id,omitempty"`
+	Domain string `json:"domain"`
+	Category string `json:"category"`
+	TestDimension string `json:"test_dimension"`
+	Description string `json:"description"`
+	Status string `json:"status"`
+	BlockerReason string `json:"blocker_reason,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type RuntimeExecutionSnapshot struct {
 	RunID string `json:"run_id"`
 	PlanRevisions []RuntimePlanRevisionSnapshot `json:"plan_revisions"`
@@ -151,6 +211,10 @@ type RuntimeExecutionSnapshot struct {
 	Agents []RuntimeAgentSnapshot `json:"agents"`
 	Delegations []RuntimeDelegationSnapshot `json:"delegations"`
 	Messages []RuntimeAgentMessageSnapshot `json:"messages"`
+	ToolRuns []RuntimeToolRunSnapshot `json:"tool_runs"`
+	Evidence []RuntimeEvidenceSnapshot `json:"evidence"`
+	Findings []RuntimeFindingSnapshot `json:"findings"`
+	Coverage []RuntimeCoverageSnapshot `json:"coverage"`
 }
 
 type StartRunInput struct {
