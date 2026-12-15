@@ -233,6 +233,26 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                           </article>
                         )) : <small>当前 Run 尚无 Agent 委派记录。</small>}
                       </section>
+                      <section className="runtime-run-detail-section">
+                        <strong>Agent 消息协作时间线</strong>
+                        {detail.messages.length ? detail.messages.map((message) => (
+                          <article className="runtime-run-delegation" key={message.id}>
+                            <div className="runtime-run-task-heading">
+                              <b>{message.sender_profile_name} → {message.receiver_profile_name} · {message.message_type}</b>
+                              <span>{message.status} · 投递 {message.attempts} 次</span>
+                            </div>
+                            <small>发送时间：{timeLabel(message.created_at)}{message.acknowledged_at ? " · 已确认：" + timeLabel(message.acknowledged_at) : ""}</small>
+                            <small>消息 ID：{message.id}</small>
+                            {message.delegation_id && <small>关联委派：{message.delegation_id}</small>}
+                            <small>Schema：{message.content_schema} · Correlation：{message.correlation_id}</small>
+                            {message.last_error_summary && <small className="runtime-run-error-summary">{message.last_error_code}: {message.last_error_summary}</small>}
+                            <details>
+                              <summary>查看结构化消息与信任分类</summary>
+                              <pre>{JSON.stringify({ content: message.content, trust_classification: message.trust_classification }, null, 2)}</pre>
+                            </details>
+                          </article>
+                        )) : <small>当前 Run 尚无 Agent 消息。</small>}
+                      </section>
                     </>;
                   })() : <span>暂无运行详情。</span>}
                 </div>
