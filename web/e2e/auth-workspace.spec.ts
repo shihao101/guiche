@@ -156,6 +156,19 @@ Use only explicitly authorized Evidence and preserve source references.
   await expect(page.getByRole("heading", { name: "Tool Registry" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Capability 映射" })).toBeVisible();
   await expect(page.getByText("当前 API Handler 已注册").first()).toBeVisible();
+  const toolCard = page.locator(".capability-card").filter({ hasText: "builtin." }).first();
+  await expect(toolCard).toBeVisible();
+  const toolToggle = toolCard.getByRole("button", { name: "禁用 Tool" });
+  if (await toolToggle.count()) {
+    await toolToggle.click();
+    await expect(toolCard.getByText("已禁用")).toBeVisible();
+    await toolCard.getByRole("button", { name: "启用 Tool" }).click();
+    await expect(toolCard.getByText("已启用")).toBeVisible();
+  }
+
+  await page.getByRole("button", { name: "系统管理" }).click();
+  await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
+  await expect(page.getByText("暂无 Worker 实例记录")).toBeVisible();
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
