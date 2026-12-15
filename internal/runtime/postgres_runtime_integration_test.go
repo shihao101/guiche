@@ -467,6 +467,26 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if secondAgentLease.ResumeFromAgentRunID != firstAgentLease.AgentRunID {
 		t.Fatalf("reclaimed Agent Run did not retain checkpoint lineage: %+v", secondAgentLease)
 	}
+
+	resumedSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil {
+		t.Fatalf("load Runtime execution snapshot after Agent resume: %v", err)
+	}
+	if len(resumedSnapshot.Agents) != 2 {
+		t.Fatalf("Runtime execution snapshot Agent count = %d, want prior and resumed Agent Runs", len(resumedSnapshot.Agents))
+	}
+	var sawCheckpoint, sawEmptyCheckpoint bool
+	for _, agent := range resumedSnapshot.Agents {
+		if agent.ID == firstAgentLease.AgentRunID && agent.LatestCheckpoint != nil {
+			sawCheckpoint = agent.LatestCheckpoint.ID == priorCheckpoint.ID
+		}
+		if agent.ID == secondAgentLease.AgentRunID && agent.LatestCheckpoint == nil {
+			sawEmptyCheckpoint = true
+		}
+	}
+	if !sawCheckpoint || !sawEmptyCheckpoint {
+		t.Fatalf("Runtime execution snapshot did not preserve checkpoint and nil-checkpoint Agent states: %+v", resumedSnapshot.Agents)
+	}
 	resumeLineage, err := repository.ListAgentRunResumeLineage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
 	if err != nil || len(resumeLineage) != 2 ||
 		resumeLineage[0] != secondAgentLease.AgentRunID ||
