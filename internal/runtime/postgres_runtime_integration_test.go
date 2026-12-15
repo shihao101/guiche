@@ -437,7 +437,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	})
 	if err != nil { t.Fatalf("persist checkpoint before lease expiry: %v", err) }
 
-	executionSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	executionSnapshot, err = repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
 	if err != nil {
 		t.Fatalf("load persisted Runtime execution snapshot: %v", err)
 	}
