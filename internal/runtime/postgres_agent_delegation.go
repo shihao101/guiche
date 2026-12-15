@@ -107,7 +107,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		WITH RECURSIVE ancestry AS (
 			SELECT id,parent_delegation_id,depth,child_role
 			FROM agent_delegations
-			WHERE child_agent_run_id=$1 AND runtime_run_id=$2 AND project_id=$3
+			WHERE child_agent_run_id IN ($1,(SELECT resumes_agent_run_id FROM agent_runs WHERE id=$1 AND runtime_run_id=$2 AND project_id=$3)) AND runtime_run_id=$2 AND project_id=$3
 			UNION ALL
 			SELECT parent.id,parent.parent_delegation_id,parent.depth,parent.child_role
 			FROM agent_delegations parent
