@@ -247,6 +247,18 @@ Use only explicitly authorized Evidence and preserve source references.
   await expect(kaliCard.getByText("FAILED", { exact: true })).toBeVisible();
   await kaliCard.getByRole("button", { name: "查看部署操作历史" }).click();
   await expect(kaliCard.locator(".tool-version-history")).toContainText("INSTALL_FAILED");
+  const healthcheckBeforeInstallationStatus = await page.evaluate(async () => {
+    const inventoryResponse = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
+    const inventory = await inventoryResponse.json() as { data?: { items?: Array<{ id:string; version_id:string; tool_key:string }> } };
+    const kali = inventory.data?.items?.find(item => item.tool_key === "builtin.kali.nmap_tcp_fingerprint");
+    if (!kali) return 0;
+    const csrf = document.cookie.split("; ").find(value => value.startsWith("gq_csrf="))?.slice("gq_csrf=".length) ?? "";
+    const response = await fetch("/api/v1/admin/tools/"+encodeURIComponent(kali.id)+"/versions/"+encodeURIComponent(kali.version_id)+"/health", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf) }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(healthcheckBeforeInstallationStatus).toBe(409);
   const sharedRuntimeUninstallStatus = await page.evaluate(async () => {
     const inventoryResponse = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
     const inventory = await inventoryResponse.json() as { data?: { items?: Array<{ id:string; version_id:string; tool_key:string }> } };

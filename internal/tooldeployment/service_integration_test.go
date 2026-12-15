@@ -29,6 +29,7 @@ type deploymentExecutorFake struct {
 	uninstallErr error
 	installStarted chan struct{}
 	installRelease chan struct{}
+	installCancel context.CancelFunc
 }
 
 func (f *deploymentExecutorFake) Install(ctx context.Context,key,version string)(dockerexec.ToolDeploymentResult,error) {
@@ -36,9 +37,11 @@ func (f *deploymentExecutorFake) Install(ctx context.Context,key,version string)
 	f.installCalls=append(f.installCalls,key+"@"+version)
 	started,release:=f.installStarted,f.installRelease
 	result,err:=f.installResult,f.installErr
+	cancelInstall:=f.installCancel
 	f.mu.Unlock()
 	if started!=nil { select { case started<-struct{}{}: default: } }
 	if release!=nil { select { case <-release: case <-ctx.Done(): return dockerexec.ToolDeploymentResult{},ctx.Err() } }
+	if cancelInstall!=nil { cancelInstall(); return dockerexec.ToolDeploymentResult{},context.Canceled }
 	return result,err
 }
 func (f *deploymentExecutorFake) Uninstall(_ context.Context,key,version string)error {
@@ -213,9 +216,13 @@ func TestDeploymentServiceSerializesConcurrentInstallAndPersistsFailureAfterCanc
 	f.executor.installErr=nil
 	ctx,cancel:=context.WithCancel(context.Background())
 	f.executor.installResult=dockerexec.ToolDeploymentResult{}
-	f.executor.installErr=errors.New("Executor unavailable")
-	cancel()
+	f.executor.installErr=nil
+	f.executor.installCancel=cancel
 	_,err:=f.service.Install(ctx,f.toolID,f.oldVersionID,testActorID)
+	cancel()
+	f.executor.mu.Lock()
+	f.executor.installCancel=nil
+	f.executor.mu.Unlock()
 	if err==nil||f.status(t,f.oldVersionID)!="FAILED"{t.Fatalf("cancelled request did not persist terminal failure: err=%v status=%s",err,f.status(t,f.oldVersionID))}
 }
 
