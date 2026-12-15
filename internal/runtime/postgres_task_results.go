@@ -46,12 +46,12 @@ func persistTaskAgentResults(
 	}
 
 	var targetRefs []string
-	var taskDomain string
+	var taskDomain, parentTaskID string
 	if err := tx.QueryRow(ctx, `
-		SELECT target_refs, domain FROM tasks
+		SELECT target_refs, domain, COALESCE(parent_task_id::text, '') FROM tasks
 		WHERE id = $1 AND project_id = $2 AND runtime_run_id = $3
 		FOR UPDATE
-	`, lease.TaskID, lease.ProjectID, lease.RuntimeRunID).Scan(&targetRefs, &taskDomain); err != nil {
+	`, lease.TaskID, lease.ProjectID, lease.RuntimeRunID).Scan(&targetRefs, &taskDomain, &parentTaskID); err != nil {
 		return 0, 0, fmt.Errorf("load exact Task target references: %w", err)
 	}
 	affectedAssets, err := json.Marshal(targetRefs)
@@ -189,6 +189,9 @@ func persistTaskAgentResults(
 	}
 
 	coverageCount := 0
+	if parentTaskID != "" && len(output.Coverage) > 0 {
+		return findingCount, coverageCount, errors.New("delegated child Task cannot persist Engagement Coverage updates; parent Task owns Coverage state")
+	}
 	for _, update := range output.Coverage {
 		if !validCoverageResultStatus(update.Status) {
 			return findingCount, coverageCount, errors.New("Agent output requested an invalid coverage state")
