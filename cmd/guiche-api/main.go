@@ -138,6 +138,18 @@ func run(logger *slog.Logger) error {
 	if err != nil { return err }
 	skillAdmin, err := skillruntime.NewAdmin(pool)
 	if err != nil { return err }
+	toolAdminSocket := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_SOCKET"))
+	if toolAdminSocket == "" {
+		toolAdminSocket = "/run/guiche-executor/admin.sock"
+	}
+	toolAdminClient, err := dockerexec.NewUnixToolAdminClient(toolAdminSocket)
+	if err != nil {
+		return fmt.Errorf("configure isolated Tool admin client: %w", err)
+	}
+	toolDeploymentService, err := tooldeployment.New(pool, toolAdminClient)
+	if err != nil {
+		return fmt.Errorf("initialize Tool deployment service: %w", err)
+	}
 
 	modelRepository, err := modelgateway.NewPostgresRepository(pool)
 	if err != nil {

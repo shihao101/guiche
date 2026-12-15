@@ -138,13 +138,13 @@ func TestToolManagerRefusesToRemoveSharedExecutorRuntimeImage(t *testing.T) {
 
 
 func TestBuiltinToolManifestsRequireTheSeededImmutableDigest(t *testing.T) {
-	valid := "registry.example/guiche/kali@" + builtinKaliImageDigest
+	valid := "registry.example/guiche/kali@" + BuiltinKaliImageDigest
 	manifests, err := BuiltinToolManifests(valid)
 	if err != nil {
 		t.Fatalf("BuiltinToolManifests() error = %v", err)
 	}
-	if len(manifests) != 1 || manifests[0].ToolKey != builtinKaliToolKey ||
-		manifests[0].Version != builtinKaliToolVersion || !manifests[0].SharedRuntimeImage {
+	if len(manifests) != 1 || manifests[0].ToolKey != BuiltinKaliToolKey ||
+		manifests[0].Version != BuiltinKaliToolVersion || !manifests[0].SharedRuntimeImage {
 		t.Fatalf("unexpected built-in Tool manifest: %#v", manifests)
 	}
 	for _, invalid := range []string{
