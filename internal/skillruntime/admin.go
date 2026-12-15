@@ -2,6 +2,8 @@ package skillruntime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,3 +111,5 @@ func (a *Admin) SetEnabled(ctx context.Context,id string,enabled bool) error {
 
 // ParseSkillDocument exposes the exact same strict parser used for embedded Skills.
 func ParseSkillDocument(raw []byte) (Skill,error) { return parseSkill("uploaded/SKILL.md",raw) }
+
+func contentHash(raw []byte) string { sum:=sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
