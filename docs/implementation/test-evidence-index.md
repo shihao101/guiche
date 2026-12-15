@@ -1,7 +1,7 @@
 # 鬼車 V1.0 测试证据索引
 
 最后更新：2026-12-15
-主线：`main`（HEAD `e7b45ab`）
+当前研发分支：`integration/v1.0-consolidated`（HEAD `3b098a0`）；main 基线 `fbf4b97`
 
 本文件只记录实际执行过的测试与可复核证据。源码存在、Mock 成功或 CI 某一 Job 通过，不代表完整产品模块已验收。
 
@@ -45,3 +45,6 @@
 - Fake/Mock/Stub 测试必须明确标注，不得替代真实集成和真实环境测试。
 - FAILED 必须保留日志和复现方式；BLOCKED 必须说明缺少的依赖/环境。
 - CI 全绿只证明列出的自动化步骤通过，不自动将 P0–P15 的整个阶段标记为 VERIFIED。
+
+
+| GQ-EVID-P07-REPLAN-001 | Run 级 Coverage 自动重规划 | GitHub Actions Run #787（Go + PostgreSQL 18 集成测试） | PASSED | [CI Run #787](https://github.com/shihao101/guiche/actions/runs/49424270298)；Commit `3b098a096888989b9643aeebdffb080a044a9e4b`。覆盖最后 Task 完成、全局 NOT_TESTED Coverage 触发、BLOCKED 不自动重试、REPLAN_COUNT 预算台账、Run 重新排队、Planner 复用 REPLAN Turn、Plan Revision=2。仅证明 CI 中 PG18 与测试 Model Gateway 流程，不等于用户本地部署或真实 Provider 验收。
