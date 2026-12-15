@@ -310,3 +310,10 @@
 - 源码检查最多读取 200 个文件、单文件 1 MiB、累计解压数据 5 MiB；超过上限、读取失败的文件计入 skipped，结果明确保持未审查。
 - 只返回路径、类别和命中次数；不会把源码片段、用户输入或疑似凭据值输出到 Tool Evidence。最终风险结论仍由 LLM 基于原始 Evidence 与其他证据判断。
 - 新增小程序 ZIP 源代码合成测试，要求检测七类模式且验证疑似密钥明文不进入分析结果。当前 Actions 曾发现 Cloud Kubernetes subject 识别和 APK 累计读取预算的实现偏差，已修正，最新 HEAD 等待验证。
+
+## 2026-12-16 LLM application configuration review depth expansion
+
+- LLM 配置审查现在支持单文档 JSON/YAML（最大 5 MiB），并对 tools/functions/toolDefinitions 递归检查高影响能力面：shell/命令执行、Python/代码解释器、文件写入、数据库/SQL、HTTP 请求、浏览器和计算机控制等。
+- 新增 system/developer prompt 信任边界观察项，检查提示是否明确把检索文档、工具结果和用户提供内容视为不可信数据；工具能力命中只是配置级观察，不直接定性为漏洞。
+- 输出的 Prompt 摘录在进入模型上下文前脱敏 API Key、secret/password/token/client secret、Bearer token、URL query 凭据及 PEM 私钥块；同时标记 `UNTRUSTED_CONFIGURATION_DATA`，不将上传 Prompt 作为系统指令。
+- 新增 YAML 工具声明、工具高影响能力、缺少信任边界、HTTP Endpoint 和提示中凭据脱敏回归测试。之前的 Go 失败来自旧提交仍在使用双重转义的脱敏正则；已修正并在最新 HEAD 排队验证。
