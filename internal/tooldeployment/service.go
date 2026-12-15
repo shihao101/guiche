@@ -132,13 +132,15 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 		if installErr!=nil { finalError=installErr.Error() } else { finalError="Executor did not verify a healthy image" }
 		if len(finalError)>1024 { finalError=finalError[:1024] }
 	} else { completed := result.CompletedAt; if completed.IsZero() { completed = time.Now().UTC() }; healthAt = completed }
-	finishTx,beginErr:=s.pool.BeginTx(ctx,pgx.TxOptions{})
+	finishCtx,finishCancel:=context.WithTimeout(context.Background(),15*time.Second)
+	defer finishCancel()
+	finishTx,beginErr:=s.pool.BeginTx(finishCtx,pgx.TxOptions{})
 	if beginErr!=nil{return Deployment{},fmt.Errorf("begin Tool deployment completion update: %w",beginErr)}
-	defer func(){_ = finishTx.Rollback(ctx)}()
-	_,err=finishTx.Exec(ctx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=COALESCE($4,last_healthcheck_at),updated_at=NOW() WHERE id=$1`,deploymentID,finalStatus,finalError,healthAt)
+	defer func(){_ = finishTx.Rollback(finishCtx)}()
+	_,err=finishTx.Exec(finishCtx,`UPDATE tool_deployments SET status=$2,last_error=$3,last_healthcheck_at=COALESCE($4,last_healthcheck_at),updated_at=NOW() WHERE id=$1`,deploymentID,finalStatus,finalError,healthAt)
 	if err!=nil{return Deployment{},fmt.Errorf("persist Tool deployment result: %w",err)}
-	if _,err=finishTx.Exec(ctx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4),$5)`,deploymentID,eventType,finalStatus,finalError,actorUserID);err!=nil{return Deployment{},err}
-	if err:=finishTx.Commit(ctx);err!=nil{return Deployment{},err}
+	if _,err=finishTx.Exec(finishCtx,`INSERT INTO tool_deployment_events(deployment_id,event_type,status,details,actor_user_id) VALUES($1,$2,$3,jsonb_build_object('error',$4),$5)`,deploymentID,eventType,finalStatus,finalError,actorUserID);err!=nil{return Deployment{},err}
+	if err:=finishTx.Commit(finishCtx);err!=nil{return Deployment{},err}
 	item:=Deployment{ID:deploymentID,ToolID:toolID,ToolKey:toolKey,ToolName:toolName,ToolVersionID:versionID,Version:version,Status:finalStatus,ImageDigest:digest,LastError:finalError,UpdatedAt:time.Now().UTC()}
 	if healthAt!=nil { if parsed,ok:=healthAt.(time.Time);ok { item.LastHealthcheckAt=&parsed } }
 	if installErr!=nil{return item,fmt.Errorf("install Tool: %w",installErr)}
