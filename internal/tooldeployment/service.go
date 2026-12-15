@@ -19,6 +19,7 @@ var (
 	ErrDeploymentNotFound = errors.New("Tool deployment not found")
 	ErrSharedRuntime = errors.New("shared Executor runtime cannot be uninstalled independently")
 	ErrUpgradeNotAvailable = errors.New("no previously installed Tool Version is available to upgrade from")
+	ErrHealthcheckUnavailable = errors.New("Tool Version is not currently installed and cannot be healthchecked")
 	toolIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
 )
 
@@ -152,6 +153,9 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 	result,installErr:=s.executor.Install(ctx,toolKey,version)
 	finalStatus,finalError,eventType:="INSTALLED","","INSTALL_SUCCEEDED"
 	var healthAt any
+	if installErr==nil && (result.ToolKey!=toolKey || result.Version!=version || result.ImageDigest!=digest) {
+		installErr=errors.New("Executor deployment evidence does not match the requested Tool Manifest")
+	}
 	if installErr!=nil||!result.Healthy||!result.ImageVerified {
 		finalStatus, eventType = "FAILED","INSTALL_FAILED"
 		if installErr!=nil { finalError=installErr.Error() } else { finalError="Executor did not verify a healthy image" }
@@ -174,6 +178,27 @@ func (s *Service) Install(ctx context.Context,toolID,versionID,actorUserID strin
 }
 
 func (s *Service) ExecutorConfigured() bool { return s!=nil&&s.executor!=nil }
+
+// Healthcheck only re-runs the manifest health command for an installed,
+// active Tool Version. It cannot silently turn a missing deployment into an
+// installation request.
+func (s *Service) Healthcheck(ctx context.Context,toolID,versionID,actorUserID string)(Deployment,error) {
+	if !toolIDPattern.MatchString(toolID)||!toolIDPattern.MatchString(versionID)||!toolIDPattern.MatchString(actorUserID){return Deployment{},ErrToolNotDeployable}
+	if err:=s.reconcileStale(ctx);err!=nil{return Deployment{},err}
+	var installed bool
+	err:=s.pool.QueryRow(ctx,`
+		SELECT EXISTS(
+			SELECT 1 FROM tools t
+			JOIN tool_versions v ON v.tool_id=t.id
+			JOIN tool_deployments d ON d.tool_version_id=v.id
+			WHERE t.id=$1 AND v.id=$2 AND t.enabled=TRUE
+			  AND v.status='ACTIVE' AND d.status='INSTALLED'
+		)
+	`,toolID,versionID).Scan(&installed)
+	if err!=nil{return Deployment{},fmt.Errorf("check Tool installation before healthcheck: %w",err)}
+	if !installed{return Deployment{},ErrHealthcheckUnavailable}
+	return s.Install(ctx,toolID,versionID,actorUserID)
+}
 
 
 // Uninstall records a durable transition before asking the isolated Executor
