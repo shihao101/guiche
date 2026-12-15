@@ -697,6 +697,64 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, grandchildDelegation.ID, delegation.ID, createdProject.ID, run.ID).Scan(&persistedGrandchildDepth); err != nil || persistedGrandchildDepth != 2 {
 		t.Fatalf("persisted nested Agent delegation depth = %d error=%v; want 2", persistedGrandchildDepth, err)
 	}
+
+	// Race two independent child proposals for the final remaining concurrency
+	// slot on the same parent Task. The parent Task row lock must serialize them.
+	if _, err := pool.Exec(ctx, `
+		UPDATE task_budgets SET max_duration_seconds=180,max_iterations=2,max_tool_calls=2,
+		    max_model_calls=2,max_retries=1,max_concurrency=2,max_output_bytes=4096
+		WHERE task_id=$1 AND project_id=$2
+	`, childLease.TaskID, createdProject.ID); err != nil {
+		t.Fatalf("prepare nested Agent concurrency race budget: %v", err)
+	}
+	type delegationRaceResult struct { item AgentDelegation; err error }
+	raceStart := make(chan struct{})
+	raceResults := make(chan delegationRaceResult,2)
+	var delegationRaceWG sync.WaitGroup
+	for index, objective := range []string{
+		"Independently verify the nested API evidence chain for concurrency contender A.",
+		"Independently verify the nested API evidence chain for concurrency contender B.",
+	} {
+		index, objective := index, objective
+		delegationRaceWG.Add(1)
+		go func() {
+			defer delegationRaceWG.Done()
+			<-raceStart
+			item, proposalErr := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
+				ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+				ParentAgentRunID: childLease.AgentRunID, ParentTaskID: childLease.TaskID,
+				ChildRole: grandchildRole, Objective: objective,
+				RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
+				TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
+				ContextReferences: []map[string]any{},
+				ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+				ProposedBudget: map[string]int64{
+					"max_duration_seconds":30,"max_iterations":1,"max_tool_calls":1,
+					"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":1024,
+				},
+				CompletionCriteria: []string{"Return a concurrency-bounded independent review."},
+			})
+			raceResults <- delegationRaceResult{item:item,err:proposalErr}
+		}()
+		_ = index
+	}
+	close(raceStart)
+	delegationRaceWG.Wait()
+	close(raceResults)
+	raceAccepted, raceBudgetRejected := 0,0
+	for result := range raceResults {
+		switch {
+		case result.err == nil:
+			raceAccepted++
+		case errors.Is(result.err,ErrAgentDelegationBudget):
+			raceBudgetRejected++
+		default:
+			t.Fatalf("concurrent nested delegation proposal failed unexpectedly: %v",result.err)
+		}
+	}
+	if raceAccepted!=1 || raceBudgetRejected!=1 {
+		t.Fatalf("concurrent nested delegation race accepted=%d budget_rejected=%d; want one winner and one rejection",raceAccepted,raceBudgetRejected)
+	}
 	var persistedParentAgentRunID, persistedChildAgentRunID string
 	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
