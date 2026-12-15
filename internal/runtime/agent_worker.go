@@ -381,31 +381,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			iterationLimitReached = true
 		}
 
-		if len(plan.DelegationRequests) > 0 && len(task.AvailableAgentRoles) == 0 {
-		return fmt.Errorf("%w: no eligible delegated Agent Definitions are available", ErrAgentCollaborationInvalid)
-	}
-	for _, request := range plan.DelegationRequests {
-		roleAvailable := false
-		for _, role := range task.AvailableAgentRoles {
-			if role.Name == request.ChildRole { roleAvailable = true; break }
-		}
-		if !roleAvailable { return fmt.Errorf("%w: requested child role is not in the eligible Agent Definition list", ErrAgentCollaborationInvalid) }
-		if !stringSubset(request.RequiredCapabilities, task.AgentAllowedCapabilities) ||
-			!targetsStillInTask(request.TargetRefs, task.Task.TargetRefs) {
-			return ErrCapabilityNotAllowed
-		}
-		proposal := AgentDelegationProposal{
-			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
-			ParentAgentRunID: task.AgentRunID, ParentTaskID: task.Task.ID,
-			ChildRole: request.ChildRole, Objective: request.Objective,
-			RequiredCapabilities: request.RequiredCapabilities, TargetRefs: request.TargetRefs,
-			DependencyTaskIDs: request.DependencyTaskIDs, ContextReferences: request.ContextReferences,
-			ExpectedOutput: request.ExpectedOutput, ProposedBudget: request.ProposedBudget,
-			CompletionCriteria: request.CompletionCriteria,
-		}
-		if err := validateAgentDelegationProposal(proposal); err != nil { return err }
-	}
-	for _, call := range plan.CapabilityCalls {
+		for _, call := range plan.CapabilityCalls {
 			if len(toolResults) >= maxToolCalls {
 				blocked = appendUnique(blocked, "The persisted Task max_tool_calls budget was reached; remaining proposed calls were not executed.")
 				break
@@ -928,6 +904,31 @@ func validateAgentPlan(task AgentTaskContext, evidenceItems []evidence.Record, p
 	for _, item := range evidenceItems {
 		allowedEvidence[item.ID] = struct{}{}
 	}
+	if len(plan.DelegationRequests) > 0 && len(task.AvailableAgentRoles) == 0 {
+		return fmt.Errorf("%w: no eligible delegated Agent Definitions are available", ErrAgentCollaborationInvalid)
+	}
+	for _, request := range plan.DelegationRequests {
+		roleAvailable := false
+		for _, role := range task.AvailableAgentRoles {
+			if role.Name == request.ChildRole { roleAvailable = true; break }
+		}
+		if !roleAvailable { return fmt.Errorf("%w: requested child role is not in the eligible Agent Definition list", ErrAgentCollaborationInvalid) }
+		if !stringSubset(request.RequiredCapabilities, task.AgentAllowedCapabilities) ||
+			!targetsStillInTask(request.TargetRefs, task.Task.TargetRefs) {
+			return ErrCapabilityNotAllowed
+		}
+		proposal := AgentDelegationProposal{
+			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
+			ParentAgentRunID: task.AgentRunID, ParentTaskID: task.Task.ID,
+			ChildRole: request.ChildRole, Objective: request.Objective,
+			RequiredCapabilities: request.RequiredCapabilities, TargetRefs: request.TargetRefs,
+			DependencyTaskIDs: request.DependencyTaskIDs, ContextReferences: request.ContextReferences,
+			ExpectedOutput: request.ExpectedOutput, ProposedBudget: request.ProposedBudget,
+			CompletionCriteria: request.CompletionCriteria,
+		}
+		if err := validateAgentDelegationProposal(proposal); err != nil { return err }
+	}
+
 	for _, call := range plan.CapabilityCalls {
 		if call.CapabilityKey == "" || !containsString(task.AgentAllowedCapabilities, call.CapabilityKey) {
 			return ErrCapabilityNotAllowed
