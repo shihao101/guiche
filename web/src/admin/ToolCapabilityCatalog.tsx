@@ -79,13 +79,13 @@ export function ToolCapabilityCatalog() {
       setNotice("Executor 已完成镜像校验和健康检查，部署状态已持久化。");
       await load();
     }catch(reason){const message=reason instanceof Error?reason.message:"Tool 部署失败";await load();setError(message);}
-    finally{setDeploymentBusy(current=>({...current,[tool.version_id!]:false}));}
+    finally{setDeploymentBusy(current=>({...current,[versionID]:false}));}
   };
-  const uninstallTool=async(tool:Tool)=>{
-    if(!tool.version_id||deploymentBusy[tool.version_id])return;
-    setError(null);setNotice(null);setDeploymentBusy(current=>({...current,[tool.version_id!]:true}));
+  const uninstallTool=async(tool:Tool,versionID=tool.version_id)=>{
+    if(!versionID||deploymentBusy[versionID])return;
+    setError(null);setNotice(null);setDeploymentBusy(current=>({...current,[versionID]:true}));
     try{
-      const response=await adminRequest("/api/v1/admin/tools/"+encodeURIComponent(tool.id)+"/versions/"+encodeURIComponent(tool.version_id)+"/uninstall",{method:"POST",body:JSON.stringify({})});
+      const response=await adminRequest("/api/v1/admin/tools/"+encodeURIComponent(tool.id)+"/versions/"+encodeURIComponent(versionID)+"/uninstall",{method:"POST",body:JSON.stringify({})});
       const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
       if(!response.ok)throw new Error(payload?.error?.message??"Tool 卸载失败");
       setNotice("Tool 镜像已从 Executor 卸载。");
@@ -162,7 +162,7 @@ export function ToolCapabilityCatalog() {
           </div>}
         </div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadVersionHistory(tool)} disabled={historyLoading[tool.id]}>{historyLoading[tool.id]?"读取版本中…":versionHistory[tool.id]?"收起版本历史":"查看版本历史"}</button></div>
-        {deployments.filter(item=>item.tool_id===tool.id&&item.tool_version_id!==tool.version_id).map(item=><div className="capability-tool-binding" key={item.id}><span>历史版本 v{item.version} 部署状态</span><strong>{item.status}</strong>{item.last_error&&<small role="alert">{item.last_error}</small>}</div>)}
+        {deployments.filter(item=>item.tool_id===tool.id&&item.tool_version_id!==tool.version_id).map(item=><div className="capability-tool-binding" key={item.id}><span>历史版本 v{item.version} 部署状态</span><strong>{item.status}</strong>{item.last_error&&<small role="alert">{item.last_error}</small>}{tool.tool_key!=="builtin.kali.nmap_tcp_fingerprint"&&["INSTALLED","FAILED"].includes(item.status)&&<button className="secondary-button" type="button" onClick={()=>void uninstallTool(tool,item.tool_version_id)} disabled={deploymentBusy[item.tool_version_id]}>{deploymentBusy[item.tool_version_id]?"卸载中…":"卸载此版本"}</button>}</div>)}
         {deploymentFor(tool)&&<div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void loadDeploymentEvents(deploymentFor(tool)!)}>{deploymentEvents[deploymentFor(tool)!.id]?"收起部署操作历史":"查看部署操作历史"}</button></div>}
         {deploymentFor(tool)&&deploymentEvents[deploymentFor(tool)!.id]&&<div className="tool-version-history" aria-label={tool.name+" 部署操作历史"}>{deploymentEvents[deploymentFor(tool)!.id].map(event=><div className="tool-version-row" key={event.id}><div><strong>{event.event_type}</strong><span className="worker-state worker-state-restarting">{event.status}</span><small>{new Date(event.created_at).toLocaleString()}</small></div></div>)}</div>}
         {versionHistory[tool.id]&&<div className="tool-version-history" aria-label={tool.name+" 版本历史"}>
