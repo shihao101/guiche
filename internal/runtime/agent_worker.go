@@ -351,8 +351,48 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 	executedCalls := make(map[string]struct{}, maxToolCalls)
 	iterationLimitReached := false
+	startDecisionRound := 1
+	if checkpoint := taskContext.ResumeCheckpoint; checkpoint != nil {
+		var state agentCheckpointState
+		if err := json.Unmarshal(checkpoint.StateSnapshot, &state); err != nil {
+			_ = w.repository.FailTask(context.Background(), lease, "AGENT_CHECKPOINT_INVALID", err.Error())
+			return fmt.Errorf("decode verified Agent checkpoint: %w", err)
+		}
+		toolResults = append(toolResults, state.ToolResults...)
+		toolRunIDs = appendUnique(toolRunIDs, state.ToolRunIDs...)
+		newEvidenceIDs = appendUnique(newEvidenceIDs, state.EvidenceIDs...)
+		pendingDelegationIDs = appendUnique(pendingDelegationIDs, state.PendingDelegationIDs...)
+		for _, result := range state.ToolResults {
+			if result.Fingerprint != "" {
+				executedCalls[result.Fingerprint] = struct{}{}
+				toolCallCount++
+			}
+		}
+		for _, evidenceID := range newEvidenceIDs {
+			if _, exists := evidenceByID[evidenceID]; exists { continue }
+			record, _, readErr := w.evidence.Read(ctx, taskContext.Run.ProjectID, evidenceID)
+			if readErr != nil {
+				blocked = appendUnique(blocked, "Evidence referenced by the prior Agent checkpoint could not be reloaded: "+safeSummary(readErr.Error()))
+				continue
+			}
+			evidenceByID[record.ID] = record
+			evidenceItems = append(evidenceItems, record)
+		}
+		startDecisionRound = state.DecisionRound + 1
+		if state.DecisionRound >= maxIterations { iterationLimitReached = true }
+		if len(pendingDelegationIDs) > 0 {
+			if err := w.waitForAgentDelegations(ctx, lease, taskContext, pendingDelegationIDs, &toolResults, &blocked); err != nil {
+				if ctx.Err() != nil { _ = w.repository.FailTask(context.Background(), lease, "AGENT_RESUME_DELEGATION_WAIT_FAILED", err.Error()); return err }
+				blocked = appendUnique(blocked, "Prior delegated Agent results could not be restored: "+safeSummary(err.Error()))
+			}
+			pendingDelegationIDs = nil
+		}
+		if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", state.DecisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+			blocked = appendUnique(blocked, "Resumed Agent checkpoint could not be persisted: "+safeSummary(err.Error()))
+		}
+	}
 
-	for decisionRound := 1; decisionRound <= maxIterations; decisionRound++ {
+	for decisionRound := startDecisionRound; decisionRound <= maxIterations; decisionRound++ {
 		if collaboration, ok := w.repository.(agentDelegationRuntimeRepository); ok {
 			related, relatedErr := collaboration.ListRelatedAgentRuns(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
 			if relatedErr == nil { taskContext.RelatedAgentRuns = related }
