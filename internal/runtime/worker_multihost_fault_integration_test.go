@@ -59,6 +59,39 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	for _,item:=range items{states[item.WorkerID]=item.Status}
 	if states[idB]!="STALE" || states[replacementID]!="HEALTHY" || states[idA]!="HEALTHY"{t.Fatalf("replacement recovery states=%v",states)}
 
+	// Model an independent host losing its PostgreSQL connectivity. Each host
+	// owns a separate pool, so closing node D's pool cannot affect node A/B.
+	faultCfg,err:=pgxpool.ParseConfig(databaseURL);if err!=nil{t.Fatal(err)}
+	faultCfg.ConnConfig.RuntimeParams["search_path"]=schema
+	faultCfg.MaxConns=4
+	faultPool,err:=pgxpool.NewWithConfig(ctx,faultCfg);if err!=nil{t.Fatal(err)}
+	faultRepository,err:=NewPostgresRepository(faultPool);if err!=nil{faultPool.Close();t.Fatal(err)}
+	faultedID,err:=identity.NewUUID();if err!=nil{faultPool.Close();t.Fatal(err)}
+	if err:=faultRepository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:faultedID,WorkerType:"AGENT",Hostname:"worker-node-d",ProcessID:505,LeaseSeconds:30});err!=nil{faultPool.Close();t.Fatalf("register isolated host: %v",err)}
+	if err:=faultRepository.SetWorkerInstanceStatus(ctx,faultedID,"HEALTHY","","");err!=nil{faultPool.Close();t.Fatal(err)}
+	faultPool.Close()
+	if _,err:=adminPool.Exec(ctx,"UPDATE worker_instances SET lease_expires_at=NOW()-INTERVAL '2 seconds' WHERE worker_id=$1",faultedID);err!=nil{t.Fatal(err)}
+	items,err=repository.ListWorkerInstances(ctx,30);if err!=nil{t.Fatal(err)}
+	foundStale:=false
+	for _,item:=range items{if item.WorkerID==faultedID&&item.Status=="STALE"{foundStale=true}}
+	if !foundStale{t.Fatalf("isolated host %s did not become STALE after its independent pool was closed",faultedID)}
+
+	// A restarted host establishes a fresh pool and worker identity; it must
+	// not revive the old lease or overwrite the stale process record.
+	recoveryCfg,err:=pgxpool.ParseConfig(databaseURL);if err!=nil{t.Fatal(err)}
+	recoveryCfg.ConnConfig.RuntimeParams["search_path"]=schema
+	recoveryPool,err:=pgxpool.NewWithConfig(ctx,recoveryCfg);if err!=nil{t.Fatal(err)}
+	defer recoveryPool.Close()
+	recoveryRepository,err:=NewPostgresRepository(recoveryPool);if err!=nil{t.Fatal(err)}
+	recoveredHostID,err:=identity.NewUUID();if err!=nil{t.Fatal(err)}
+	if err:=recoveryRepository.RegisterWorkerInstance(ctx,WorkerInstanceRegistration{WorkerID:recoveredHostID,WorkerType:"AGENT",Hostname:"worker-node-d",ProcessID:506,LeaseSeconds:30});err!=nil{t.Fatalf("register recovered host: %v",err)}
+	if err:=recoveryRepository.SetWorkerInstanceStatus(ctx,recoveredHostID,"HEALTHY","","");err!=nil{t.Fatal(err)}
+	if err:=recoveryRepository.HeartbeatWorkerInstance(ctx,recoveredHostID,30);err!=nil{t.Fatal(err)}
+	items,err=repository.ListWorkerInstances(ctx,30);if err!=nil{t.Fatal(err)}
+	states=map[string]string{}
+	for _,item:=range items{states[item.WorkerID]=item.Status}
+	if states[faultedID]!="STALE"||states[recoveredHostID]!="HEALTHY"{t.Fatalf("independent host reconnect states=%v; expected old process STALE and replacement HEALTHY",states)}
+
 	// Exercise the production supervisor against PostgreSQL: the first loop
 	// returns an injected crash, the supervisor records RESTARTING, and a
 	// second loop remains alive until graceful cancellation.
