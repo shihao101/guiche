@@ -316,7 +316,14 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		       COALESCE(task.domain,''),task.priority,delegation.context_references
 		FROM tasks task
 		JOIN agent_delegations delegation ON delegation.id=$5 AND delegation.project_id=task.project_id
-		JOIN agent_runs agent ON agent.id=$1 AND agent.task_id=task.id AND agent.project_id=task.project_id
+		JOIN agent_runs agent ON agent.id=COALESCE((
+			SELECT resumed.id FROM agent_runs resumed
+			WHERE resumed.resumes_agent_run_id=delegation.parent_agent_run_id
+			  AND resumed.task_id=task.id AND resumed.project_id=task.project_id
+			  AND resumed.runtime_run_id=task.runtime_run_id
+			  AND resumed.status IN ('RUNNING','WAITING_MODEL','WAITING_TOOL')
+			ORDER BY resumed.created_at DESC LIMIT 1
+		),delegation.parent_agent_run_id) AND agent.task_id=task.id AND agent.project_id=task.project_id
 		JOIN runtime_runs run ON run.id=task.runtime_run_id AND run.project_id=task.project_id
 		WHERE task.id=$2 AND task.project_id=$3 AND task.runtime_run_id=$4
 		FOR UPDATE OF task,agent,run
