@@ -344,3 +344,7 @@
 - [x] 验证超过一分钟的 PUBLISHING 过期锁可重新领取并成功发布。
 - [x] 将 internal/activity 纳入 PostgreSQL 18 Integration Job。
 - [ ] 浏览器端真实 Outbox/SSE 断线续传完整流程仍需补齐。
+
+
+- [x] Activity SSE 路由层 HTTP 测试覆盖有效 Session、Last-Event-ID 续传和事件序号单调推进；重连不会回放旧事件。
+- [ ] 端到端浏览器中触发 Outbox 写入、EventSource 断线重连并验证 UI 自动恢复仍待完成。
