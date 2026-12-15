@@ -90,6 +90,59 @@ func TestReviewSwaggerTwoSecurityDefinitionsAndHTTPTransport(t *testing.T) {
 	}
 }
 
+func TestReviewAPISchemaAcceptsYAMLAndProducesDeterministicOperationOrder(t *testing.T) {
+	input := []byte(`openapi: 3.1.0
+info:
+  title: YAML API
+  version: "1.0"
+servers:
+  - url: https://api.example.test
+security:
+  - BearerAuth: []
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+paths:
+  /z-last:
+    post:
+      operationId: createLast
+      responses:
+        "201":
+          description: created
+  /a-first:
+    get:
+      operationId: getFirst
+      responses:
+        "200":
+          description: ok
+`)
+	result, err := reviewAPISchema(input)
+	if err != nil { t.Fatalf("reviewAPISchema YAML: %v", err) }
+	if result["api_title"] != "YAML API" || result["api_version"] != "1.0" || result["path_count"] != 2 || result["operation_count"] != 2 {
+		t.Fatalf("YAML API schema was not fully parsed: %#v", result)
+	}
+	operations, ok := result["operations"].([]map[string]any)
+	if !ok || len(operations) != 2 { t.Fatalf("unexpected operation inventory type/value: %#v", result["operations"]) }
+	if operations[0]["path"] != "/a-first" || operations[1]["path"] != "/z-last" {
+		t.Fatalf("API operation order is not deterministic: %#v", operations)
+	}
+	anonymous := result["operations_allowing_anonymous_access"].([]string)
+	if len(anonymous) != 0 { t.Fatalf("global bearer requirement was not respected: %v", anonymous) }
+}
+
+func TestReviewAPISchemaRejectsOversizedAndNonSchemaDocuments(t *testing.T) {
+	if _, err := reviewAPISchema([]byte(strings.Repeat("x", maxAPISchemaBytes+1))); err == nil {
+		t.Fatal("oversized API schema was accepted")
+	}
+	for _, input := range [][]byte{[]byte("[]"), []byte("hello: world"), []byte("openapi: [broken")} {
+		if _, err := reviewAPISchema(input); err == nil {
+			t.Errorf("invalid or non-OpenAPI document accepted: %q", input)
+		}
+	}
+}
+
 func TestReviewCloudConfigurationSelfGeneratedDataset(t *testing.T) {
 	input := []byte(`{
 		"policy":{
