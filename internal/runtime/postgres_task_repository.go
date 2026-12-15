@@ -772,6 +772,24 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err := finalizeRuntimeRunAfterTaskCompletionInTx(ctx, tx, lease); err != nil {
 		return fmt.Errorf("evaluate Runtime completion and Coverage-driven re-plan: %w", err)
 	}
+	if findingCount > 0 {
+		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+			"FINDING_CANDIDATE_CREATED", "Agent 已提交候选漏洞，等待独立 Finding Judge 审核。",
+			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID, "candidate_finding_count": findingCount},
+			lease.AgentRunID); err != nil {
+			return err
+		}
+	}
+	if coverageCount > 0 {
+		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+			"COVERAGE_UPDATED", "Agent 已更新测试覆盖矩阵。",
+			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID, "coverage_update_count": coverageCount},
+			lease.AgentRunID); err != nil {
+			return err
+		}
+	}
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_COMPLETED", "Agent 已完成 Task 并持久化分析结果。",
 		map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
