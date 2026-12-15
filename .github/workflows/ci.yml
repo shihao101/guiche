@@ -81,7 +81,7 @@ jobs:
       - name: Resolve Go modules
         run: go mod tidy
       - name: Apply all migrations and verify database constraints
-        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/modelgateway ./internal/runtime ./internal/reporting
+        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/modelgateway ./internal/runtime ./internal/reporting ./internal/skillruntime
 
   python:
     name: Python protocol tests
@@ -145,7 +145,7 @@ jobs:
         run: |
           mkdir -p /tmp/guiche-e2e-projects
           go run ./cmd/guiche-migrate
-          go run ./internal/platform/httpapi/testdata/e2e_seed
+          go run ./cmd/guiche-e2e-seed
       - name: Start real Go API
         working-directory: .
         run: |
