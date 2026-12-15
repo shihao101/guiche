@@ -28,14 +28,14 @@ CREATE TABLE agent_delegations (
     completed_at TIMESTAMPTZ,
     FOREIGN KEY (runtime_run_id, project_id)
         REFERENCES runtime_runs(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (parent_agent_run_id, project_id)
-        REFERENCES agent_runs(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (child_agent_run_id, project_id)
-        REFERENCES agent_runs(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (parent_task_id, project_id)
-        REFERENCES tasks(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (child_task_id, project_id)
-        REFERENCES tasks(id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (parent_agent_run_id, runtime_run_id, project_id)
+        REFERENCES agent_runs(id, runtime_run_id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (child_agent_run_id, runtime_run_id, project_id)
+        REFERENCES agent_runs(id, runtime_run_id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (parent_task_id, runtime_run_id, project_id)
+        REFERENCES tasks(id, runtime_run_id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (child_task_id, runtime_run_id, project_id)
+        REFERENCES tasks(id, runtime_run_id, project_id) ON DELETE CASCADE,
     FOREIGN KEY (parent_delegation_id, runtime_run_id, project_id)
         REFERENCES agent_delegations(id, runtime_run_id, project_id),
     UNIQUE (id, runtime_run_id, project_id),
@@ -85,10 +85,10 @@ CREATE TABLE agent_messages (
     last_error_summary TEXT,
     FOREIGN KEY (runtime_run_id, project_id)
         REFERENCES runtime_runs(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (sender_agent_run_id, project_id)
-        REFERENCES agent_runs(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (receiver_agent_run_id, project_id)
-        REFERENCES agent_runs(id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (sender_agent_run_id, runtime_run_id, project_id)
+        REFERENCES agent_runs(id, runtime_run_id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (receiver_agent_run_id, runtime_run_id, project_id)
+        REFERENCES agent_runs(id, runtime_run_id, project_id) ON DELETE CASCADE,
     FOREIGN KEY (delegation_id, runtime_run_id, project_id)
         REFERENCES agent_delegations(id, runtime_run_id, project_id) ON DELETE CASCADE,
     UNIQUE (runtime_run_id, sender_agent_run_id, idempotency_key),
@@ -125,10 +125,10 @@ CREATE TABLE agent_checkpoints (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     FOREIGN KEY (runtime_run_id, project_id)
         REFERENCES runtime_runs(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (task_id, project_id)
-        REFERENCES tasks(id, project_id) ON DELETE CASCADE,
-    FOREIGN KEY (agent_run_id, project_id)
-        REFERENCES agent_runs(id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (task_id, runtime_run_id, project_id)
+        REFERENCES tasks(id, runtime_run_id, project_id) ON DELETE CASCADE,
+    FOREIGN KEY (agent_run_id, runtime_run_id, project_id)
+        REFERENCES agent_runs(id, runtime_run_id, project_id) ON DELETE CASCADE,
     UNIQUE (agent_run_id, checkpoint_number),
     UNIQUE (id, agent_run_id, project_id),
     CHECK (jsonb_typeof(pending_invocation_refs) = 'array'),
@@ -199,3 +199,8 @@ FOR EACH ROW EXECUTE FUNCTION prevent_agent_delegation_reparent();
 
 CREATE INDEX IF NOT EXISTS idx_agent_runs_parent
     ON agent_runs(parent_agent_run_id);
+
+ALTER TABLE agent_runs
+    ADD CONSTRAINT uq_agent_runs_runtime_scope UNIQUE (id, runtime_run_id, project_id);
+ALTER TABLE tasks
+    ADD CONSTRAINT uq_tasks_runtime_scope UNIQUE (id, runtime_run_id, project_id);
