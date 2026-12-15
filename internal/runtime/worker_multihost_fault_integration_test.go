@@ -69,7 +69,7 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	supervisorDone:=make(chan error,1)
 	go func(){supervisorDone<-RunSupervisedWorker(supervisorCtx,repository,WorkerSupervisorConfig{
 		WorkerID:supervisorID,WorkerType:"AGENT",Hostname:"worker-node-c",ProcessID:404,
-		LeaseSeconds:5,HeartbeatInterval:20*time.Millisecond,RestartMinDelay:10*time.Millisecond,RestartMaxDelay:20*time.Millisecond,
+		LeaseSeconds:5,HeartbeatInterval:200*time.Millisecond,RestartMinDelay:10*time.Millisecond,RestartMaxDelay:20*time.Millisecond,
 	},func(runCtx context.Context)error{
 		if attempts.Add(1)==1{return errors.New("injected worker process crash")}
 		close(startedAfterRestart);<-runCtx.Done();return runCtx.Err()
