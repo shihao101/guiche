@@ -14,7 +14,7 @@ VALUES (
     '{"type":"object"}'::jsonb,
     '[]'::jsonb,
     '["api.schema_review","evidence.analysis","coverage.review"]'::jsonb,
-    '{"max_model_calls":4,"max_tool_calls":2,"max_iterations":3,"max_duration_seconds":180,"max_output_bytes":262144}'::jsonb,
+    '{"max_model_calls":2,"max_tool_calls":2,"max_iterations":3,"max_duration_seconds":180,"max_output_bytes":262144}'::jsonb,
     TRUE
 )
 ON CONFLICT (name) DO UPDATE
