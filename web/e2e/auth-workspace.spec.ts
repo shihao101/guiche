@@ -247,6 +247,14 @@ Use only explicitly authorized Evidence and preserve source references.
   await expect(kaliCard.getByText("FAILED", { exact: true })).toBeVisible();
   await kaliCard.getByRole("button", { name: "查看部署操作历史" }).click();
   await expect(kaliCard.locator(".tool-version-history")).toContainText("INSTALL_FAILED");
+  const sharedRuntimeUninstallStatus = await page.evaluate(async () => {
+    const csrf = document.cookie.split("; ").find(value => value.startsWith("gq_csrf="))?.slice("gq_csrf=".length) ?? "";
+    const response = await fetch("/api/v1/admin/tools/00000000-0000-4000-8000-000000000001/versions/00000000-0000-4000-8000-000000000002/uninstall", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf) }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(sharedRuntimeUninstallStatus).toBe(404);
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();

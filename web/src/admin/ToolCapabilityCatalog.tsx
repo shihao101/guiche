@@ -78,6 +78,18 @@ export function ToolCapabilityCatalog() {
     }catch(reason){const message=reason instanceof Error?reason.message:"Tool 部署失败";await load();setError(message);}
     finally{setDeploymentBusy(current=>({...current,[tool.version_id!]:false}));}
   };
+  const uninstallTool=async(tool:Tool)=>{
+    if(!tool.version_id||deploymentBusy[tool.version_id])return;
+    setError(null);setNotice(null);setDeploymentBusy(current=>({...current,[tool.version_id!]:true}));
+    try{
+      const response=await adminRequest("/api/v1/admin/tools/"+encodeURIComponent(tool.id)+"/versions/"+encodeURIComponent(tool.version_id)+"/uninstall",{method:"POST",body:JSON.stringify({})});
+      const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
+      if(!response.ok)throw new Error(payload?.error?.message??"Tool 卸载失败");
+      setNotice("Tool 镜像已从 Executor 卸载。");
+      await load();
+    }catch(reason){const message=reason instanceof Error?reason.message:"Tool 卸载失败";await load();setError(message);}
+    finally{setDeploymentBusy(current=>({...current,[tool.version_id!]:false}));}
+  };
   const loadDeploymentEvents=async(deployment:Deployment)=>{
     if(deploymentEvents[deployment.id]){setDeploymentEvents(current=>{const next={...current};delete next[deployment.id];return next;});return;}
     try{
@@ -138,6 +150,7 @@ export function ToolCapabilityCatalog() {
         <div className="capability-tool-binding"><span>Executor 部署状态</span><strong>{deploymentFor(tool)?.status??"NOT_INSTALLED"}</strong>{tool.tool_key==="builtin.kali.nmap_tcp_fingerprint"&&<small>共享 Kali Executor 运行时；禁止单独卸载，避免影响其他 Tool。</small>}{deploymentFor(tool)?.last_healthcheck_at&&<small>最近健康检查：{new Date(deploymentFor(tool)!.last_healthcheck_at!).toLocaleString()}</small>}{deploymentFor(tool)?.last_error&&<small role="alert">{deploymentFor(tool)!.last_error}</small>}</div>
         <div className="capability-tool-binding"><span>OCI Image</span><small>{tool.image_reference??"未配置镜像引用"}</small><small>{tool.image_digest??"未登记 Digest"}</small></div>
         <div className="model-form-footer"><button className="secondary-button" type="button" onClick={()=>void setToolEnabled(tool)}>{tool.enabled?"禁用 Tool":"启用 Tool"}</button>
+          {tool.tool_key!=="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&deploymentFor(tool)?.status==="INSTALLED"&&<button className="secondary-button" type="button" onClick={()=>void uninstallTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"卸载中…":"卸载 Tool"}</button>}
           {tool.tool_key==="builtin.kali.nmap_tcp_fingerprint"&&tool.version_id&&tool.version_status==="ACTIVE"&&<button className="primary-button" type="button" onClick={()=>void installTool(tool)} disabled={deploymentBusy[tool.version_id]}>{deploymentBusy[tool.version_id]?"部署与健康检查中…":deploymentFor(tool)?.status==="INSTALLED"?"重新执行健康检查":"安装并健康检查"}</button>}
           {tool.version_id&&<div className="workspace-shortcut-actions">
             {tool.version_status!=="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void setVersionStatus(tool,tool.version_id!,"ACTIVE")}>激活版本</button>}

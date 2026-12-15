@@ -21,6 +21,7 @@ func registerToolDeploymentRoutes(mux *http.ServeMux, authentication *auth.Servi
 	mux.HandleFunc("GET /api/v1/admin/tool-deployments",h.list)
 	mux.HandleFunc("GET /api/v1/admin/tool-deployments/{deploymentID}/events",h.events)
 	mux.HandleFunc("POST /api/v1/admin/tools/{toolID}/versions/{versionID}/install",h.install)
+	mux.HandleFunc("POST /api/v1/admin/tools/{toolID}/versions/{versionID}/uninstall",h.uninstall)
 }
 
 func (h *toolDeploymentRoutes) authorize(w http.ResponseWriter,r *http.Request,write bool) string {
@@ -64,7 +65,11 @@ func (h *toolDeploymentRoutes) install(w http.ResponseWriter,r *http.Request) {
 	case errors.Is(err,tooldeployment.ErrToolNotDeployable):
 		writeAPIError(w,http.StatusConflict,"TOOL_NOT_DEPLOYABLE","该 Tool Version 未启用、非当前活动版本或没有受信任的内置部署 Manifest",r)
 	case errors.Is(err,tooldeployment.ErrDeploymentBusy):
-		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_BUSY","该 Tool 正在部署，请稍后刷新状态",r)
+		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_BUSY","该 Tool 正在执行部署操作，请稍后刷新状态",r)
+	case errors.Is(err,tooldeployment.ErrSharedRuntime):
+		writeAPIError(w,http.StatusConflict,"TOOL_SHARED_RUNTIME","该 Tool 使用共享 Executor 运行时，禁止单独卸载",r)
+	case errors.Is(err,tooldeployment.ErrDeploymentNotFound):
+		writeAPIError(w,http.StatusNotFound,"TOOL_DEPLOYMENT_NOT_FOUND","该 Tool Version 当前没有可卸载的部署记录",r)
 	case err!=nil:
 		h.logger.WarnContext(r.Context(),"Tool deployment failed",slog.String("request_id",r.Header.Get("X-Request-ID")),slog.Any("error",err))
 		writeAPIJSON(w,http.StatusBadGateway,map[string]any{"data":item,"error":map[string]any{"code":"TOOL_DEPLOYMENT_FAILED","message":"Executor 部署失败，请查看部署状态和错误记录"},"meta":requestMeta(r)})
@@ -76,4 +81,26 @@ func (h *toolDeploymentRoutes) install(w http.ResponseWriter,r *http.Request) {
 func (h *toolDeploymentRoutes) internal(w http.ResponseWriter,r *http.Request,operation string,err error) {
 	h.logger.ErrorContext(r.Context(),operation,slog.String("request_id",r.Header.Get("X-Request-ID")),slog.Any("error",err))
 	writeAPIError(w,http.StatusInternalServerError,"INTERNAL_ERROR","服务暂时不可用",r)
+}
+
+
+func (h *toolDeploymentRoutes) uninstall(w http.ResponseWriter,r *http.Request) {
+	actor:=h.authorize(w,r,true)
+	if actor=="" { return }
+	item,err:=h.deployments.Uninstall(r.Context(),r.PathValue("toolID"),r.PathValue("versionID"),actor)
+	switch {
+	case errors.Is(err,tooldeployment.ErrToolNotDeployable):
+		writeAPIError(w,http.StatusConflict,"TOOL_NOT_DEPLOYABLE","该 Tool Version 没有受信任的部署 Manifest",r)
+	case errors.Is(err,tooldeployment.ErrDeploymentBusy):
+		writeAPIError(w,http.StatusConflict,"TOOL_DEPLOYMENT_BUSY","该 Tool 正在执行部署操作，请稍后刷新状态",r)
+	case errors.Is(err,tooldeployment.ErrSharedRuntime):
+		writeAPIError(w,http.StatusConflict,"TOOL_SHARED_RUNTIME","该 Tool 使用共享 Executor 运行时，禁止单独卸载",r)
+	case errors.Is(err,tooldeployment.ErrDeploymentNotFound):
+		writeAPIError(w,http.StatusNotFound,"TOOL_DEPLOYMENT_NOT_FOUND","该 Tool Version 当前没有可卸载的部署记录",r)
+	case err!=nil:
+		h.logger.WarnContext(r.Context(),"Tool uninstall failed",slog.String("request_id",r.Header.Get("X-Request-ID")),slog.Any("error",err))
+		writeAPIJSON(w,http.StatusBadGateway,map[string]any{"data":item,"error":map[string]any{"code":"TOOL_UNINSTALL_FAILED","message":"Executor 卸载失败，请查看部署状态和错误记录"},"meta":requestMeta(r)})
+	default:
+		writeAPIJSON(w,http.StatusOK,map[string]any{"data":item,"meta":requestMeta(r)})
+	}
 }
