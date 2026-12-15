@@ -144,7 +144,7 @@ Use only explicitly authorized Evidence and preserve source references.
   await page.getByLabel("Skill 文档").fill(skillDocument);
   await page.getByRole("button", { name: "校验并导入版本" }).click();
   await expect(page.getByRole("status")).toContainText("不可变版本");
-  const skillCard = page.locator(".capability-card").filter({ hasText: "e2e-browser-skill" });
+  const skillCard = page.locator(".capability-card").filter({ hasText: "e2e-browser-skill" }).last();
   await expect(skillCard).toBeVisible();
   await skillCard.getByRole("button", { name: "启用 Skill" }).click();
   await expect(skillCard.getByText("已启用")).toBeVisible();
