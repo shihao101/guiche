@@ -1,0 +1,118 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+const user = { id: "e2e-user-001", username: "e2e-admin", status: "ACTIVE" };
+const captchaImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='56'%3E%3Crect width='160' height='56' fill='%23e5e7eb'/%3E%3Ctext x='18' y='38' font-size='28' fill='%23111827'%3EE2E2E%3C/text%3E%3C/svg%3E";
+
+async function mockBackend(page: Page, failFirstLogin = false) {
+  let captchaRequests = 0;
+  let loginRequests = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === "/api/v1/auth/session") {
+      await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "请登录" } }) });
+      return;
+    }
+    if (pathname === "/api/v1/auth/captcha") {
+      captchaRequests++;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { captcha_id: `captcha-${captchaRequests}`, image_url: captchaImage, expires_at: new Date(Date.now() + 300_000).toISOString() } }) });
+      return;
+    }
+    if (pathname === "/api/v1/auth/login") {
+      loginRequests++;
+      if (failFirstLogin && loginRequests === 1) {
+        await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "INVALID_CREDENTIALS", message: "账号或验证码错误" } }) });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "set-cookie": "gq_csrf=e2e-csrf-token; Path=/; SameSite=Lax" },
+        body: JSON.stringify({ data: { user } }),
+      });
+      return;
+    }
+    if (pathname === "/api/v1/auth/logout") {
+      await route.fulfill({ status: 204, headers: { "set-cookie": "gq_csrf=; Path=/; Max-Age=0; SameSite=Lax" } });
+      return;
+    }
+    if (pathname === "/api/v1/admin/workers") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { worker_id: "worker-e2e-agent-001", worker_type: "AGENT", hostname: "worker-node-a", process_id: 101, status: "HEALTHY", started_at: new Date().toISOString(), heartbeat_at: new Date().toISOString(), lease_expires_at: new Date(Date.now()+30000).toISOString(), restart_count: 1 },
+        { worker_id: "worker-e2e-report-001", worker_type: "REPORT", hostname: "worker-node-b", process_id: 202, status: "STALE", started_at: new Date().toISOString(), heartbeat_at: new Date(Date.now()-60000).toISOString(), lease_expires_at: new Date(Date.now()-30000).toISOString(), restart_count: 0 }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/capabilities") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { capability_key: "api.schema_review", name: "API Schema Review", description: "Review an authorized OpenAPI or API schema artifact.", version: "1.0.0", effect_class: "READ_ONLY", risk_class: "R1", enabled: true, tool_key: "builtin.api.schema_review", tool_name: "Static Artifact Review", tool_category: "ANALYSIS", tool_version: "1.0.0", handler_available: true },
+        { capability_key: "web.tcp_fingerprint", name: "TCP Service Fingerprint", description: "Identify services on explicitly authorized TCP targets.", version: "1.0.0", effect_class: "NETWORK_READ", risk_class: "R1", enabled: true, tool_key: "builtin.kali.tcp_fingerprint", tool_name: "Kali TCP Fingerprint", tool_category: "NETWORK", tool_version: "1.0.0", handler_available: false }
+      ] } }) });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
+  });
+  return {
+    captchaRequests: () => captchaRequests,
+    loginRequests: () => loginRequests,
+  };
+}
+
+test("login, AI command-center navigation, workspace drawer, theme and logout", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /登录/ })).toBeDisabled();
+
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+  await page.getByRole("button", { name: "AI 对话控制台" }).click();
+  await expect(page.getByText("AI 对话控制台").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "切换到浅色主题" }).click();
+  await expect(page.getByRole("button", { name: "切换到深色主题" })).toBeVisible();
+
+  await page.getByRole("button", { name: "工作台" }).click();
+  await page.getByRole("button", { name: /查看项目工作区/ }).click();
+  await expect(page.getByRole("heading", { name: "项目工作区快捷入口" })).toBeVisible();
+  await page.getByRole("button", { name: "工具与能力" }).click();
+  await expect(page.getByRole("heading", { name: "工具与能力目录" })).toBeVisible();
+  await expect(page.getByText("API Schema Review")).toBeVisible();
+  await expect(page.getByText("当前 API 实例无执行 Handler")).toBeVisible();
+  await page.getByLabel("搜索 Capability / Tool").fill("api.schema_review");
+  await expect(page.getByText("API Schema Review")).toBeVisible();
+  await expect(page.getByText("Kali TCP Fingerprint")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "系统管理" }).click();
+  await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
+  await expect(page.getByText("worker-node-a")).toBeVisible();
+  await expect(page.getByText("健康", { exact: true })).toBeVisible();
+  await expect(page.getByText("心跳过期", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+});
+
+test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }) => {
+  const backend = await mockBackend(page, true);
+  await page.goto("/");
+  await expect.poll(backend.captchaRequests).toBeGreaterThan(0);
+  const initialCaptchaRequests = backend.captchaRequests();
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("incorrect-password");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await expect(page.getByRole("alert")).toContainText("账号或验证码错误");
+  await expect.poll(backend.captchaRequests).toBe(initialCaptchaRequests + 1);
+  await expect(page.getByLabel("图形验证码")).toHaveValue("");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+});

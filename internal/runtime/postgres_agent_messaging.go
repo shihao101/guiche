@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -59,15 +60,32 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 	if input.DelegationID != "" {
 		var related bool
 		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (
-				SELECT 1 FROM agent_delegations
+			WITH RECURSIVE parent_lineage(id,depth) AS (
+				SELECT parent_agent_run_id,0 FROM agent_delegations
 				WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
-				  AND parent_agent_run_id IN ($4,$5,
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$4),
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$5))
-				  AND (child_agent_run_id IS NULL OR child_agent_run_id IN ($4,$5,
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$4),
-				      (SELECT resumes_agent_run_id FROM agent_runs WHERE id=$5)))
+				UNION ALL
+				SELECT resumed.id,parent_lineage.depth+1
+				FROM agent_runs resumed
+				JOIN parent_lineage ON resumed.resumes_agent_run_id=parent_lineage.id
+				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3 AND parent_lineage.depth<8
+			),
+			child_lineage(id,depth) AS (
+				SELECT child_agent_run_id,0 FROM agent_delegations
+				WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND child_agent_run_id IS NOT NULL
+				UNION ALL
+				SELECT resumed.id,child_lineage.depth+1
+				FROM agent_runs resumed
+				JOIN child_lineage ON resumed.resumes_agent_run_id=child_lineage.id
+				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3 AND child_lineage.depth<8
+			)
+			SELECT EXISTS (
+				SELECT 1 FROM agent_delegations delegation
+				WHERE delegation.id=$1 AND delegation.project_id=$2 AND delegation.runtime_run_id=$3
+				  AND delegation.child_agent_run_id IS NOT NULL
+				  AND (
+					($4 IN (SELECT id FROM parent_lineage) AND $5 IN (SELECT id FROM child_lineage))
+					OR ($5 IN (SELECT id FROM parent_lineage) AND $4 IN (SELECT id FROM child_lineage))
+				  )
 			)
 		`, input.DelegationID, input.ProjectID, input.RuntimeRunID,
 			input.SenderAgentRunID, input.ReceiverAgentRunID).Scan(&related); err != nil {
@@ -253,6 +271,24 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 	return items, nil
 }
 
+// NackAgentMessage releases a failed delivery with bounded exponential backoff.
+// Lease owner and generation fence stale workers from delaying a newer claim.
+func (r *PostgresRepository) NackAgentMessage(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID, workerID string, leaseGeneration int64, errorCode, errorSummary string) error {
+	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || messageID == "" || workerID == "" || leaseGeneration <= 0 || strings.TrimSpace(errorCode) == "" || len(errorCode) > 120 || len(errorSummary) > 1200 { return ErrAgentCollaborationInvalid }
+	command, err := r.pool.Exec(ctx, `
+		UPDATE agent_messages
+		SET status=CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PROCESSING' END,
+		    lease_owner=NULL,
+		    lease_until=CASE WHEN attempts >= max_attempts THEN NULL
+		      ELSE NOW() + make_interval(secs => LEAST(900, 5 * power(2, GREATEST(0, attempts-1)))::int) END,
+		    last_error_code=$7,last_error_summary=$8
+		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND receiver_agent_run_id=$4
+		  AND status='PROCESSING' AND lease_owner=$5 AND lease_generation=$6 AND lease_until > NOW()
+	`, messageID, projectID, runtimeRunID, receiverAgentRunID, workerID, leaseGeneration, errorCode, safeSummary(errorSummary))
+	if err != nil { return fmt.Errorf("nack Agent message: %w", err) }
+	if command.RowsAffected() != 1 { return ErrAgentMessageUnavailable }
+	return nil
+}
 // AcknowledgeAgentMessage marks a mailbox item as durably handled by its receiver.
 func (r *PostgresRepository) AcknowledgeAgentMessage(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID, workerID string, leaseGeneration int64) error {
 	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" ||

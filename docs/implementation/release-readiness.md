@@ -2,20 +2,20 @@
 
 **当前结论：NOT READY**
 
-研发分支 HEAD `8809205` 的 CI Run #815 四个 Job（Go、Python、Web、PostgreSQL 18）全部通过，30 组 Migration、Run 级 Coverage 自动重规划和报告 Markdown/HTML 快照/Worker/Artifact/下载集成测试通过。但六大领域实战能力、真实 Docker/Kali、真实模型、Agent 间协作、实时事件、PDF/DOCX、浏览器 E2E 和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
+Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由 Run #1077 全部通过。Worker 生命周期、Worker Registry、系统管理页和第一轮 Playwright Chromium UI E2E 所在提交 `1f91f18c961a573d0904b5bd15d4ec5fb70d59a7` 已由 Run #1079 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部通过。后续 Capability Catalog 查询修复与 PG18 数据库映射断言已在 Run #1126（提交 `2d2c79cfdc0e08df3f8085af0ed838ceb0d44355`）验证通过；Go、Python、Web（含 Playwright Chromium UI E2E）、PostgreSQL 18 四个 Job 全部成功。之后仅有实施状态/发布门禁文档更新，最新文档 HEAD 的 Actions 仍会单独执行。Playwright 当前通过 route mock 验证前端流程，不等于真实 API + PostgreSQL + 授权数据的端到端系统验收。六大领域完整实战能力、真实 Docker/Kali、真实模型、多主机长时压力/故障注入和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
 
 ## 核心运行与工程
 
-- [x] Go checks：格式化、Vet、Race 单测与构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
-- [x] React + TypeScript：类型检查和生产构建通过最新 main CI [Run #49343727407](https://github.com/shihao101/guiche/actions/runs/49343727407)。
-- [x] Python Executor 请求协议测试通过 CI #666。
-- [x] PostgreSQL 18：30 组 Migration、Runtime 多轮 Agent 与报告生成/交付集成测试在独立 Schema 通过 [Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192)。
+- [x] Go checks：格式化、Vet、Race 单测与构建通过研发分支 Run #1126。
+- [x] React + TypeScript：类型检查、生产构建和 Playwright Chromium UI E2E 通过研发分支 Run #1126。
+- [x] Python Executor 请求协议测试通过研发分支 Run #1126。
+- [x] PostgreSQL 18：33 组 Migration、Runtime 多轮 Agent、Worker Registry 生命周期、Capability Catalog 映射与报告生成/交付集成测试在独立 Schema 通过研发分支 Run #1126。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
 ## 产品与业务
 
-- [ ] 用户名 + 密码（最低 8 位）+ 图形验证码的完整浏览器流程通过 E2E。
+- [x] Playwright Chromium UI E2E：登录表单、图形验证码失败刷新、登录后导航、主题切换、Capability 目录搜索、Worker 状态展示和退出登录（API 使用 mock），Run #1079。\n- [ ] 浏览器通过真实 API + PostgreSQL + 持久化用户/授权数据的完整端到端流程通过 E2E。
 - [ ] Workspace / Project / Engagement / Authorization / Asset / Task 从 UI 到数据库的全生命周期通过 E2E。
 - [ ] 六大领域（Web、API、Cloud、APP、小程序、LLM）分别具备实测能力、覆盖矩阵、证据和报告验收；当前仅有局部能力，不能打勾。
 - [ ] Orchestrator 使用真实模型完成动态计划、任务依赖、执行反馈、有界多轮决策、Agent 单 Task 内的 Evidence-driven 多轮决策和停止条件；Run 级全局 Coverage 自动触发新 Plan 尚未完成。
@@ -52,3 +52,84 @@
 - [ ] 用户完成本地授权测试资产的真实测试并确认结果。
 
 未完成项不得通过隐藏页面、Mock 数据、扩大授权或修改验收标准来绕过。真实目标验证由用户在自己的本地授权环境执行。
+
+
+## 2026-12-15 活动事件与 Outbox 发布
+
+- Runtime Task、Tool Run、Evidence、Finding Candidate、Coverage 已补充项目活动事件及关联引用；Tool Run/Evidence 事件与各自的持久化状态在事务内提交。
+- PostgreSQL Outbox Publisher 已实现并接入 guiche-worker，使用 PostgreSQL NOTIFY 作为发布通道，支持并发安全领取和过期锁恢复。
+- [ ] 最新 Outbox PostgreSQL 18 集成测试（通知订阅、payload、PUBLISHED 状态、过期锁恢复）通过 CI。
+- [ ] 浏览器 SSE 断线续传、实时事件渲染和全流程 E2E 通过。
+- 发布就绪状态仍为 NOT READY。
+
+
+## 2026-12-15 Agent 调度预算与 SSE 续传
+
+- 已修复委派并发额度未累计扣减的问题，并新增 PG18 预算拒绝断言。
+- 已修复前端 stream_error 处理导致 EventSource 无法自动续传的问题。
+- [ ] 最新 HEAD Actions 验证和浏览器断线重连 E2E。
+- 发布就绪状态仍为 NOT READY。
+
+
+## 2026-12-15 Agent Delegation 幂等性
+
+- [x] 同一委派请求幂等重放复用已有 Delegation 和原预算预留。
+- [ ] 最新 HEAD CI 验证。
+- 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 多代 Agent Delegation
+
+- 并发预算累计扣减已在 Run #1034 验证通过。
+- 委派幂等重试顺序修复、多代 depth=2 谱系集成测试已提交，等待最新 PostgreSQL 18 Actions。
+- 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 Retry Budget
+
+- [x] 修复初次执行不消耗 Retry Budget 的计数规则。
+- [ ] 多代 Agent 委派 PostgreSQL 18 测试通过。
+- 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 多代委派测试修复
+
+- 多代委派测试改为使用真实租约激活生命周期入口，避免把不完整的测试动态 Profile 元数据当成被测对象。
+- [ ] 最新 PostgreSQL 18 Actions 验证。
+- 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 Agent Collaboration Acceptance
+
+- [x] Parent / Child 多代委派谱系实现与 depth=2 持久化断言。
+- [x] 并发委派提案竞争最后一个 Child concurrency 额度的 PG18 集成测试。
+- [x] 邮箱并发领取唯一获胜者、租约过期重投、ACK 代次 fencing、最大投递次数失败终态。
+- [x] Parent 取消级联清理全部未完成后代、Task Lease、Agent concurrency reservation 和关联消息。
+- [x] 最新 HEAD Actions 全部通过：Run #1077，Go / Python / Web / PostgreSQL 18 四个 Job 成功。
+- [x] PostgreSQL 集成场景 12 Worker 并发领取 24 条消息，无重复领取或消息丢失；显式 NACK 指数退避与代次 fencing 通过 PG18 测试。\n- [ ] 多主机/多实例长时压力与故障注入测试、浏览器 Web E2E。
+- 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 单个委派控制与消息退避阶段验收
+
+- [x] 单个专家委派独立取消 API（项目/Run 可见性校验、CSRF、取消原因校验、幂等/终态冲突处理）。
+- [x] Runtime 工作台逐条委派取消操作、确认和原因录入、取消后详情刷新。
+- [x] Agent Message 显式 NACK、lease owner + generation fencing、指数退避（5 秒起、上限 15 分钟）、最大投递次数终态。
+- [x] 12 Worker / 24 Message PostgreSQL 并发邮箱领取测试，确认无重复领取与无消息丢失。
+- [x] Run #1077：Go、Python、Web、PostgreSQL 18 全部通过。
+- [ ] 浏览器端真实交互 E2E、跨主机多实例长时压力测试、故障注入仍未完成。
+- 发布状态仍为 NOT READY。
+
+
+## 2026-12-15 Worker 生命周期与业务管理模块阶段
+
+- [x] Migration 000033 Worker Registry：主机/PID、类型、状态、心跳租约、重启计数、错误记录。
+- [x] 四类 Worker（Orchestrator / Agent / Report / Activity Outbox）接入 Supervisor、异常重启退避、panic 恢复、心跳丢失失败和优雅停止。
+- [x] PG18 多实例登记、租约过期 STALE 识别、心跳恢复、RESTARTING 计数和 STOPPED 状态测试。
+- [x] Worker Registry 管理 API 与系统管理 UI；10 秒自动刷新。
+- [x] Capability Catalog API / UI：持久化能力、工具版本、效果/风险、映射和 Handler 注册状态；支持搜索。
+- [x] Run #1079：Go、Python、Web（含 Playwright Chromium UI E2E）、PostgreSQL 18 四个 Job 成功。
+- [x] Capability Catalog SQL 查询修复及 PG18 集成断言（提交 b24e139）由 Run #1126 全量 Actions 验证。
+- [ ] 多主机长时间压力、真实进程强杀、网络分区、PostgreSQL failover 和自动恢复验收。
+- [ ] 浏览器真实 API / DB / 用户授权端到端验收；当前 Playwright API 使用 mock。
+- 发布状态仍为 NOT READY；最终系统安全加固继续留在最后阶段。

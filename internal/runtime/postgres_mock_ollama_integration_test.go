@@ -96,11 +96,14 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					return
 				}
 				var responseJSON []byte
-				if len(payload.PriorToolResults) > 0 {
-					if payload.PriorToolResults[0].Status != "COMPLETED" || payload.PriorToolResults[0].EvidenceID == "" {
-						http.Error(w, "second Agent decision did not receive completed Tool Evidence", http.StatusBadRequest)
-						return
+				hasCompletedEvidence := false
+				for _, prior := range payload.PriorToolResults {
+					if prior.Status == "COMPLETED" && prior.EvidenceID != "" {
+						hasCompletedEvidence = true
+						break
 					}
+				}
+				if hasCompletedEvidence {
 					responseJSON, _ = json.Marshal(map[string]any{
 						"reasoning_summary": "The new Tool Evidence answers the assigned schema-review question; no additional approved Capability call is useful for this Task.",
 						"capability_calls": []map[string]any{},
@@ -108,7 +111,7 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					})
 				} else {
 					responseJSON, _ = json.Marshal(map[string]any{
-						"reasoning_summary": "The supplied OpenAPI document is the only test input; the registered API schema review capability is sufficient.",
+						"reasoning_summary": "No completed Tool Evidence exists yet; continue with the approved API schema review despite unrelated blocked delegation context.",
 						"capability_calls": []map[string]any{{
 							"capability_key": "api.schema_review",
 							"target_refs": payload.Task.TargetRefs,
@@ -155,12 +158,21 @@ func newDeterministicOllamaServer(t *testing.T) *httptest.Server {
 					} `json:"tool_results"`
 				}
 				if err := json.Unmarshal([]byte(user), &payload); err != nil || payload.Task.ID == "" ||
-					len(payload.ToolResults) == 0 || payload.ToolResults[0].EvidenceID == "" ||
-					len(payload.CoverageTestCases) < 2 {
+					len(payload.ToolResults) == 0 || len(payload.CoverageTestCases) < 2 {
 					http.Error(w, "Agent analysis context did not contain Tool Evidence", http.StatusBadRequest)
 					return
 				}
-				evidenceID := payload.ToolResults[0].EvidenceID
+				evidenceID := ""
+				for _, result := range payload.ToolResults {
+					if result.Status == "COMPLETED" && result.EvidenceID != "" {
+						evidenceID = result.EvidenceID
+						break
+					}
+				}
+				if evidenceID == "" {
+					http.Error(w, "Agent analysis context did not contain completed Tool Evidence", http.StatusBadRequest)
+					return
+				}
 				responseJSON, _ := json.Marshal(map[string]any{
 					"status": "COMPLETED",
 					"summary": "The supplied OpenAPI fixture was parsed. A candidate observation was recorded for independent review.",

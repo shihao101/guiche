@@ -35,6 +35,10 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000027 | enable_builtin_agent_skills | 将各领域内置 Skill allowlist 绑定到固定基础 Agent Profile |
 | 000028 | add_project_scoped_dynamic_agent_profiles | 项目/Run 作用域动态 Agent Profile、基础 Definition 继承与幂等创建键 |
 | 000029 | enable_bounded_multi_round_agent_decisions | 为固定基础 Agent 设置受控多轮模型/工具/时间预算上限，动态 Profile 只能继承或收窄 |
+| 000030 | create_report_generation | 报告快照、生成任务、格式产物和 Worker 租约 |
+| 000031 | add_agent_delegation_messaging_checkpoints | Agent 委派、消息邮箱、Checkpoint 与恢复血缘 |
+| 000032 | add_agent_collaboration_delivery_indexes | 委派父链与消息投递/重试查询索引 |
+| 000033 | add_worker_instance_lifecycle | 多实例 Worker 注册、心跳租约、重启计数和过期实例识别 |
 
 ## 执行
 
@@ -54,6 +58,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 29 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 33 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。

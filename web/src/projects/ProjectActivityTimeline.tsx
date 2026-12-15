@@ -18,9 +18,15 @@ function eventLabel(value: string): string {
     AGENT_TASK_FAILED: "Agent Task 执行失败",
     MANUAL_CONSOLE_RUN_CREATED: "人工指令已进入规划",
     TOOL_RUN_COMPLETED: "工具调用完成",
+    TOOL_RUN_FAILED: "工具调用失败",
     EVIDENCE_CREATED: "新证据已保存",
     FINDING_CANDIDATE_CREATED: "新增候选漏洞",
     COVERAGE_UPDATED: "测试覆盖状态已更新",
+    AGENT_DELEGATION_CANCELLED: "专家委派及子执行已取消",
+    AGENT_DELEGATION_PROPOSED: "Agent 提出专家委派",
+    AGENT_DELEGATION_ACCEPTED: "专家委派已创建子任务",
+    AGENT_MESSAGE_SENT: "Agent 发送协作消息",
+    AGENT_CHECKPOINT_SAVED: "Agent 保存恢复检查点",
   };
   return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
 }
@@ -33,46 +39,71 @@ export function ProjectActivityTimeline({ projectID }: { projectID: string }) {
   const cursor = useRef(0);
 
   useEffect(() => {
-    if (!projectID) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
     let active = true;
+    let source: EventSource | null = null;
     cursor.current = 0;
+    setItems([]);
     setLoading(true);
     setError(null);
-    api.listProjectActivityEvents(projectID, 0).then((result) => {
-      if (!active) return;
-      setItems(result.items);
-      cursor.current = result.next_sequence;
-    }).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : "加载项目活动失败。");
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
-  }, [projectID]);
-
-  useEffect(() => {
-    if (!projectID) return;
-    const source = new EventSource(api.projectActivityStreamURL(projectID, cursor.current));
     setStreamState("connecting");
-    const receive = (event: MessageEvent<string>) => {
+
+    if (!projectID) {
+      setLoading(false);
+      return () => { active = false; };
+    }
+
+    const connect = async () => {
       try {
-        const item = JSON.parse(event.data) as ProjectActivityEvent;
-        if (item.sequence <= cursor.current) return;
-        cursor.current = item.sequence;
-        setItems((current) => [...current, item].slice(-100));
-        setStreamState("connected");
-      } catch {
-        setError("项目活动事件格式无效。");
+        const initial = await api.listProjectActivityEvents(projectID, 0);
+        if (!active) return;
+        setItems(initial.items);
+        cursor.current = initial.next_sequence;
+        setLoading(false);
+
+        // Connect only after the initial replay completes. This prevents the
+        // snapshot response from overwriting events received by a racing stream.
+        source = new EventSource(api.projectActivityStreamURL(projectID, cursor.current));
+        source.onopen = () => {
+          if (!active) return;
+          setStreamState("connected");
+          setError(null);
+        };
+        source.onerror = () => {
+          if (active) setStreamState("reconnecting");
+        };
+        const receive = (event: MessageEvent<string>) => {
+          if (!active) return;
+          try {
+            const item = JSON.parse(event.data) as ProjectActivityEvent;
+            if (!Number.isSafeInteger(item.sequence) || item.sequence <= cursor.current) return;
+            cursor.current = item.sequence;
+            setItems((current) => [...current, item].slice(-100));
+            setStreamState("connected");
+          } catch {
+            setError("项目活动事件格式无效。");
+          }
+        };
+        source.addEventListener("activity", receive as EventListener);
+        source.addEventListener("stream_error", () => {
+          if (!active) return;
+          // Keep EventSource alive: the server closes this response after the
+          // error event, and EventSource must reconnect with Last-Event-ID.
+          // Closing it here would permanently disable browser-managed replay.
+          setError("项目活动事件续传失败，浏览器正在自动重连并续传。");
+          setStreamState("reconnecting");
+        });
+      } catch (reason: unknown) {
+        if (!active) return;
+        setError(reason instanceof Error ? reason.message : "加载项目活动失败。");
+        setLoading(false);
       }
     };
-    source.onopen = () => setStreamState("connected");
-    source.onerror = () => setStreamState("reconnecting");
-    source.addEventListener("activity", receive as EventListener);
-    return () => source.close();
+
+    void connect();
+    return () => {
+      active = false;
+      source?.close();
+    };
   }, [projectID]);
 
   return (

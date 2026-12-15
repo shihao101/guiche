@@ -68,8 +68,8 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 31 {
-		t.Fatalf("applied migrations = %d, want 31", count)
+	if count != 33 {
+		t.Fatalf("applied migrations = %d, want 33", count)
 	}
 	var skillProfileCount int
 	if err := pool.QueryRow(ctx, `
@@ -88,6 +88,7 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	}
 
 	insertFixtureRows(t, ctx, pool)
+	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
 	assertCrossProjectAuthorizationScopeIsBlocked(t, ctx, pool)
 	assertTurnMustHaveHumanMessageSource(t, ctx, pool)
@@ -177,5 +178,29 @@ func assertTurnMustHaveHumanMessageSource(t *testing.T, ctx context.Context, poo
 		"10000000-0000-4000-8000-000000000001")
 	if err == nil {
 		t.Fatal("database accepted a command turn created from an assistant message")
+	}
+}
+
+
+func assertWorkerInstanceLifecycleSchema(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var exists bool
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('worker_instances') IS NOT NULL").Scan(&exists); err != nil || !exists {
+		t.Fatalf("worker instance registry table missing, exists=%v error=%v", exists, err)
+	}
+	_, err := pool.Exec(ctx, `
+		INSERT INTO worker_instances(worker_id,worker_type,hostname,process_id,status,lease_expires_at)
+		VALUES ('worker-instance-test','AGENT','ci-worker-a',12345,'HEALTHY',NOW()-INTERVAL '1 second')
+	`)
+	if err != nil { t.Fatalf("insert worker lifecycle fixture: %v", err) }
+	var status string
+	if err := pool.QueryRow(ctx, `
+		SELECT CASE WHEN status IN ('STARTING','HEALTHY','RESTARTING') AND lease_expires_at <= NOW()
+		THEN 'STALE' ELSE status END FROM worker_instances WHERE worker_id='worker-instance-test'
+	`).Scan(&status); err != nil || status != "STALE" {
+		t.Fatalf("expired worker instance status=%q error=%v, want STALE",status,err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE worker_instances SET status='STOPPED',stopped_at=NOW() WHERE worker_id='worker-instance-test'"); err != nil {
+		t.Fatalf("persist graceful worker shutdown: %v",err)
 	}
 }

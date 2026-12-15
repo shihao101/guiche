@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
@@ -138,6 +139,9 @@ func (r *PostgresRepository) Save(ctx context.Context, input SaveInput) (Record,
 	if err != nil {
 		return Record{}, fmt.Errorf("persist evidence metadata: %w", err)
 	}
+	if err := appendEvidenceActivityEventInTx(ctx, tx, input, id, hashText); err != nil {
+		return Record{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Record{}, fmt.Errorf("commit evidence metadata: %w", err)
 	}
@@ -150,6 +154,53 @@ func (r *PostgresRepository) Save(ctx context.Context, input SaveInput) (Record,
 		RedactionState: "NOT_REQUIRED", IntegrityState: "VALID",
 		CollectedAt: time.Now().UTC(), CreatedAt: time.Now().UTC(), FileKey: fileKey,
 	}, nil
+}
+
+func appendEvidenceActivityEventInTx(ctx context.Context, tx pgx.Tx, input SaveInput, evidenceID, contentHash string) error {
+	detail, err := json.Marshal(map[string]any{
+		"evidence_id": evidenceID,
+		"source_type": input.SourceType,
+		"content_hash": contentHash,
+		"content_type": input.ContentType,
+		"size_bytes": len(input.Content),
+	})
+	if err != nil {
+		return fmt.Errorf("encode Evidence activity detail: %w", err)
+	}
+	eventID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	outboxID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	var sequence int64
+	if err := tx.QueryRow(ctx, `
+		UPDATE projects
+		SET event_sequence = event_sequence + 1, updated_at = NOW()
+		WHERE id = $1 AND status = 'ACTIVE'
+		RETURNING event_sequence
+	`, input.ProjectID).Scan(&sequence); err != nil {
+		return fmt.Errorf("allocate Evidence activity sequence: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO activity_events (
+			id, project_id, engagement_id, task_id, sequence_no,
+			event_type, severity, summary, detail, occurred_at
+		) VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid,
+		          $5, 'EVIDENCE_CREATED', 'NOTICE', $6, $7, NOW())
+	`, eventID, input.ProjectID, input.EngagementID, input.TaskID,
+		sequence, "新证据已保存："+input.Title, detail); err != nil {
+		return fmt.Errorf("persist Evidence activity event: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO event_outbox (id, project_id, event_id, status)
+		VALUES ($1, $2, $3, 'PENDING')
+	`, outboxID, input.ProjectID, eventID); err != nil {
+		return fmt.Errorf("create Evidence activity outbox record: %w", err)
+	}
+	return nil
 }
 
 func (r *PostgresRepository) ListForTask(ctx context.Context, projectID, taskID string, limit int) ([]Record, error) {

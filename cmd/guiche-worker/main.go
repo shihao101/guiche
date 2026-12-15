@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/dockerexec"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
@@ -186,25 +187,41 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	outboxWorker, err := activity.NewOutboxWorker(pool, workerID+"-activity-outbox", time.Second, logger)
+	if err != nil {
+		return err
+	}
 
+	hostname, err := os.Hostname()
+	if err != nil { return fmt.Errorf("resolve worker hostname: %w", err) }
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	defer cancelWorkers()
-	results := make(chan error, 3)
-	go func() { results <- worker.Run(workerCtx) }()
-	go func() { results <- agentWorker.Run(workerCtx) }()
-	go func() { results <- reportWorker.Run(workerCtx) }()
-	logger.Info("Guiche Orchestrator, Agent and Report Workers started", slog.String("worker_id", workerID))
+	results := make(chan error, 4)
+	supervise := func(workerID, workerType string, run func(context.Context) error) {
+		go func() {
+			results <- runtime.RunSupervisedWorker(workerCtx, repository, runtime.WorkerSupervisorConfig{
+				WorkerID: workerID, WorkerType: workerType, Hostname: hostname, ProcessID: os.Getpid(),
+				LeaseSeconds: 30, RestartMinDelay: time.Second, RestartMaxDelay: 30*time.Second, Logger: logger,
+			}, run)
+		}()
+	}
+	supervise(workerID+"-orchestrator", "ORCHESTRATOR", worker.Run)
+	supervise(workerID+"-agents", "AGENT", agentWorker.Run)
+	supervise(workerID+"-reports", "REPORT", reportWorker.Run)
+	supervise(workerID+"-activity-outbox", "ACTIVITY_OUTBOX", outboxWorker.Run)
+	logger.Info("Guiche Orchestrator, Agent, Report and Activity Outbox Workers started",
+		slog.String("worker_id", workerID), slog.String("hostname", hostname), slog.Int("process_id", os.Getpid()))
 	firstErr := <-results
 	cancelWorkers()
-	secondErr := <-results
-	thirdErr := <-results
-	for _, workerErr := range []error{firstErr, secondErr, thirdErr} {
-		if workerErr != nil && !errors.Is(workerErr, context.Canceled) {
-			return workerErr
+	for i := 1; i < 4; i++ {
+		workerErr := <-results
+		if firstErr == nil || errors.Is(firstErr, context.Canceled) {
+			firstErr = workerErr
 		}
 	}
+	if firstErr != nil && !errors.Is(firstErr, context.Canceled) { return firstErr }
 	logger.Info("Guiche Workers stopped", slog.String("worker_id", workerID))
 	return nil
 }

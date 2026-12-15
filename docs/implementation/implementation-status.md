@@ -1,30 +1,30 @@
 # 鬼車 V1.0 实施状态
 
 最后更新：2026-12-15  
-当前研发分支：`integration/v1.0-consolidated`（HEAD `8809205`）；合并基线：`main`（HEAD `fbf4b97`）  
+当前研发分支：`integration/v1.0-consolidated`；合并基线：`main`（HEAD `fbf4b97`）  
 整合记录：PR [#11](https://github.com/shihao101/guiche/pull/11) 已合并；后续稳定 Coverage 校验与部署配置修复直接提交到 main。  
-当前结论：**Run 级 Coverage 自动重规划和 Markdown/HTML 报告生成/下载链路已通过 PostgreSQL 18 集成验证；完整 V1.0 仍 NOT READY。** 当前分支 CI [Run #815](https://github.com/shihao101/guiche/actions/runs/49429326192) 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。
+当前结论：**Run 级 Coverage 自动重规划和 Markdown/HTML 报告生成/下载链路已通过 PostgreSQL 18 集成验证；完整 V1.0 仍 NOT READY。** 当前分支 CI [Run #978](https://github.com/shihao101/guiche/actions/runs/49450520543) 对提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。
 
 ## 阶段状态
 
 | 阶段 | 内容 | 当前状态 | 已验证边界 |
 |---|---|---|---|
-| P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `8809205` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #815） |
+| P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #978） |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 30 组 Migration，PostgreSQL 18 Run #815 通过；覆盖 Run 级 Coverage 重规划和报告生成端到端断言 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 30 组 Migration，PostgreSQL 18 Run #978 通过；覆盖 Run 级 Coverage 重规划和报告生成端到端断言 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
 | P6 | Model Gateway | PARTIAL | Provider/Model 管理、凭据加密、模型能力路由和调用适配器已存在；真实外部 Provider 端到端验证未完成 |
 | P7 | AI Orchestrator | PARTIAL | LLM 计划生成/校验/持久化、历史上下文和 Evidence/Finding/Coverage 输入已接入；Task 批次清空时原子检查 Coverage、消费 REPLAN_COUNT、创建 REPLAN Turn 并重新排队，PG18 E2E 已验证；自动完成仍受限于 Planner 产出的新计划和预算 |
-| P8 | Agent Runtime | PARTIAL | 固定基础 Definition、Run 作用域动态 Profile、不可变 Agent Snapshot、有界多轮模型/工具决策和预算已接入；Agent-to-Agent Delegation/Messaging、Checkpoint/Recovery 尚未完成 |
+| P8 | Agent Runtime | PARTIAL | 固定基础 Definition、Run 作用域动态 Profile、不可变 Agent Snapshot、有界多轮模型/工具决策和预算已接入；Agent-to-Agent Delegation/Messaging、Checkpoint/Recovery 已有核心实现和 PG18 集成验证；多代恢复压力、长时故障恢复和真实多 Worker 负载仍待验收 |
 | P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill 有严格 Registry、Profile allowlist 和不可信上下文隔离；用户 Skill 导入/审批/版本/隔离执行与完整 Memory 生命周期仍待验收 |
 | P10 | Policy Engine | PARTIAL | 拒绝优先 R0/R1/R2/R3 决策、R1 门禁及 Executor 数据库最后授权核验已接入；全工具面绕过测试仍待完成 |
-| P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
+| P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；项目级 Runtime Run 列表 API 复用项目读取权限并由 PG18 集成测试覆盖；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
 | P12 | Docker / Kali / Executor | PARTIAL | 独立 Go Executor、Unix Socket、只读 DB 授权复核、DNS 固定 IPv4 和单一固定 Nmap Profile 已实现；真实 Docker/Kali 部署 E2E 未完成 |
 | P13 | 六大领域能力 | PARTIAL | Web 被动元数据和一个受控主动 TCP 指纹能力；API/Cloud/APP/小程序/LLM 以静态制品审查为主，不代表六领域完整实战 |
-| P14 | Evidence / Finding / Coverage / Report | PARTIAL | Evidence 完整性、候选 Finding、独立 LLM Judge、稳定跨计划 Coverage Key 已接入；报告 Markdown/HTML 快照、Worker、Artifact 持久化、哈希和受控下载通过 PG18 集成测试；PDF/DOCX、AI 报告叙述和浏览器 E2E 未完成 |
-| P15 | 中文 Web 工作台与实时事件 | PARTIAL | React/TypeScript 工作台、项目/资产/发现/覆盖视图和活动事件基础存在；全流程浏览器 E2E、SSE 断线续传/实时 UI 验收未完成 |
+| P14 | Evidence / Finding / Coverage / Report | PARTIAL | Evidence 完整性、候选 Finding、独立 LLM Judge、稳定跨计划 Coverage Key 已接入；报告仅支持 Markdown/HTML；快照、Worker、Artifact 持久化、哈希和受控下载通过 PG18 集成测试；取消/重试和浏览器 E2E 未完成 |
+| P15 | 中文 Web 工作台与实时事件 | PARTIAL | React/TypeScript 工作台已将资产、测试运行、Agent 活动、漏洞证据、覆盖和报告入口连接到项目业务模块；测试运行支持指令提交、项目级运行列表及基于活动 SSE 的刷新；右侧面板已替换为功能快捷入口；浏览器全流程 E2E、SSE 断线续传和窄屏实机验收未完成 |
 
 ## 主线已整合的关键实现
 
@@ -42,9 +42,9 @@
 1. 六大领域需有逐领域的实战能力矩阵、可复现测试、Evidence 和 Coverage 验收。
 2. 真实 Digest 固定 Kali 镜像、Docker Daemon 网络/代理/资源限制/停止/清理尚未在用户部署环境验证。
 3. 真实模型供应商和长流程模型路由、预算、超时/重试/错误回退尚未完成用户环境 E2E。
-4. Agent-to-Agent Parent/Child/Peer 委派、消息信任级别、循环检测、深度预算、取消/暂停/Checkpoint/Recovery 尚未完成。
+4. Agent-to-Agent Parent/Child/Peer 委派、消息信任级别、循环检测、深度预算、取消/暂停/Checkpoint/Recovery 已有核心实现；多代恢复、并发压力和长时故障恢复验收仍未完成。
 5. 用户 Skill ZIP 导入、审核、版本管理、启停、隔离执行及完整 Memory 生命周期尚未完成。
-6. 报告 PDF/DOCX、AI 辅助叙述、取消/重试和浏览器 E2E 尚未完成；Markdown/HTML 生成、哈希和受控下载已由 PG18 集成测试验证。
+6. 报告 V1.0 范围仅为 Markdown/HTML；两种格式的生成、快照、哈希和受控下载已由 PG18 集成测试验证；取消/重试和浏览器 E2E 尚未完成。
 7. 浏览器登录、三栏工作台、SSE 实时事件、断线续传、窄屏布局和全流程 E2E 尚未完成。
 8. 目标 Linux 的安装/升级/服务故障恢复、最终安全审计与真实 Docker/Kali E2E 尚未完成。
 
@@ -53,3 +53,119 @@
 - `IMPLEMENTED` 表示代码存在；`CI_VERIFIED` 只表示指定 SHA 的指定自动化工作流成功；两者都不等于完整业务模块 `VERIFIED`。
 - Fake Engine、Stub Model 和静态制品分析不得冒充真实 Docker、真实模型、动态实测或全领域覆盖。
 - 当前任何 P0–P15 阶段都不得仅因整合完成而自动标记最终 `VERIFIED`。
+
+
+## 2026-12-15 追加研发记录：Agent Resume Recovery 与报告格式范围
+
+- Agent Task 租约过期后创建新的 Agent Run，并通过不可变 `resumes_agent_run_id` 保留前序运行谱系。
+- Checkpoint 写入必须携带当前 Task Lease 的 Worker、Token 和 Generation；过期租约不能写入新 Checkpoint。
+- 恢复时重新载入 Checkpoint 中的 Evidence 引用和工具状态；Agent Worker 可跨 Resume Lineage 读取消息邮箱、恢复委派结果。
+- 增加 PostgreSQL 18 集成验证：租约过期、Agent Run 身份轮换、Checkpoint 恢复、过期租约写入拒绝、消息重新投递和不可变 Checkpoint。
+- 报告范围按用户最新要求收敛为 Markdown / HTML；Go、PostgreSQL 约束和 React API 类型统一拒绝 PDF / DOCX。
+- 本轮新增的完整多代 Resume Lineage 查询和父子 Agent 消息关联仍需在后续 CI / 集成场景中继续验证。
+
+## 2026-12-15 追加研发记录：Runtime Run 管理与工作台导航
+
+- 新增项目级 `GET /api/v1/projects/{projectID}/runs`，最多返回最近 100 条 Runtime Run；可见性与既有 `GetRun` 一致，限定 Run 所属项目并校验 owner / workspace `project.read` / project member `project.read`。
+- PostgreSQL 18 集成测试验证项目所有者能够列出刚创建的 Run，非项目成员无法读取任何 Run；该 API 与前端调用在 CI Run #973 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部通过。
+- Web 新增 Runtime Run 管理页：展示状态、目标、创建时间和错误摘要；可选择当前 Engagement 并提交 AI 测试指令，服务端仍负责核验 Engagement 就绪状态、授权和 Scope。
+- Runtime Run 列表订阅项目活动 SSE，从当前事件游标之后接收事件；合并并发刷新，避免历史事件重放造成请求风暴或丢失待处理刷新。
+- 工作台导航已接入项目空间、资产、测试运行、Agent 活动、漏洞/证据/覆盖和报告模块；工具与能力、系统管理未接入时明确显示未完成状态。
+- 右侧工作区由静态占位改为项目、资产、覆盖、测试运行和报告快捷入口。
+- CI Run #978（提交 `38c5a91`）的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。浏览器端全流程 E2E 仍未完成。
+
+## 2026-12-15 追加研发记录：Runtime 执行图谱可视化
+
+- 新增受项目读取权限保护的 `GET /api/v1/projects/{projectID}/runs/{runID}/execution`，先通过 `GetRun` 完成项目/Run 可见性校验，再读取该 Run 的执行快照。
+- Runtime 执行快照包含 Plan Revision、AI 计划摘要、Task 状态/目标/Capability/完成标准、Agent Execution、Agent Execution Steps、最新不可变 Checkpoint，以及 Parent/Child Delegation 关系。
+- 查询全部以 `project_id + runtime_run_id` 为边界；Agent Steps 与 Checkpoints 进一步按 Agent Run 和 Project 约束；列表均有上限。
+- Web Runtime Run 详情从原先仅显示状态和预算，扩展为计划修订、任务队列、Agent 步骤谱系、Tool Run / Model Invocation 引用、Checkpoint 和动态 Agent 委派视图；项目活动 SSE 触发时刷新已展开详情。
+- PostgreSQL 18 集成测试新增真实 Plan → Task → Agent Run → Checkpoint 快照断言，覆盖同时存在“有 Checkpoint”和“尚无 Checkpoint”的 Agent。
+- 本次代码已推送到 `integration/v1.0-consolidated`；CI 对最新提交的最终结果待确认。该视图属于真实执行记录可视化，不代表 Docker/Kali、六领域实战或完整 V1.0 已验收。
+
+
+## 2026-12-15 Runtime 执行可视化扩展（待阶段 CI 验证）
+
+- Runtime Execution Snapshot 已扩展 Tool Run、Task Evidence、Evidence-backed Finding 和 Task-linked Coverage 四类执行产物。
+- 工作台可核对工具执行元数据与输出哈希，并从 Finding 追溯支撑 Evidence；原始证据内容仍通过独立授权下载端点访问。
+- 新增 PostgreSQL 18 集成断言，覆盖工具执行记录、证据、漏洞判断和覆盖矩阵关联。
+- 此项代码已提交，尚未执行本阶段统一 GitHub Actions 验证；不据此宣称 CI_VERIFIED。
+
+
+## 2026-12-15 Runtime 活动事件与 Outbox 发布进展
+
+- Runtime Task 完成/失败活动事件现在记录 agent_run_id；Tool Run 终态事件在状态更新事务中同步写入 activity_events 和 event_outbox。
+- Evidence 元数据保存与活动事件原子提交；Finding Candidate 与 Coverage 更新在 Agent Task 完成事务中发出。
+- 前端活动时间线已避免初始 REST 历史回放与 SSE 事件并发覆盖。
+- 新增 PostgreSQL Outbox Publisher，使用事务内 pg_notify 和状态更新，支持 SKIP LOCKED 并发领取及过期 PUBLISHING 锁回收；已接入正式 Worker 进程。
+- PostgreSQL 18 的 Outbox 通知和锁恢复集成测试已提交，等待最新 HEAD 的 Actions 验证。
+- P15 仍为 PARTIAL；浏览器端断线重连和完整工作台 E2E 未完成，不能标记 VERIFIED。
+
+
+## 2026-12-15 Agent 并发委派预算与 SSE 恢复修复
+
+- Agent Delegation 现在把仍处于 PROPOSED / ACCEPTED / QUEUED / RUNNING 的子委派 max_concurrency 纳入 Parent Task 的剩余额度核算；事务内 Parent Task / Budget 行锁串行化同一父 Agent 的提案。
+- PostgreSQL 集成测试覆盖 max_concurrency=1 时第二个并发 Child 提案被拒绝。
+- ProjectActivityTimeline 不再在 stream_error 时 close EventSource，避免禁用浏览器 Last-Event-ID 自动重连。
+- 新增提交尚未由 GitHub Actions 验证；当前阶段状态保持 IN_PROGRESS。
+
+
+## 2026-12-15 Agent 委派幂等性修复
+
+- 相同 Parent Agent + 相同 delegation_key 的重试现在在预算扣减前返回已有委派记录，避免幂等重试误报预算耗尽。
+- PG18 集成测试新增同一委派重放 ID 稳定性断言；新增代码等待最新 CI。
+
+
+## 2026-12-15 委派恢复与多代谱系验证进展
+
+- Run #1034 已通过：并发预算预留与第二个 Child 提案拒绝断言通过。
+- Run #1037 发现委派幂等查询放置顺序错误；现已移至资源预算检查之前，并补充同 ID 重放断言。
+- 增加第二代专家委派测试，验证深度和 Parent Delegation 外键链。
+- 上述最新修复和新增多代测试尚未由 Actions 验证。
+
+
+## 2026-12-15 Agent Retry Budget 语义修复
+
+- 修复委派预算把初次 Task 执行错误计入 Retry 消耗的问题；attempt_count=1 对应已使用 0 次重试，只有 attempt_count>1 才扣减 retry allowance。
+- 多代委派测试以 max_retries=0 验证首次 Child Agent 仍可提出受限 Grandchild 委派。
+- 等待最新 PostgreSQL 18 Actions。
+
+
+## 2026-12-15 多代委派集成测试校正
+
+- 上一版多代测试通过 GetAgentTaskContext 激活专用测试动态 Profile 时，被动态 Profile 输入要求校验拒绝；该测试 Profile 是通过 SQL 克隆创建的，不具备动态工厂的完整已验证输入元数据。
+- 测试现改为调用同包内的 markAgentRunRunning，保留租约校验和真实 Agent Run 状态迁移；将测试重点限定为深度 2 的委派谱系、父委派关系与预算验证。
+- 等待最新 PostgreSQL 18 CI。
+
+
+## 2026-12-15 Parent / Child / Peer 协作生命周期实现
+
+- 新增委派子树原子取消：从目标委派递归枚举未完成后代，锁定并取消对应 Task / Agent Run，释放并发预算，移除 Task Lease，过期相关消息；终态状态不会被覆盖。
+- Parent Agent 在等待子委派期间被取消时，自动对未完成委派执行有界级联清理。
+- CompleteAgentDelegation 保留 CANCELLED 终态，不再把取消错误归类为 FAILED。
+- PG18 集成测试补充真实并发竞争、邮箱重投/ACK fencing、投递次数耗尽和多代取消清理断言。
+- 新增 migration 000032：委派父链和待投递邮箱索引。
+- 最新代码尚未通过 Actions 全量验证，状态维持 IN_PROGRESS。
+
+
+## 2026-12-15 Agent Delegation Controls、Message Backoff 与 Worker Pressure
+
+- 新增单个 Agent Delegation 取消 API：`POST /api/v1/projects/{projectID}/runs/{runID}/delegations/{delegationID}/cancel`；服务端先验证登录会话、CSRF 和用户对项目/Run 的可见性，再调用项目/Run 作用域的事务取消；取消原因必填且长度受限。
+- Runtime 工作台在每条活动委派上提供独立取消控制，包含二次确认、取消原因、执行中状态和取消后快照刷新；已完成/失败/拒绝/取消的委派不显示取消按钮。
+- Agent mailbox 新增显式 NACK：校验 message、receiver、worker、lease generation，避免旧 Worker 操作新租约；重试延迟按尝试次数指数增长（5 秒起，最多 15 分钟），超过 max_attempts 转入 FAILED。Agent Planner 模型临时失败、输出 JSON 无效或计划校验拒绝时，对已领取消息执行 NACK。
+- PostgreSQL 集成测试新增 NACK 后退避窗口内不重投、退避后新代次重投，以及 12 个并发 Worker 竞争领取 24 条消息的无重复/无丢失断言。
+- CI Run #1077（提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f`）Go、Python、Web、PostgreSQL 18 四个 Job 全部通过；包含 Go format/Vet/unit/build、Web typecheck/build 和 PG18 migration/integrity tests。
+- 当前压力测试覆盖单个 PostgreSQL 集成场景中的 12 Worker / 24 mailbox message 并发竞争，不代表多主机部署、长时负载、故障注入或生产容量测试；浏览器端 E2E 仍待完成。
+
+
+## 2026-12-15 Multi-instance Worker Lifecycle、Browser E2E 与 Capability Catalog
+
+- Migration 000033 新增 `worker_instances`，记录 Worker 类型、hostname、PID、生命周期状态、心跳租约、重启次数与最后错误。
+- `RunSupervisedWorker` 已接入 Orchestrator、Agent、Report、Activity Outbox 四类 Worker；支持异常退出/panic 恢复、指数退避、心跳租约丢失失败、优雅停止。
+- Worker 管理 API `GET /api/v1/admin/workers` 使用现有平台模型管理权限；系统管理页面展示真实数据库实例状态，10 秒刷新。
+- Tool Capability Catalog 新增 `GET /api/v1/admin/capabilities`，从 Capability / Tool / Tool Version / Mapping 表读取目录；工具与能力页面提供搜索和 Handler 状态。
+- PostgreSQL 集成测试覆盖多主机模拟 Worker 注册、租约过期与恢复、重启计数、STOPPED 状态，以及 API Schema Review 的 Capability → Tool Version → 内置 Handler 映射。
+- Playwright Chromium E2E 覆盖登录、CAPTCHA 刷新、工作台导航、主题切换、Capability 搜索、Worker HEALTHY / STALE 展示和退出登录。
+- Run #1079（`1f91f18c961a573d0904b5bd15d4ec5fb70d59a7`）四项全部通过：Go checks、Python protocol tests、Web checks（包含浏览器 E2E）、PostgreSQL 18 migration and integrity tests。
+- 后续提交新增 Capability Catalog SQL 集成断言并修正 LATERAL 查询的版本字段引用；该修复提交为 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df`，等待最新 HEAD 全量 CI。
+- 验收边界：Playwright 当前 mock API；真实 API + DB + 浏览器登录授权链尚未端到端验收。多主机长时负载、进程强杀、网络分区和数据库故障转移测试仍待完成。

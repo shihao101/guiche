@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"strings"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shihao101/guiche/internal/identity"
@@ -17,12 +17,14 @@ type agentDelegationRuntimeRepository interface {
 	ProposeAgentDelegation(context.Context, AgentDelegationProposal) (AgentDelegation, error)
 	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
 	RejectAgentDelegation(context.Context, string, string, string, string) error
+	CancelAgentDelegation(context.Context, string, string, string, string) error
 	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
 	ListRelatedAgentRuns(context.Context, string, string, string) ([]AgentRelatedRun, error)
 	ListAgentRunResumeLineage(context.Context, string, string, string) ([]string, error)
 	SendAgentMessage(context.Context, AgentMessageInput) (AgentMessage, error)
 	ReceiveAgentMessages(context.Context, string, string, string, string, int) ([]AgentMessage, error)
 	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
+	NackAgentMessage(context.Context, string, string, string, string, string, int64, string, string) error
 }
 
 type agentCheckpointState struct {
@@ -109,7 +111,21 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 			}
 			return nil
 		}
-		if err := ctx.Err(); err != nil { return err }
+		if err := ctx.Err(); err != nil {
+			// Parent cancellation must not orphan accepted/running specialists.
+			// Use a bounded cleanup context because the task context is already done.
+			for _, delegationID := range delegationIDs {
+				cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID,
+					delegationID, "Parent Agent execution was cancelled before delegated work completed.")
+				cleanupCancel()
+				if cancelErr != nil {
+					w.logger.Error("failed to cancel delegated Agent after parent cancellation",
+						"delegation_id", delegationID, "error", cancelErr)
+				}
+			}
+			return err
+		}
 
 		// A worker may be running with a single Agent consumer. Process a queued
 		// child inline when possible; otherwise yield briefly for another worker.
@@ -198,6 +214,16 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 		}
 	}
 	return messages,nil
+}
+
+func (w *AgentTaskWorker) nackAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage, code, summary string) {
+	repository, ok := w.repository.(agentDelegationRuntimeRepository)
+	if !ok { return }
+	for _, message := range messages {
+		if err := repository.NackAgentMessage(ctx, task.Run.ProjectID, task.Run.ID, message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration, code, safeSummary(summary)); err != nil {
+			w.logger.WarnContext(ctx, "failed to schedule Agent message retry", "message_id", message.ID, "error", err)
+		}
+	}
 }
 
 func (w *AgentTaskWorker) acknowledgeAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) []string {

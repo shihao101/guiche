@@ -2,8 +2,11 @@ import { useState } from "react";
 import { useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { ProjectWorkspace } from "./projects/ProjectWorkspace";
+import type { ProjectWorkspaceView } from "./projects/ProjectWorkspace";
 import { ModelProviderSettings } from "./models/ModelProviderSettings";
 import { AgentConsole } from "./agent-console/AgentConsole";
+import { WorkerFleetPanel } from "./admin/WorkerFleetPanel";
+import { ToolCapabilityCatalog } from "./admin/ToolCapabilityCatalog";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
@@ -34,14 +37,16 @@ function Icon({ name }: { name: string }) {
   return <span className="icon" aria-hidden="true">{symbols[name] ?? "·"}</span>;
 }
 
-function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="empty-state">
-      <div className="empty-mark">◇</div>
-      <strong>{title}</strong>
-      <p>{detail}</p>
-    </div>
-  );
+function workspaceViewFor(page: string): ProjectWorkspaceView {
+  switch (page) {
+    case "资产中心": return "assets";
+    case "测试任务": return "runs";
+    case "Agent 运行": return "activity";
+    case "漏洞与证据":
+    case "测试覆盖": return "assessment";
+    case "报告交付": return "reports";
+    default: return "all";
+  }
 }
 
 function Dashboard() {
@@ -125,14 +130,18 @@ function Dashboard() {
             <ModelProviderSettings />
           ) : activePage === "AI 对话控制台" ? (
             <AgentConsole />
+          ) : activePage === "系统管理" ? (
+            <WorkerFleetPanel />
+          ) : activePage === "工具与能力" ? (
+            <ToolCapabilityCatalog />
           ) : (
             <>
           <section className="welcome-block">
             <div className="eyebrow"><span className="eyebrow-line" /> AI AUTONOMOUS SECURITY OPERATIONS</div>
             <div className="welcome-heading-row">
               <div>
-                <h1>AI 安全指挥中心</h1>
-                <p>从目标理解、测试规划到证据分析，由 AI 驱动安全评估流程。</p>
+                <h1>{activePage === "工作台" ? "AI 安全指挥中心" : activePage}</h1>
+                <p>{activePage === "工作台" ? "从目标理解、测试规划到证据分析，由 AI 驱动安全评估流程。" : "查看并管理当前项目的真实业务数据与执行结果。"}</p>
               </div>
               <div className="welcome-actions">
                 <button className="secondary-button" onClick={() => setWorkspaceOpen(true)}>查看项目工作区 <Icon name="arrow" /></button>
@@ -140,54 +149,15 @@ function Dashboard() {
             </div>
           </section>
 
-          <section className="status-grid" aria-label="系统概况">
-            <div className="status-card status-card-featured">
-              <div className="status-card-top"><span>系统状态</span><span className="status-icon">◈</span></div>
-              <div className="status-value status-value-text">认证服务已连接</div>
-              <div className="status-foot"><span className="state-dot" />当前账号 Session 已验证</div>
-            </div>
-            <div className="status-card">
-              <div className="status-card-top"><span>活动项目</span><span className="status-icon">▰</span></div>
-              <div className="status-value">—</div>
-              <div className="status-foot">等待创建真实项目</div>
-            </div>
-            <div className="status-card">
-              <div className="status-card-top"><span>运行中的 Agent</span><span className="status-icon">✳</span></div>
-              <div className="status-value">—</div>
-              <div className="status-foot">尚未接入 Agent Runtime</div>
-            </div>
-            <div className="status-card">
-              <div className="status-card-top"><span>待处理审批</span><span className="status-icon">◇</span></div>
-              <div className="status-value">—</div>
-              <div className="status-foot">Policy Engine 尚未接入</div>
-            </div>
-          </section>
-
           <section className="content-section">
             <div className="section-heading">
               <div>
-                <div className="section-kicker">LIVE OPERATIONS</div>
-                <h2>AI 活动时间线</h2>
-              </div>
-              <span className="subtle-label">实时事件接入后显示</span>
-            </div>
-            <div className="timeline-panel">
-              <EmptyState
-                title="等待 Orchestrator 接入"
-                detail="AI 规划、Agent 调度、工具执行、证据产生和漏洞判断将按时间顺序显示在这里。"
-              />
-            </div>
-          </section>
-
-          <section className="content-section">
-            <div className="section-heading">
-              <div>
-                <div className="section-kicker">PROJECT DIRECTORY</div>
-                <h2>项目空间</h2>
+                <div className="section-kicker">PROJECT OPERATIONS</div>
+                <h2>{activePage === "工作台" ? "项目空间与安全评估" : activePage}</h2>
               </div>
               <span className="subtle-label">主目录 · 子项目</span>
             </div>
-            <ProjectWorkspace />
+            <ProjectWorkspace view={workspaceViewFor(activePage)} />
           </section>
 
             </>
@@ -198,52 +168,54 @@ function Dashboard() {
           </footer>
         </div>
 
-        {activePage !== "AI 对话控制台" && <div className="command-dock">
-          <div className="command-dock-header">
-            <span className="command-ai-mark">✳</span>
-            <strong>向鬼車下达指令</strong>
-            <span className="command-disabled-label">等待人工指令控制模块接通</span>
+        {activePage !== "AI 对话控制台" && (
+          <div className="command-dock command-dock-entry">
+            <div className="command-dock-header">
+              <span className="command-ai-mark">✳</span>
+              <strong>需要指挥 AI Agent？</strong>
+              <span>人工指令驱动 · 不会自动创建独立测试任务</span>
+            </div>
+            <button className="send-button" type="button" onClick={() => setActivePage("AI 对话控制台")}>打开 Agent 对话控制台 <span>↗</span></button>
           </div>
-          <textarea
-            disabled
-            rows={2}
-            placeholder="后端人工指令入口尚未接通。完成后，你可以在这里直接指挥 AI 和 Agent。"
-            aria-label="AI 指令输入框（尚未启用）"
-          />
-          <div className="command-dock-footer">
-            <span>所有执行请求仍须经过授权范围与 Policy Engine 检查。</span>
-            <button disabled className="send-button">发送指令 <span>↑</span></button>
-          </div>
-        </div>}
+        )}
       </main>
 
       <aside className={`workspace-panel ${workspaceOpen ? "workspace-open" : ""}`}>
         <div className="workspace-panel-header">
           <div>
             <div className="section-kicker">PROJECT WORKSPACE</div>
-            <h2>实时项目工作区</h2>
+            <h2>项目工作区快捷入口</h2>
           </div>
           <button className="icon-button workspace-close" onClick={() => setWorkspaceOpen(false)} aria-label="关闭项目工作区">×</button>
         </div>
 
         <section className="workspace-card">
-          <div className="workspace-card-heading"><strong>当前项目</strong><span className="muted-chip">未选择</span></div>
-          <EmptyState title="尚未选择项目" detail="创建或选择项目后，这里显示资产、测试活动、授权范围和项目文件。" />
+          <div className="workspace-card-heading"><strong>项目与授权</strong></div>
+          <p className="workspace-shortcut-copy">管理项目、测试活动和授权范围。</p>
+          <button className="secondary-button" type="button" onClick={() => { setActivePage("项目空间"); setWorkspaceOpen(false); }}>打开项目空间</button>
         </section>
 
         <section className="workspace-card">
-          <div className="workspace-card-heading"><strong>测试覆盖</strong><span className="muted-chip">等待数据</span></div>
-          <EmptyState title="暂无覆盖数据" detail="覆盖矩阵由实际测试计划和任务结果动态建立，不以静态数字代替。" />
+          <div className="workspace-card-heading"><strong>资产与测试覆盖</strong></div>
+          <p className="workspace-shortcut-copy">查看资产清单、漏洞证据和未完成测试项。</p>
+          <div className="workspace-shortcut-actions">
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("资产中心"); setWorkspaceOpen(false); }}>资产中心</button>
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("测试覆盖"); setWorkspaceOpen(false); }}>测试覆盖</button>
+          </div>
         </section>
 
         <section className="workspace-card">
-          <div className="workspace-card-heading"><strong>最近输出物</strong><span className="muted-chip">0 项</span></div>
-          <EmptyState title="暂无交付物" detail="报告和证据将在真实生成并持久化后展示。" />
+          <div className="workspace-card-heading"><strong>执行与报告</strong></div>
+          <p className="workspace-shortcut-copy">提交 AI 测试任务、查看运行状态并交付报告。</p>
+          <div className="workspace-shortcut-actions">
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("测试任务"); setWorkspaceOpen(false); }}>测试任务</button>
+            <button className="secondary-button" type="button" onClick={() => { setActivePage("报告交付"); setWorkspaceOpen(false); }}>报告交付</button>
+          </div>
         </section>
 
         <div className="workspace-panel-foot">
-          <span className="state-dot state-dot-muted" />
-          <span>项目数据面板等待 API 联调</span>
+          <span className="state-dot" />
+          <span>入口连接项目工作区中的真实业务 API</span>
         </div>
       </aside>
 

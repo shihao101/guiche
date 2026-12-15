@@ -772,11 +772,29 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err := finalizeRuntimeRunAfterTaskCompletionInTx(ctx, tx, lease); err != nil {
 		return fmt.Errorf("evaluate Runtime completion and Coverage-driven re-plan: %w", err)
 	}
+	if findingCount > 0 {
+		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+			"FINDING_CANDIDATE_CREATED", "Agent 已提交候选漏洞，等待独立 Finding Judge 审核。",
+			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID, "candidate_finding_count": findingCount},
+			lease.AgentRunID); err != nil {
+			return err
+		}
+	}
+	if coverageCount > 0 {
+		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+			"COVERAGE_UPDATED", "Agent 已更新测试覆盖矩阵。",
+			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID, "coverage_update_count": coverageCount},
+			lease.AgentRunID); err != nil {
+			return err
+		}
+	}
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_COMPLETED", "Agent 已完成 Task 并持久化分析结果。",
 		map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
 			"agent_run_id": lease.AgentRunID, "status": output.Status,
-			"candidate_finding_count": findingCount, "coverage_update_count": coverageCount}); err != nil {
+			"candidate_finding_count": findingCount, "coverage_update_count": coverageCount}, lease.AgentRunID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -833,7 +851,7 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		if _, err := tx.Exec(ctx, `DELETE FROM task_leases WHERE task_id=$1 AND project_id=$2 AND worker_id=$3 AND lease_token_hash=$4 AND lease_generation=$5`, lease.TaskID, lease.ProjectID, lease.WorkerID, hash[:], lease.Generation); err != nil { return err }
 		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 			"AGENT_DELEGATION_FAILED", "Delegated specialist Agent failed; the parent Agent may adjust its strategy.",
-			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID, "agent_run_id": lease.AgentRunID, "error_code": errorCode}); err != nil { return err }
+			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID, "agent_run_id": lease.AgentRunID, "error_code": errorCode}, lease.AgentRunID); err != nil { return err }
 		if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit delegated Agent failure: %w", err) }
 		return nil
 	}
@@ -856,7 +874,7 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 		"AGENT_TASK_FAILED", "Agent Task 执行失败，Runtime 已停止继续派发。",
 		map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID,
-			"agent_run_id": lease.AgentRunID, "error_code": errorCode}); err != nil {
+			"agent_run_id": lease.AgentRunID, "error_code": errorCode}, lease.AgentRunID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

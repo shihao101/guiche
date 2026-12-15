@@ -38,3 +38,10 @@
 - 研发任务清单里的邮件 OTP / TOTP 认证任务仍标记为 NOT_APPLICABLE。
 - 部署与真实实现文档中 PostgreSQL 18 的基线与本决策一致。
 
+
+## 用户在 2026-12-15 明确追加的 V1.0 报告格式范围
+
+1. V1.0 报告交付物仅支持 Markdown（`.md`）和 HTML（`.html`）。
+2. 该范围明确覆盖 19 号报告规范中原先列出的 PDF / DOCX 输出要求；PDF / DOCX 不属于当前 V1.0 交付范围。
+3. Go Report Renderer、Report API、PostgreSQL 格式约束和 Web UI 必须一致，只接受 MARKDOWN / HTML；不得生成占位文件或在 UI 暴露未实现格式。
+4. 后续若要增加 PDF / DOCX，必须作为独立范围变更，补齐 Renderer、依赖、内容一致性、下载、测试和部署验收后再启用。

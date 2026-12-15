@@ -332,7 +332,12 @@ func (s *Service) markToolRunFailed(ctx context.Context, id string, duration tim
 	if len(summary) > 1000 {
 		summary = summary[:1000]
 	}
-	_, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Tool Run failure: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	command, err := tx.Exec(ctx, `
 		UPDATE tool_runs
 		SET status = 'FAILED', exit_code = 1, duration_ms = $2, completed_at = NOW(),
 		    input_summary = input_summary || jsonb_build_object('failure_summary', $3::text)
@@ -341,18 +346,99 @@ func (s *Service) markToolRunFailed(ctx context.Context, id string, duration tim
 	if err != nil {
 		return fmt.Errorf("mark Tool Run failed: %w", err)
 	}
+	if command.RowsAffected() != 1 {
+		return errors.New("Tool Run failure transition lost its RUNNING row")
+	}
+	if err := appendToolRunActivityEventInTx(ctx, tx, id, "TOOL_RUN_FAILED", "工具执行失败。", "WARNING",
+		map[string]any{"failure_summary": summary, "duration_ms": duration.Milliseconds()}); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Tool Run failure: %w", err)
+	}
 	return nil
 }
 
 func (s *Service) markToolRunCompleted(ctx context.Context, id, evidenceID, hash string, duration time.Duration) error {
-	command, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Tool Run completion: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	command, err := tx.Exec(ctx, `
 		UPDATE tool_runs
 		SET status = 'COMPLETED', exit_code = 0, output_ref = $2,
 		    output_hash = $3, duration_ms = $4, completed_at = NOW()
 		WHERE id = $1 AND status = 'RUNNING'
 	`, id, "evidence://"+evidenceID, hash, duration.Milliseconds())
-	if err != nil || command.RowsAffected() != 1 {
+	if err != nil {
 		return fmt.Errorf("complete Tool Run: %w", err)
+	}
+	if command.RowsAffected() != 1 {
+		return errors.New("Tool Run completion transition lost its RUNNING row")
+	}
+	if err := appendToolRunActivityEventInTx(ctx, tx, id, "TOOL_RUN_COMPLETED", "工具执行完成并生成输出证据。", "NOTICE",
+		map[string]any{"evidence_id": evidenceID, "output_hash": hash, "duration_ms": duration.Milliseconds()}); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Tool Run completion: %w", err)
+	}
+	return nil
+}
+
+func appendToolRunActivityEventInTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	toolRunID, eventType, summary, severity string,
+	detail map[string]any,
+) error {
+	var projectID, engagementID, taskID, agentRunID string
+	if err := tx.QueryRow(ctx, `
+		SELECT project_id::text, COALESCE(engagement_id::text, ''),
+		       COALESCE(task_id::text, ''), COALESCE(agent_run_id::text, '')
+		FROM tool_runs
+		WHERE id = $1
+		FOR UPDATE
+	`, toolRunID).Scan(&projectID, &engagementID, &taskID, &agentRunID); err != nil {
+		return fmt.Errorf("load Tool Run activity references: %w", err)
+	}
+	encoded, err := json.Marshal(detail)
+	if err != nil {
+		return fmt.Errorf("encode Tool Run activity detail: %w", err)
+	}
+	eventID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	outboxID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	var sequence int64
+	if err := tx.QueryRow(ctx, `
+		UPDATE projects
+		SET event_sequence = event_sequence + 1, updated_at = NOW()
+		WHERE id = $1 AND status = 'ACTIVE'
+		RETURNING event_sequence
+	`, projectID).Scan(&sequence); err != nil {
+		return fmt.Errorf("allocate Tool Run activity sequence: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO activity_events (
+			id, project_id, engagement_id, task_id, agent_run_id, tool_run_id,
+			sequence_no, event_type, severity, summary, detail, occurred_at
+		) VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid,
+		          NULLIF($5, '')::uuid, $6, $7, $8, $9, $10, $11, NOW())
+	`, eventID, projectID, engagementID, taskID, agentRunID, toolRunID,
+		sequence, eventType, severity, summary, encoded); err != nil {
+		return fmt.Errorf("persist Tool Run activity event: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO event_outbox (id, project_id, event_id, status)
+		VALUES ($1, $2, $3, 'PENDING')
+	`, outboxID, projectID, eventID); err != nil {
+		return fmt.Errorf("create Tool Run activity outbox record: %w", err)
 	}
 	return nil
 }
