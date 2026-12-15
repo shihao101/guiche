@@ -32,6 +32,7 @@ func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service
 	}
 	if tools!=nil {
 		mux.HandleFunc("GET /api/v1/admin/tools",h.listTools)
+		mux.HandleFunc("GET /api/v1/admin/tools/{toolID}/versions",h.listToolVersions)
 		mux.HandleFunc("PATCH /api/v1/admin/tools/{toolID}",h.setToolEnabled)
 		mux.HandleFunc("PATCH /api/v1/admin/tool-versions/{versionID}",h.setToolVersionStatus)
 	}
@@ -182,4 +183,21 @@ func (h *managedAdminRoutes) setToolVersionStatus(w http.ResponseWriter,r *http.
 func (h *managedAdminRoutes) internal(w http.ResponseWriter,r *http.Request,operation string,err error) {
 	h.logger.ErrorContext(r.Context(),operation,slog.String("request_id",r.Header.Get("X-Request-ID")),slog.Any("error",err))
 	writeAPIError(w,http.StatusInternalServerError,"INTERNAL_ERROR","服务暂时不可用",r)
+}
+
+
+func (h *managedAdminRoutes) listToolVersions(w http.ResponseWriter, r *http.Request) {
+	if !h.authorize(w, r, false) {
+		return
+	}
+	items, err := h.tools.ListToolVersions(r.Context(), r.PathValue("toolID"))
+	if errors.Is(err, toolgateway.ErrToolNotFound) {
+		writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Tool 不存在", r)
+		return
+	}
+	if err != nil {
+		h.internal(w, r, "list Tool version history", err)
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"items": items}, "meta": requestMeta(r)})
 }
