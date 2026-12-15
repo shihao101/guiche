@@ -300,6 +300,7 @@ type AgentTaskContext struct {
 	BudgetDefaults      map[string]int64
 	AgentBudget         AgentExecutionBudget
 	AvailableAgentRoles []AgentDelegationProfile
+	RelatedAgentRuns []AgentRelatedRun
 }
 
 type TaskExecutionOutput struct {
