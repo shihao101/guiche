@@ -227,6 +227,7 @@ type TaskLease struct {
 	TaskID               string
 	ParentTaskID         string
 	ParentAgentRunID     string
+	ResumeFromAgentRunID string
 	TaskType             string
 	ProjectID            string
 	RuntimeRunID         string
@@ -302,6 +303,7 @@ type AgentTaskContext struct {
 	AvailableAgentRoles []AgentDelegationProfile
 	RelatedAgentRuns []AgentRelatedRun
 	InboxMessages []AgentMessage
+	ResumeCheckpoint *AgentCheckpoint
 }
 
 type TaskExecutionOutput struct {
