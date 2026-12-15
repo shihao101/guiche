@@ -20,6 +20,12 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 	if err != nil {
 		return AgentCheckpoint{}, err
 	}
+	var canonicalState string
+	if err := txCanonicalAgentState(ctx, r.pool, input.StateSnapshot, &canonicalState); err != nil {
+		return AgentCheckpoint{}, err
+	}
+	sum := sha256.Sum256([]byte(canonicalState))
+	stateHash = hex.EncodeToString(sum[:])
 	budget := input.BudgetSnapshot
 	if len(budget) == 0 { budget = json.RawMessage("{}") }
 	contextRef := input.ContextReference
@@ -91,7 +97,7 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 	return AgentCheckpoint{
 		ID: checkpointID, ProjectID: input.ProjectID, RuntimeRunID: input.RuntimeRunID,
 		TaskID: input.TaskID, AgentRunID: input.AgentRunID, CheckpointNumber: checkpointNumber,
-		CheckpointType: input.CheckpointType, StateSnapshot: append(json.RawMessage(nil), input.StateSnapshot...),
+		CheckpointType: input.CheckpointType, StateSnapshot: append(json.RawMessage(nil), canonicalState...),
 		StateHash: stateHash, CurrentTurn: input.CurrentTurn, CurrentStep: input.CurrentStep,
 		LastEventSequence: input.LastEventSequence, PendingInvocationRefs: input.PendingInvocationRefs,
 		PendingMessageIDs: input.PendingMessageIDs, BudgetSnapshot: append(json.RawMessage(nil), budget...),
@@ -133,4 +139,11 @@ func (r *PostgresRepository) LatestAgentCheckpoint(ctx context.Context, projectI
 	item.ContextReference = append(json.RawMessage(nil), contextRef...)
 	item.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
 	return item, nil
+}
+
+func txCanonicalAgentState(ctx context.Context, pool interface{ QueryRow(context.Context, string, ...any) pgx.Row }, state json.RawMessage, output *string) error {
+	if err := pool.QueryRow(ctx, `SELECT $1::jsonb::text`, []byte(state)).Scan(output); err != nil {
+		return fmt.Errorf("canonicalize Agent checkpoint JSON: %w", err)
+	}
+	return nil
 }
