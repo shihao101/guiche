@@ -54,8 +54,17 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		return nil, ErrInvalidRequest
 	}
 
-	// Target, executable, flags, port range and timeout are all source-controlled.
-	// Model-supplied Parameters are intentionally not forwarded to the executor.
+	profile := "tcp-top100"
+	if rawProfile, exists := request.Parameters["profile"]; exists {
+		value, ok := rawProfile.(string)
+		if !ok || (value != "tcp-top100" && value != "tcp-top1000") {
+			return nil, ErrInvalidRequest
+		}
+		profile = value
+	}
+
+	// Target, executable, flags, port range and timeout are source-controlled.
+	// The model may choose only one reviewed profile identifier, never argv.
 	result, err := h.executor.Execute(ctx, dockerexec.ExecutionInput{
 		RequestID:        request.RequestID,
 		ToolRunID:        request.ToolRunID,
@@ -66,6 +75,7 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		TaskID:       request.TaskID,
 		AgentRunID:   request.AgentRunID,
 		ToolKey:      kaliTCPFingerprintTool,
+		Profile:      profile,
 		Target:       target,
 	})
 	if err != nil {
@@ -81,7 +91,7 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		"capability":   kaliTCPFingerprintCapability,
 		"target":       result.Target,
 		"resolved_ip": result.ResolvedIP,
-		"profile":      "tcp-top-100-service-fingerprint",
+		"profile":      result.Profile,
 		"exit_code":    result.ExitCode,
 		"stdout":       result.Stdout,
 		"stderr":       result.Stderr,
@@ -91,7 +101,7 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		"limitations": []string{
 			"Single explicitly authorized host only. Domain targets are resolved once to exactly one IPv4 address.",
 			"The resolved IPv4 address must independently appear in the active INCLUDE scope and must not match any EXCLUDE scope.",
-			"Fixed TCP top-100 service fingerprint profile; Nmap receives the pinned IP and performs no DNS lookup. No UDP, exploit scripts, credential attacks or arbitrary commands.",
+			"Fixed TCP top-100 or top-1000 service fingerprint profile selected from a reviewed enum; Nmap receives the pinned IP and performs no DNS lookup. No UDP, exploit scripts, credential attacks or arbitrary commands.",
 			"Tool output is evidence for later analysis, not a vulnerability conclusion.",
 		},
 	})
