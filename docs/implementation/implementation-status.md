@@ -233,3 +233,13 @@
 - The real browser E2E deterministic loopback model now asks the API parent to delegate an independent review, executes the child through the PostgreSQL-backed Agent queue, sends an Evidence-reference-only RESULT_READY message, and verifies parent mailbox acknowledgement.
 - Playwright assertions cover the persisted delegation, child Agent Run, message delivery and ACK state in the same real API + PostgreSQL + Worker Run.
 - All test targets are synthetic; no live network target is contacted. Latest branch HEAD still requires the complete GitHub Actions matrix before this change is CI_VERIFIED.
+
+
+## 2026-12-15 Multi-Agent E2E eligibility and browser locator correction
+
+- GitHub Actions confirmed PostgreSQL 18 migration/integrity and Go checks pass on the previous E2E iteration; Web E2E exposed two concrete failures.
+- The live API Worker log showed the API reviewer was excluded by the intended capability-subset filter: the child profile requested extra Evidence/Coverage capabilities while the parent Task's immutable capability snapshot for this fixture only grants `api.schema_review`.
+- Migration 000041 and the deterministic model now limit the child profile and delegation to `api.schema_review` only. This is least privilege and matches the exact Task allowlist; it does not grant broader parent or child access.
+- The deterministic model now emits the profile eligibility context on a failed lookup, making future E2E failures diagnosable from the uploaded loopback model log.
+- The Runtime UI regression fixture contained two delegation cards; Playwright assertions now address the first expected card explicitly rather than applying strict single-element assertions to a multi-element locator.
+- These fixes are pushed; the latest Actions run is queued/running separately. No local build or test was run. CI status remains pending until the complete latest-HEAD matrix passes.
