@@ -12,12 +12,17 @@ func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, 
 	if projectID == "" || runtimeRunID == "" || parentAgentRunID == "" {
 		return nil, ErrAgentCollaborationInvalid
 	}
-	rows, err := r.pool.Query(ctx, agentDelegationSelect+`
-		WHERE project_id=$1 AND runtime_run_id=$2 AND parent_agent_run_id IN (
-			SELECT id FROM agent_runs WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
-			UNION
-			SELECT resumes_agent_run_id FROM agent_runs WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2 AND resumes_agent_run_id IS NOT NULL
+	rows, err := r.pool.Query(ctx, `
+		WITH RECURSIVE lineage AS (
+			SELECT id,resumes_agent_run_id,0 AS depth FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
 		)
+	`+agentDelegationSelect+`
+		WHERE project_id=$1 AND runtime_run_id=$2 AND parent_agent_run_id IN (SELECT id FROM lineage)
 		ORDER BY created_at,id
 	`, projectID, runtimeRunID, parentAgentRunID)
 	if err != nil {
