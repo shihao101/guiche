@@ -199,11 +199,11 @@ func run() error {
 	firstErr := <-results
 	cancelWorkers()
 	secondErr := <-results
-	if firstErr != nil && !errors.Is(firstErr, context.Canceled) {
-		return firstErr
-	}
-	if secondErr != nil && !errors.Is(secondErr, context.Canceled) {
-		return secondErr
+	thirdErr := <-results
+	for _, workerErr := range []error{firstErr, secondErr, thirdErr} {
+		if workerErr != nil && !errors.Is(workerErr, context.Canceled) {
+			return workerErr
+		}
 	}
 	logger.Info("Guiche Workers stopped", slog.String("worker_id", workerID))
 	return nil
