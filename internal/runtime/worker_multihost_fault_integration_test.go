@@ -4,9 +4,11 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -56,4 +58,27 @@ func TestPostgres18MultiHostWorkerLeaseFaultInjection(t *testing.T) {
 	states=map[string]string{}
 	for _,item:=range items{states[item.WorkerID]=item.Status}
 	if states[idB]!="STALE" || states[replacementID]!="HEALTHY" || states[idA]!="HEALTHY"{t.Fatalf("replacement recovery states=%v",states)}
+
+	// Exercise the production supervisor against PostgreSQL: the first loop
+	// returns an injected crash, the supervisor records RESTARTING, and a
+	// second loop remains alive until graceful cancellation.
+	supervisorID,err:=identity.NewUUID();if err!=nil{t.Fatal(err)}
+	supervisorCtx,stopSupervisor:=context.WithCancel(ctx)
+	startedAfterRestart:=make(chan struct{})
+	var attempts atomic.Int32
+	supervisorDone:=make(chan error,1)
+	go func(){supervisorDone<-RunSupervisedWorker(supervisorCtx,repository,WorkerSupervisorConfig{
+		WorkerID:supervisorID,WorkerType:"AGENT",Hostname:"worker-node-c",ProcessID:404,
+		LeaseSeconds:5,HeartbeatInterval:20*time.Millisecond,RestartMinDelay:10*time.Millisecond,RestartMaxDelay:20*time.Millisecond,
+	},func(runCtx context.Context)error{
+		if attempts.Add(1)==1{return errors.New("injected worker process crash")}
+		close(startedAfterRestart);<-runCtx.Done();return runCtx.Err()
+	})}()
+	select{case <-startedAfterRestart:case <-time.After(3*time.Second):stopSupervisor();t.Fatal("PostgreSQL-backed supervisor did not restart the failed worker")}
+	stopSupervisor()
+	select{case supervisorErr:=<-supervisorDone:if !errors.Is(supervisorErr,context.Canceled){t.Fatalf("supervisor exit=%v, want graceful cancellation",supervisorErr)};case <-time.After(3*time.Second):t.Fatal("PostgreSQL-backed supervisor did not stop")}
+	items,err=repository.ListWorkerInstances(ctx,30);if err!=nil{t.Fatal(err)}
+	var recovered *WorkerInstance
+	for i:=range items{if items[i].WorkerID==supervisorID{recovered=&items[i];break}}
+	if recovered==nil||recovered.RestartCount!=1||recovered.Status!="STOPPED"{t.Fatalf("supervised crash recovery state=%+v; want one restart then STOPPED",recovered)}
 }
