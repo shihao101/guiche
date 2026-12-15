@@ -156,3 +156,16 @@
 - PostgreSQL 集成测试新增 NACK 后退避窗口内不重投、退避后新代次重投，以及 12 个并发 Worker 竞争领取 24 条消息的无重复/无丢失断言。
 - CI Run #1077（提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f`）Go、Python、Web、PostgreSQL 18 四个 Job 全部通过；包含 Go format/Vet/unit/build、Web typecheck/build 和 PG18 migration/integrity tests。
 - 当前压力测试覆盖单个 PostgreSQL 集成场景中的 12 Worker / 24 mailbox message 并发竞争，不代表多主机部署、长时负载、故障注入或生产容量测试；浏览器端 E2E 仍待完成。
+
+
+## 2026-12-15 Multi-instance Worker Lifecycle、Browser E2E 与 Capability Catalog
+
+- Migration 000033 新增 `worker_instances`，记录 Worker 类型、hostname、PID、生命周期状态、心跳租约、重启次数与最后错误。
+- `RunSupervisedWorker` 已接入 Orchestrator、Agent、Report、Activity Outbox 四类 Worker；支持异常退出/panic 恢复、指数退避、心跳租约丢失失败、优雅停止。
+- Worker 管理 API `GET /api/v1/admin/workers` 使用现有平台模型管理权限；系统管理页面展示真实数据库实例状态，10 秒刷新。
+- Tool Capability Catalog 新增 `GET /api/v1/admin/capabilities`，从 Capability / Tool / Tool Version / Mapping 表读取目录；工具与能力页面提供搜索和 Handler 状态。
+- PostgreSQL 集成测试覆盖多主机模拟 Worker 注册、租约过期与恢复、重启计数、STOPPED 状态，以及 API Schema Review 的 Capability → Tool Version → 内置 Handler 映射。
+- Playwright Chromium E2E 覆盖登录、CAPTCHA 刷新、工作台导航、主题切换、Capability 搜索、Worker HEALTHY / STALE 展示和退出登录。
+- Run #1079（`1f91f18c961a573d0904b5bd15d4ec5fb70d59a7`）四项全部通过：Go checks、Python protocol tests、Web checks（包含浏览器 E2E）、PostgreSQL 18 migration and integrity tests。
+- 后续提交新增 Capability Catalog SQL 集成断言并修正 LATERAL 查询的版本字段引用；该修复提交为 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df`，等待最新 HEAD 全量 CI。
+- 验收边界：Playwright 当前 mock API；真实 API + DB + 浏览器登录授权链尚未端到端验收。多主机长时负载、进程强杀、网络分区和数据库故障转移测试仍待完成。
