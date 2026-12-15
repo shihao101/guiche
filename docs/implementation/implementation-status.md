@@ -146,3 +146,13 @@
 - PG18 集成测试补充真实并发竞争、邮箱重投/ACK fencing、投递次数耗尽和多代取消清理断言。
 - 新增 migration 000032：委派父链和待投递邮箱索引。
 - 最新代码尚未通过 Actions 全量验证，状态维持 IN_PROGRESS。
+
+
+## 2026-12-15 Agent Delegation Controls、Message Backoff 与 Worker Pressure
+
+- 新增单个 Agent Delegation 取消 API：`POST /api/v1/projects/{projectID}/runs/{runID}/delegations/{delegationID}/cancel`；服务端先验证登录会话、CSRF 和用户对项目/Run 的可见性，再调用项目/Run 作用域的事务取消；取消原因必填且长度受限。
+- Runtime 工作台在每条活动委派上提供独立取消控制，包含二次确认、取消原因、执行中状态和取消后快照刷新；已完成/失败/拒绝/取消的委派不显示取消按钮。
+- Agent mailbox 新增显式 NACK：校验 message、receiver、worker、lease generation，避免旧 Worker 操作新租约；重试延迟按尝试次数指数增长（5 秒起，最多 15 分钟），超过 max_attempts 转入 FAILED。Agent Planner 模型临时失败、输出 JSON 无效或计划校验拒绝时，对已领取消息执行 NACK。
+- PostgreSQL 集成测试新增 NACK 后退避窗口内不重投、退避后新代次重投，以及 12 个并发 Worker 竞争领取 24 条消息的无重复/无丢失断言。
+- CI Run #1077（提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f`）Go、Python、Web、PostgreSQL 18 四个 Job 全部通过；包含 Go format/Vet/unit/build、Web typecheck/build 和 PG18 migration/integrity tests。
+- 当前压力测试覆盖单个 PostgreSQL 集成场景中的 12 Worker / 24 mailbox message 并发竞争，不代表多主机部署、长时负载、故障注入或生产容量测试；浏览器端 E2E 仍待完成。
