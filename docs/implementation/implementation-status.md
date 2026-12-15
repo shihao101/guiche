@@ -250,3 +250,9 @@
 - 对 TLS 1.0/1.1、未报告已验证证书链、过期/尚未生效证书、SHA-1/MD5 签名和弱 RSA/EC 公钥生成独立观察项；这些仍是单次连接的证据观察，不直接判定漏洞。
 - 不导出证书原始字节、私钥或完整证书链；不增加新的目标请求、不跟随重定向，也不扩展授权目标范围。
 - 新增 TLS 协议、证书过期、弱签名和弱密钥的合成单元测试。按要求未运行本地构建或测试；等待最新 HEAD 的统一 GitHub Actions 验证。
+
+## 2026-12-15 Kali TCP profile expansion
+
+- Kali TCP fingerprinting now exposes two reviewed AI-selectable profiles: `tcp-top100` (default) and `tcp-top1000` (broader TCP port coverage with a longer fixed host timeout). The Agent can select only the profile identifier; executable, flags, target, port expression, retry count and timeout remain Go-controlled.
+- Unknown profile values and arbitrary command/flag strings are rejected before Executor invocation. The exact authorized single-host target and existing DNS pinning / excluded-scope checks remain unchanged.
+- Added static unit coverage for profile-to-argv mapping, handler enum validation and Manager propagation/result metadata. Local build/tests were not run by request; latest branch Actions must verify the pushed HEAD.
