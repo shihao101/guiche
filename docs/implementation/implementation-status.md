@@ -42,9 +42,9 @@
 1. 六大领域需有逐领域的实战能力矩阵、可复现测试、Evidence 和 Coverage 验收。
 2. 真实 Digest 固定 Kali 镜像、Docker Daemon 网络/代理/资源限制/停止/清理尚未在用户部署环境验证。
 3. 真实模型供应商和长流程模型路由、预算、超时/重试/错误回退尚未完成用户环境 E2E。
-4. Agent-to-Agent Parent/Child/Peer 委派、消息信任级别、循环检测、深度预算、取消/暂停/Checkpoint/Recovery 尚未完成。
+4. Agent-to-Agent Parent/Child/Peer 委派、消息信任级别、循环检测、深度预算、取消/暂停/Checkpoint/Recovery 已有核心实现；多代恢复、并发压力和长时故障恢复验收仍未完成。
 5. 用户 Skill ZIP 导入、审核、版本管理、启停、隔离执行及完整 Memory 生命周期尚未完成。
-6. 报告 PDF/DOCX、AI 辅助叙述、取消/重试和浏览器 E2E 尚未完成；Markdown/HTML 生成、哈希和受控下载已由 PG18 集成测试验证。
+6. 报告 V1.0 范围仅为 Markdown/HTML；两种格式的生成、快照、哈希和受控下载已由 PG18 集成测试验证；取消/重试和浏览器 E2E 尚未完成。
 7. 浏览器登录、三栏工作台、SSE 实时事件、断线续传、窄屏布局和全流程 E2E 尚未完成。
 8. 目标 Linux 的安装/升级/服务故障恢复、最终安全审计与真实 Docker/Kali E2E 尚未完成。
 
@@ -53,3 +53,13 @@
 - `IMPLEMENTED` 表示代码存在；`CI_VERIFIED` 只表示指定 SHA 的指定自动化工作流成功；两者都不等于完整业务模块 `VERIFIED`。
 - Fake Engine、Stub Model 和静态制品分析不得冒充真实 Docker、真实模型、动态实测或全领域覆盖。
 - 当前任何 P0–P15 阶段都不得仅因整合完成而自动标记最终 `VERIFIED`。
+
+
+## 2026-12-15 追加研发记录：Agent Resume Recovery 与报告格式范围
+
+- Agent Task 租约过期后创建新的 Agent Run，并通过不可变 `resumes_agent_run_id` 保留前序运行谱系。
+- Checkpoint 写入必须携带当前 Task Lease 的 Worker、Token 和 Generation；过期租约不能写入新 Checkpoint。
+- 恢复时重新载入 Checkpoint 中的 Evidence 引用和工具状态；Agent Worker 可跨 Resume Lineage 读取消息邮箱、恢复委派结果。
+- 增加 PostgreSQL 18 集成验证：租约过期、Agent Run 身份轮换、Checkpoint 恢复、过期租约写入拒绝、消息重新投递和不可变 Checkpoint。
+- 报告范围按用户最新要求收敛为 Markdown / HTML；Go、PostgreSQL 约束和 React API 类型统一拒绝 PDF / DOCX。
+- 本轮新增的完整多代 Resume Lineage 查询和父子 Agent 消息关联仍需在后续 CI / 集成场景中继续验证。
