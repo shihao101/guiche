@@ -309,7 +309,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 	maxIterations := agentDecisionRoundLimit(taskContext.ExecutionLimits)
 	maxToolCalls := agentToolCallLimit(taskContext.ExecutionLimits)
-	toolResults := make([]agentToolResult, 0, maxToolCalls)
+	toolResults := make([]agentToolResult, 0, maxToolCalls+12)
+	toolCallCount := 0
+	pendingDelegationIDs := make([]string, 0, 12)
 	toolRunIDs := make([]string, 0, maxToolCalls)
 	evidenceByID := make(map[string]evidence.Record, len(evidenceItems))
 	for _, item := range evidenceItems {
