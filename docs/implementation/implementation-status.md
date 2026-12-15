@@ -206,3 +206,10 @@
 - Stale operation reconciliation increments the generation before releasing the lifecycle row for a new operation; delayed Executor completions are fenced and cannot overwrite a newer deployment state or append a misleading terminal event.
 - Added Migration 000040, API conflict response for superseded operations, and PostgreSQL 18 integration coverage for stale install recovery followed by a replacement install.
 - Latest branch Actions Run #1329 is in progress; until all four jobs pass, this change remains IMPLEMENTED / CI_PENDING rather than CI_VERIFIED.
+
+
+## 2026-12-15 Cloud configuration review expansion（待 CI 验证）
+
+- Static Cloud review now recognizes public GCP-style identities, broad privileged role assignments (including AWS role ARN strings), Kubernetes wildcard verbs / cluster-admin bindings, privileged containers and host-network settings.
+- Added deterministic synthetic regression fixtures; these are static observations only and do not query cloud control planes or assert exploitability.
+- Latest code commits are queued behind the active Actions run; status remains IMPLEMENTED / CI_PENDING until the corresponding HEAD jobs finish.
