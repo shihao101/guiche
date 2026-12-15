@@ -323,3 +323,11 @@
 - LLM JSON/YAML configuration增强及凭据脱敏正则已在 Actions run `49674401240` 验证通过：Go、Python、PostgreSQL 18 和真实 API/browser E2E 四项均成功。
 - Cloud 静态审查扩展 AWS/GCP/Azure 高影响 IAM Action 观察：PassRole、身份策略附加/修改、Access Key/Login Profile 创建、Role Assume、GCP Service Account/IAM Policy 修改、Azure Role Assignment/Definition 修改；另识别 Secrets Manager/SSM/KMS secret read/decrypt 与 S3/GCS/Azure Blob write/policy 更新。
 - 这些仅是权限动作观察项，必须结合 Effect、Resource、Condition、身份信任关系和实际授权路径分析，不直接视作可利用漏洞。新增合成策略回归测试；最新云动作变更等待统一 Actions。
+
+## 2026-12-16 Web well-known passive resource review（Migration 000045）
+
+- 新增 `web.well_known_resource_review` 固定路径被动观察能力，并注册到 Web Specialist：每次只允许选择 `security.txt`、`robots.txt`、`sitemap.xml` 之一，对同一精确授权 IP/DOMAIN/SUBDOMAIN 发送一次 HTTPS GET。
+- 请求目标路径由 Go 枚举固定构造，拒绝自定义路径、URL/API_ENDPOINT target、查询参数、凭据和目标扩展；不跟随重定向、不爬取、不访问清单中的 URL。
+- 读取上限 128 KiB；只保留 HTTP 状态、选定头、SHA-256 和结构计数；不回传 contact、robots 路径或 sitemap URL。`security.txt` 字段名还做 ASCII allowlist 清理，防止污染模型上下文。
+- 新增 Migration 000045、可回退 SQL、Web Skill、Tool Registry handler、Skill allowlist 与 PostgreSQL 注册集成断言；Go 合成测试覆盖固定路径、禁止重定向和数据值脱敏。
+- 最近阶段 Actions：Run `49674980677` 对应 Cloud IAM/LLM 阶段四项全绿；Run `49675542827` 的 Go/Python 已通过，PostgreSQL 18 与 browser E2E 当时仍在运行。后续新 HEAD 尚待验证。
