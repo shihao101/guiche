@@ -219,3 +219,9 @@
 
 - Runtime browser regression fixture now represents a completed Parent/Child delegation and a linked, acknowledged Agent Message, and checks sender/receiver, ACK state/time, attempts, trust classification and delegation relationship in the workspace.
 - This is a deterministic UI presentation fixture. Existing PostgreSQL 18 integration tests exercise real delegation acceptance, sibling Agent discovery, peer message delivery and acknowledgement; a single DB-backed real multi-Agent browser E2E remains outstanding.
+
+
+## 2026-12-15 Azure cloud review extension（待 CI 验证）
+
+- Static cloud review now recognizes Azure built-in Owner, Contributor and User Access Administrator role-definition IDs in addition to AWS privileged role names/ARNs, GCP public principals and Kubernetes privileged settings.
+- Added a synthetic Azure Owner assignment regression fixture. This is static configuration detection, not cloud control-plane validation.
