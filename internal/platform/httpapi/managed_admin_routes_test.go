@@ -52,6 +52,7 @@ func TestProjectSkillBindingRoutesRequireProjectReadPermission(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/projects/33333333-3333-4333-8333-333333333333/skills", nil)
+	request.SetPathValue("projectID", "33333333-3333-4333-8333-333333333333")
 	request.AddCookie(&http.Cookie{Name:sessionCookieName,Value:"authenticated-session-token"})
 	routes.listProjectSkillBindings(recorder,request)
 	if recorder.Code != http.StatusNotFound { t.Fatalf("cross-project Skill list status=%d, want 404: %s",recorder.Code,recorder.Body.String()) }

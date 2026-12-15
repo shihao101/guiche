@@ -372,3 +372,5 @@
 - [x] Add real API Playwright coverage for loading project Skill bindings and binding/unbinding a Skill through the browser.
 - [ ] Verify repaired Go source with GitHub Actions; prior #1289 failed before dependent jobs due malformed source.
 - [ ] Verify PostgreSQL 18 project binding isolation and real API browser binding in the new Actions run before accepting this slice.
+
+- [x] Fix direct-handler route test to populate the Go 1.22+ PathValue used by the project-scoped handler; verify through the next Go Actions run.
