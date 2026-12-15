@@ -1,3 +1,5 @@
+export type ReportFormat = "MARKDOWN" | "HTML";
+
 export type ReportType =
   | "PROJECT_REPORT"
   | "ENGAGEMENT_REPORT"
@@ -27,7 +29,7 @@ export interface GenerationJob {
   status: string;
   stage: string;
   progress: number;
-  formats: string[];
+  formats: ReportFormat[];
   attempt_count: number;
   last_error_code?: string;
   last_error_message?: string;
@@ -53,7 +55,7 @@ export interface ReportArtifact {
   report_version_id?: string;
   generation_job_id?: string;
   snapshot_id?: string;
-  format: string;
+  format: ReportFormat;
   filename: string;
   mime_type: string;
   size_bytes: number;
@@ -101,7 +103,7 @@ export function createReport(projectID: string, input: {
   });
 }
 
-export function generateReport(projectID: string, reportID: string, formats: string[]): Promise<GenerationJob> {
+export function generateReport(projectID: string, reportID: string, formats: ReportFormat[]): Promise<GenerationJob> {
   return request<GenerationJob>(projectPath(projectID) + "/reports/" + encodeURIComponent(reportID) + "/generate", {
     method: "POST",
     body: JSON.stringify({
