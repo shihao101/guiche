@@ -46,7 +46,7 @@ function answer(system, user) {
     );
     if (payload.task.agent_role === "API_SECURITY_SPECIALIST" && payload.decision_round === 1) {
       const eligible = (payload.available_agent_roles ?? []).some(role => role.name === "API_EVIDENCE_REVIEWER");
-      if (!eligible) throw new Error("API_EVIDENCE_REVIEWER is not available to the parent Agent");
+      if (!eligible) throw new Error("API_EVIDENCE_REVIEWER is not available: domain=" + payload.task.domain + "; allowed=" + JSON.stringify(payload.allowed_capabilities) + "; profile=" + JSON.stringify(payload.agent_profile) + "; available=" + JSON.stringify(payload.available_agent_roles));
       return {
         reasoning_summary: "The parent Agent will independently review the schema and delegate a second bounded review to an API specialist.",
         capability_calls: [{
