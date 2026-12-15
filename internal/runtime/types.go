@@ -124,12 +124,33 @@ type RuntimeDelegationSnapshot struct {
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 }
 
+type RuntimeAgentMessageSnapshot struct {
+	ID string `json:"id"`
+	SenderAgentRunID string `json:"sender_agent_run_id"`
+	SenderProfileName string `json:"sender_profile_name"`
+	ReceiverAgentRunID string `json:"receiver_agent_run_id"`
+	ReceiverProfileName string `json:"receiver_profile_name"`
+	DelegationID string `json:"delegation_id,omitempty"`
+	MessageType string `json:"message_type"`
+	CorrelationID string `json:"correlation_id"`
+	ContentSchema string `json:"content_schema"`
+	Content map[string]any `json:"content"`
+	TrustClassification map[string]any `json:"trust_classification"`
+	Status string `json:"status"`
+	Attempts int `json:"attempts"`
+	CreatedAt time.Time `json:"created_at"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+	LastErrorCode string `json:"last_error_code,omitempty"`
+	LastErrorSummary string `json:"last_error_summary,omitempty"`
+}
+
 type RuntimeExecutionSnapshot struct {
 	RunID string `json:"run_id"`
 	PlanRevisions []RuntimePlanRevisionSnapshot `json:"plan_revisions"`
 	Tasks []RuntimeTaskSnapshot `json:"tasks"`
 	Agents []RuntimeAgentSnapshot `json:"agents"`
 	Delegations []RuntimeDelegationSnapshot `json:"delegations"`
+	Messages []RuntimeAgentMessageSnapshot `json:"messages"`
 }
 
 type StartRunInput struct {
