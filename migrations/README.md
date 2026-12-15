@@ -49,6 +49,7 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000041 | add_api_evidence_reviewer_profile | API Evidence 独立审查动态 Agent Profile，能力受父 Task allowlist 限制 |
 | 000042 | add_web_tcp_fingerprint_skill | 将受限 TCP Top-100/Top-1000 扫描策略注入 Web Specialist 内置 Skill 指引 |
 | 000043 | add_finding_deduplication_fingerprint | Engagement 范围 Finding 指纹、证据合并与重复记录审计 |
+| 000043 | add_finding_deduplication_fingerprint | Engagement 范围 Finding 指纹、证据合并与重复记录审计 |
 
 ## 执行
 
