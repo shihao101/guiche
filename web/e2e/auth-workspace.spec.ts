@@ -148,6 +148,10 @@ Use only explicitly authorized Evidence and preserve source references.
   await expect(skillCard).toBeVisible();
   await skillCard.getByRole("button", { name: "启用 Skill" }).click();
   await expect(skillCard.getByText("已启用")).toBeVisible();
+  const webProfile = page.locator(".capability-card").filter({ hasText: "WEB_SECURITY_SPECIALIST" });
+  await webProfile.getByLabel("允许的 Skill 名称（逗号分隔，最多 8 项）").fill("web-passive-surface-review, evidence-analysis, e2e-browser-skill");
+  await webProfile.getByRole("button", { name: "保存白名单" }).click();
+  await expect(page.getByRole("status")).toContainText("白名单已保存");
   await skillCard.getByRole("button", { name: "停用 Skill" }).click();
   await expect(skillCard.getByText("已禁用")).toBeVisible();
   const upgradedSkill = skillDocument.replace("version: 1.0.0", "version: 1.0.1").replace("# Browser E2E Skill", "# Browser E2E Skill v1.0.1");
