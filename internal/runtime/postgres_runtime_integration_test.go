@@ -701,8 +701,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	// Race two independent child proposals for the final remaining concurrency
 	// slot on the same parent Task. The parent Task row lock must serialize them.
 	if _, err := pool.Exec(ctx, `
-		UPDATE task_budgets SET max_duration_seconds=180,max_iterations=2,max_tool_calls=2,
-		    max_model_calls=2,max_retries=1,max_concurrency=2,max_output_bytes=4096
+		UPDATE task_budgets SET max_duration_seconds=300,max_iterations=3,max_tool_calls=3,
+		    max_model_calls=3,max_retries=2,max_concurrency=2,max_output_bytes=8192
 		WHERE task_id=$1 AND project_id=$2
 	`, childLease.TaskID, createdProject.ID); err != nil {
 		t.Fatalf("prepare nested Agent concurrency race budget: %v", err)
