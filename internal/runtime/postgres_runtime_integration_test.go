@@ -646,6 +646,57 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if childLease.ParentAgentRunID != secondAgentLease.AgentRunID {
 		t.Fatalf("delegated child Agent Run parent = %s, want %s", childLease.ParentAgentRunID, secondAgentLease.AgentRunID)
 	}
+	childContext, err := repository.GetAgentTaskContext(ctx, *childLease)
+	if err != nil {
+		t.Fatalf("activate delegated child Agent for nested delegation: %v", err)
+	}
+	grandchildProfileID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	grandchildRole := "Integration Nested Evidence Reviewer"
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_profiles (
+			id,name,domain,description,version,input_schema,output_schema,allowed_skills,
+			requested_capabilities,budget_defaults,enabled,project_id,created_by_run_id,
+			base_profile_id,creation_key,is_dynamic,dynamic_instructions
+		)
+		SELECT $1,$2,domain,description,version,input_schema,output_schema,allowed_skills,
+		       requested_capabilities,budget_defaults,TRUE,$3,$4,COALESCE(base_profile_id,id),
+		       $5,TRUE,'Integration-only nested reviewer profile.'
+		FROM agent_profiles WHERE id=$6
+	`, grandchildProfileID, grandchildRole, createdProject.ID, run.ID,
+		fmt.Sprintf("%064x", 43), childProfileID); err != nil {
+		t.Fatalf("create nested delegated Agent Definition: %v", err)
+	}
+	grandchildDelegation, err := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		ParentAgentRunID: childLease.AgentRunID, ParentTaskID: childLease.TaskID,
+		ChildRole: grandchildRole,
+		Objective: "Independently review the specialist result for evidence traceability.",
+		RequiredCapabilities: []string{childContext.AgentAllowedCapabilities[0]},
+		TargetRefs: append([]string(nil), childContext.Task.TargetRefs...),
+		ContextReferences: []map[string]any{},
+		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+		ProposedBudget: map[string]int64{
+			"max_duration_seconds": 30, "max_iterations": 1, "max_tool_calls": 1,
+			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 1024,
+		},
+		CompletionCriteria: []string{"Return an independent evidence traceability review."},
+	})
+	if err != nil {
+		t.Fatalf("propose nested Agent delegation: %v", err)
+	}
+	acceptedGrandchild, err := repository.AcceptAgentDelegation(ctx, createdProject.ID, run.ID, grandchildDelegation.ID)
+	if err != nil || acceptedGrandchild.Status != "ACCEPTED" || acceptedGrandchild.Depth != 2 ||
+		acceptedGrandchild.ParentDelegationID != delegation.ID {
+		t.Fatalf("nested Agent delegation lost its depth-2 parent lineage: %+v error=%v", acceptedGrandchild, err)
+	}
+	var persistedGrandchildDepth int
+	if err := pool.QueryRow(ctx, `
+		SELECT depth FROM agent_delegations
+		WHERE id=$1 AND parent_delegation_id=$2 AND project_id=$3 AND runtime_run_id=$4
+	`, grandchildDelegation.ID, delegation.ID, createdProject.ID, run.ID).Scan(&persistedGrandchildDepth); err != nil || persistedGrandchildDepth != 2 {
+		t.Fatalf("persisted nested Agent delegation depth = %d error=%v; want 2", persistedGrandchildDepth, err)
+	}
 	var persistedParentAgentRunID, persistedChildAgentRunID string
 	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
@@ -721,6 +772,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if _, err := cleanupTx.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
 	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_runs SET status='CANCELLED',completed_at=NOW() WHERE id=$1 AND project_id=$2", childLease.AgentRunID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
 	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", delegation.ID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE agent_delegations SET status='CANCELLED',reserved_budget='{}'::jsonb,completed_at=NOW() WHERE id=$1 AND project_id=$2", grandchildDelegation.ID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
+	if _, err := cleanupTx.Exec(ctx, "UPDATE tasks SET status='CANCELLED' WHERE id=$1 AND project_id=$2", acceptedGrandchild.ChildTaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
 	if _, err := cleanupTx.Exec(ctx, "DELETE FROM task_leases WHERE task_id=$1 AND project_id=$2", childLease.TaskID, createdProject.ID); err != nil { _ = cleanupTx.Rollback(ctx); t.Fatal(err) }
 	if err := cleanupTx.Commit(ctx); err != nil { t.Fatalf("commit integration child cleanup: %v", err) }
 
