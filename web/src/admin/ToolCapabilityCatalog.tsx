@@ -75,7 +75,7 @@ export function ToolCapabilityCatalog() {
       if(!response.ok)throw new Error(payload?.error?.message??"Tool 部署或健康检查失败；请查看部署状态");
       setNotice("Executor 已完成镜像校验和健康检查，部署状态已持久化。");
       await load();
-    }catch(reason){setError(reason instanceof Error?reason.message:"Tool 部署失败");await load();}
+    }catch(reason){const message=reason instanceof Error?reason.message:"Tool 部署失败";await load();setError(message);}
     finally{setDeploymentBusy(current=>({...current,[tool.version_id!]:false}));}
   };
   const loadDeploymentEvents=async(deployment:Deployment)=>{
