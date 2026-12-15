@@ -197,6 +197,5 @@ CREATE TRIGGER trg_agent_delegations_immutable_ancestry
 BEFORE UPDATE ON agent_delegations
 FOR EACH ROW EXECUTE FUNCTION prevent_agent_delegation_reparent();
 
-ALTER TABLE agent_runs
-    ADD INDEX IF NOT EXISTS idx_agent_runs_parent (parent_agent_run_id)
-;
+CREATE INDEX IF NOT EXISTS idx_agent_runs_parent
+    ON agent_runs(parent_agent_run_id);
