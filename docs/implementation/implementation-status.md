@@ -289,3 +289,10 @@
 - 真实 API Browser E2E 增加断言：父/子 Agent 产出同一候选后，Engagement Finding 卡片必须恰好一条，并且关联 Evidence 可展开。
 - PostgreSQL 18 集成断言增加 fingerprint NOT NULL 列和唯一索引检查；迁移清单与 Runner 计数更新至 43。
 - 之前 run #49586949821 的 Web 失败是当时 E2E 文件重复声明 locator（修复前提交）；该重复声明已移除。最新 HEAD Actions 尚待运行。
+
+## 2026-12-15 API / Mini-program / LLM static review depth expansion
+
+- API schema审查新增 Swagger 2 `securityDefinitions` 兼容，并检查 API Key 放入 query、HTTP Basic、OAuth implicit/password grant、未定义的 security scheme 引用，以及 HTTP server URL/scheme。均输出结构化观察项，由 LLM 结合证据判断，不直接定性为漏洞。
+- Mini-program 审查现在同时读取 ZIP 内 app.json、project.config.json、project.private.config.json，合并私有设置覆盖关系，正确识别 `setting.urlCheck=false`、debug、隔离上下文关闭、requiredPrivateInfos 和 permission 声明；每个 JSON 成员限 1 MiB，并明确生产域名白名单需从平台控制台另行验证。
+- LLM 配置审查的 wildcard 识别扩展到部分通配符（如 `filesystem.read_*`），不再只识别精确 `*`。
+- 新增 API Swagger/OpenAPI、Mini-program ZIP 双配置和 LLM 部分 wildcard 合成测试；本轮未执行本地构建/测试，等待最新 Actions。
