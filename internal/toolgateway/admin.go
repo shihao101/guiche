@@ -12,20 +12,7 @@ import (
 )
 
 var (
-	adminUUIDPattern = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}package toolgateway
-
-import (
-	"context"
-	"errors"
-	"fmt"
-	"regexp"
-	"strings"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-)
-
-)
+	adminUUIDPattern = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
 	ErrToolNotFound = errors.New("Tool not found")
 	ErrToolVersionNotFound = errors.New("Tool version not found")
 	ErrToolStateInvalid = errors.New("Tool version state transition is invalid")
