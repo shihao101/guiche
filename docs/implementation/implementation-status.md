@@ -225,3 +225,11 @@
 
 - Static cloud review now recognizes Azure built-in Owner, Contributor and User Access Administrator role-definition IDs in addition to AWS privileged role names/ARNs, GCP public principals and Kubernetes privileged settings.
 - Added a synthetic Azure Owner assignment regression fixture. This is static configuration detection, not cloud control-plane validation.
+
+
+## 2026-12-15 DB-backed multi-Agent browser E2E expansion (CI pending)
+
+- Added the API_EVIDENCE_REVIEWER built-in Agent profile with only API schema review, Evidence analysis and Coverage review capabilities; it is eligible under the API parent profile's existing allowlist and does not grant additional target scope.
+- The real browser E2E deterministic loopback model now asks the API parent to delegate an independent review, executes the child through the PostgreSQL-backed Agent queue, sends an Evidence-reference-only RESULT_READY message, and verifies parent mailbox acknowledgement.
+- Playwright assertions cover the persisted delegation, child Agent Run, message delivery and ACK state in the same real API + PostgreSQL + Worker Run.
+- All test targets are synthetic; no live network target is contacted. Latest branch HEAD still requires the complete GitHub Actions matrix before this change is CI_VERIFIED.
