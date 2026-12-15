@@ -398,3 +398,5 @@
 - [x] Verify events committed while the browser was offline are replayed after reconnect and event sequence IDs are not duplicated.
 - [x] Add a bounded delay to the loopback-only deterministic Ollama test service so the Worker produces observable events across the interruption window.
 - [ ] Await the next GitHub Actions run for the full Activity SSE reconnect browser test; existing Outbox PostgreSQL and Last-Event-ID route tests already pass.
+
+- [x] Runtime Run 与 Activity SSE 浏览器用例按文件内 serial 执行，避免 fullyParallel 配置下两个真实 Run 竞争同一项目；首个 Run 断言达到 SUCCEEDED/已完成后再启动 SSE 重连用例。

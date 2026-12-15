@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+test.describe.configure({ mode: "serial" });
+
 test("real API drives AI Commander planning, Agent execution, Tool Evidence and independent Finding Judge", async ({ page }) => {
   test.setTimeout(180_000);
 
@@ -51,6 +53,7 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
   const coverageSection = run.locator(".runtime-run-detail-section").filter({ hasText: "Coverage 覆盖状态" });
   await expect(coverageSection).toContainText("CANDIDATE_FOUND", { timeout: 120_000 });
   await expect(coverageSection).toContainText("BLOCKED", { timeout: 120_000 });
+  await expect(run).toContainText("已完成", { timeout: 60_000 });
 });
 
 
