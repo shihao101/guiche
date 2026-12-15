@@ -5,23 +5,23 @@ import (
 	"testing"
 )
 
-func TestGenerateAcceptsOnlyMarkdownAndHTML(t *testing.T) {
+func TestValidateReportFormatsAllowsOnlyMarkdownAndHTML(t *testing.T) {
 	t.Parallel()
-	service := &Service{}
-	tests := []struct {
-		name string
-		formats []Format
-		want error
-	}{
-		{name:"pdf removed", formats:[]Format{Format("PDF")}, want:ErrUnsupportedFormat},
-		{name:"docx removed", formats:[]Format{Format("DOCX")}, want:ErrUnsupportedFormat},
-		{name:"three formats", formats:[]Format{FormatMarkdown,FormatHTML,Format("PDF")}, want:ErrInvalidInput},
+	tests:=[]struct{name string;formats []Format;want error}{
+		{name:"markdown",formats:[]Format{FormatMarkdown}},
+		{name:"html",formats:[]Format{FormatHTML}},
+		{name:"both",formats:[]Format{FormatMarkdown,FormatHTML}},
+		{name:"empty",formats:[]Format{},want:ErrInvalidInput},
+		{name:"duplicate",formats:[]Format{FormatMarkdown,FormatMarkdown},want:ErrInvalidInput},
+		{name:"too many",formats:[]Format{FormatMarkdown,FormatHTML,Format("PDF")},want:ErrInvalidInput},
+		{name:"pdf removed",formats:[]Format{Format("PDF")},want:ErrUnsupportedFormat},
+		{name:"docx removed",formats:[]Format{Format("DOCX")},want:ErrUnsupportedFormat},
 	}
 	for _,tt:=range tests {
-		t.Run(tt.name,func(t *testing.T) {
+		t.Run(tt.name,func(t *testing.T){
 			t.Parallel()
-			_,err:=service.Generate(t.Context(),"project","report","user",GenerateInput{Formats:tt.formats,IdempotencyKey:"valid-idempotency-key"})
-			if !errors.Is(err,tt.want) { t.Fatalf("Generate error=%v, want %v",err,tt.want) }
+			err:=validateReportFormats(tt.formats)
+			if !errors.Is(err,tt.want) { t.Fatalf("validateReportFormats() error=%v, want %v",err,tt.want) }
 		})
 	}
 }
