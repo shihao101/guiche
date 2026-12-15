@@ -501,6 +501,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 		"security_observations": securityObservations[:min(len(securityObservations), 200)],
 		"limitations": []string{
 			"Binary Android XML and binary iOS plist formats are indexed but not decoded by this lightweight static parser.",
+			"Mobile archive metadata extraction is capped at 16 matching entries and 4 MiB aggregate uncompressed bytes; any skipped metadata remains unreviewed.",
 			"Only bounded XML metadata from AndroidManifest.xml, network_security_config.xml and Info.plist is inspected.",
 			"No device/emulator execution, dynamic instrumentation, certificate pinning bypass or runtime network testing was performed.",
 		},
