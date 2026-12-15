@@ -182,9 +182,18 @@ func newAgentCorrelationID() (string, error) {
 func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext) ([]AgentMessage, error) {
 	repository, ok := w.repository.(agentDelegationRuntimeRepository)
 	if !ok { return nil, nil }
-	receiverAgentRunID := lease.AgentRunID
-	if lease.ResumeFromAgentRunID != "" { receiverAgentRunID = lease.ResumeFromAgentRunID }
-	return repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, 20)
+	if lease.ResumeFromAgentRunID == "" {
+		return repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID, lease.WorkerID, 20)
+	}
+	priorMessages, err := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, lease.ResumeFromAgentRunID, lease.WorkerID, 20)
+	if err != nil { return nil, err }
+	currentMessages, err := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID, lease.WorkerID, 20)
+	if err != nil { return nil, err }
+	messages := append(priorMessages, currentMessages...)
+	seen := make(map[string]struct{},len(messages))
+	unique := make([]AgentMessage,0,len(messages))
+	for _, message := range messages { if _, ok := seen[message.ID]; ok { continue }; seen[message.ID]=struct{}{}; unique=append(unique,message) }
+	return unique,nil
 }
 
 func (w *AgentTaskWorker) acknowledgeAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) []string {
