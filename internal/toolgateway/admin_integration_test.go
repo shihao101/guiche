@@ -36,6 +36,12 @@ func TestPostgres18ToolInventoryAndVersionLifecycle(t *testing.T) {
 	var selected *ToolInventoryItem
 	for i:=range items{if items[i].VersionID!=""{selected=&items[i];break}}
 	if selected==nil{t.Fatal("no seeded Tool has a registered version")}
+	versions,err:=service.ListToolVersions(ctx,selected.ID)
+	if err!=nil{t.Fatalf("list immutable Tool version history: %v",err)}
+	if len(versions)==0{t.Fatal("Tool version history is empty")}
+	foundCurrent:=false
+	for _,version:=range versions{if version.ID==selected.VersionID{foundCurrent=true}}
+	if !foundCurrent{t.Fatalf("current Tool version %s is absent from history: %+v",selected.VersionID,versions)}
 	if err:=service.SetToolEnabled(ctx,selected.ID,false);err!=nil{t.Fatalf("disable Tool: %v",err)}
 	items,err=service.ListToolInventory(ctx);if err!=nil{t.Fatal(err)}
 	for _,item:=range items{if item.ID==selected.ID&&item.Enabled{t.Fatal("Tool remained enabled after disable")}}
