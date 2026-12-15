@@ -84,7 +84,7 @@ func (h *managedAdminRoutes) setSkillEnabled(w http.ResponseWriter,r *http.Reque
 	case errors.Is(err,skillruntime.ErrSkillNotFound):
 		writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","Skill 不存在",r)
 	case errors.Is(err,skillruntime.ErrSkillState):
-		writeAPIError(w,http.Status409,"SKILL_STATE_INVALID","Skill 尚未通过校验或不可由此接口启用",r)
+		writeAPIError(w,http.StatusConflict,"SKILL_STATE_INVALID","Skill 尚未通过校验或不可由此接口启用",r)
 	case err!=nil:
 		h.internal(w,r,"change managed Skill state",err)
 	default:
