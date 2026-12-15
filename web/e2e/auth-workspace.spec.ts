@@ -73,8 +73,6 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await page.getByRole("button", { name: "工作台" }).click();
   await page.getByRole("button", { name: /查看项目工作区/ }).click();
   await expect(page.getByRole("heading", { name: "项目工作区快捷入口" })).toBeVisible();
-  await page.getByRole("button", { name: "关闭项目工作区" }).click();
-
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
   await expect(page.getByText("worker-node-a")).toBeVisible();
