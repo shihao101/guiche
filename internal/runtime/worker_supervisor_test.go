@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+	"strings"
 	"testing"
 	"time"
 )
@@ -103,7 +104,7 @@ func TestRunSupervisedWorkerStopsWhenInstanceHeartbeatIsLost(t *testing.T) {
 	select { case <-started: case <-time.After(time.Second): t.Fatal("worker did not start") }
 	select {
 	case err:=<-finished:
-		if err==nil || !errors.Is(err,context.Canceled) && err.Error()=="" { t.Fatalf("expected heartbeat failure, got %v",err) }
+		if err==nil || !strings.Contains(err.Error(),"heartbeat lost") { t.Fatalf("expected heartbeat failure, got %v",err) }
 	case <-time.After(2*time.Second): t.Fatal("supervisor did not stop after heartbeat loss")
 	}
 	_,_,statuses:=repository.snapshot()
