@@ -43,6 +43,7 @@ type Registry struct {
 	mu sync.RWMutex
 	skills map[string]Skill
 	managedNames map[string]struct{}
+	disabledNames map[string]struct{}
 	pool *pgxpool.Pool
 }
 
@@ -54,7 +55,7 @@ func NewRegistry(source fs.FS) (*Registry, error) {
 	if source == nil {
 		return nil, errors.New("Skill filesystem is required")
 	}
-	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{})}
+	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{}), disabledNames: make(map[string]struct{})}
 	err := fs.WalkDir(source, "builtin", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -115,6 +116,7 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 		seen[name] = struct{}{}
 		skill, exists := r.skills[name]
 		if !exists {
+			if _,disabled:=r.disabledNames[name];disabled { continue }
 			return "", fmt.Errorf("Agent Profile references unknown Skill %q", name)
 		}
 		if skill.Domain != domain && skill.Domain != "GENERAL" {
@@ -251,23 +253,24 @@ func NewPostgresRegistry(ctx context.Context,pool *pgxpool.Pool) (*Registry,erro
 func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 	if r==nil||r.pool==nil{return nil}
 	rows,err:=r.pool.Query(ctx,`
-		SELECT s.name,v.content
+		SELECT s.name,s.status,v.content
 		FROM skills s
 		JOIN skill_versions v ON v.id=s.current_version_id
-		WHERE s.source_type='USER_GLOBAL' AND s.status='ACTIVE' AND v.validator_status='VALID'
+		WHERE s.source_type='USER_GLOBAL' AND s.status IN ('ACTIVE','DISABLED') AND v.validator_status='VALID'
 		ORDER BY s.name
 	`)
 	if err!=nil{return fmt.Errorf("load active managed Skills: %w",err)}
 	defer rows.Close()
 	loaded:=make(map[string]Skill)
+	disabled:=make(map[string]struct{})
 	for rows.Next(){
-		var name string
+		var name,status string
 		var raw []byte
-		if err:=rows.Scan(&name,&raw);err!=nil{return fmt.Errorf("scan managed Skill content: %w",err)}
+		if err:=rows.Scan(&name,&status,&raw);err!=nil{return fmt.Errorf("scan managed Skill content: %w",err)}
 		skill,err:=parseSkill("postgres://managed-skill/"+name,raw)
 		if err!=nil{return fmt.Errorf("validate active managed Skill %q: %w",name,err)}
 		if skill.Name!=name{return fmt.Errorf("managed Skill identity mismatch: registry=%q document=%q",name,skill.Name)}
-		loaded[name]=skill
+		if status=="ACTIVE"{loaded[name]=skill}else{disabled[name]=struct{}{}}
 	}
 	if err:=rows.Err();err!=nil{return fmt.Errorf("iterate managed Skills: %w",err)}
 	r.mu.Lock()
@@ -284,5 +287,6 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 	}
 	r.skills=nextSkills
 	r.managedNames=nextManaged
+	r.disabledNames=disabled
 	return nil
 }
