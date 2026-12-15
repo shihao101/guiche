@@ -52,3 +52,12 @@
 - [ ] 用户完成本地授权测试资产的真实测试并确认结果。
 
 未完成项不得通过隐藏页面、Mock 数据、扩大授权或修改验收标准来绕过。真实目标验证由用户在自己的本地授权环境执行。
+
+
+## 2026-12-15 活动事件与 Outbox 发布
+
+- Runtime Task、Tool Run、Evidence、Finding Candidate、Coverage 已补充项目活动事件及关联引用；Tool Run/Evidence 事件与各自的持久化状态在事务内提交。
+- PostgreSQL Outbox Publisher 已实现并接入 guiche-worker，使用 PostgreSQL NOTIFY 作为发布通道，支持并发安全领取和过期锁恢复。
+- [ ] 最新 Outbox PostgreSQL 18 集成测试（通知订阅、payload、PUBLISHED 状态、过期锁恢复）通过 CI。
+- [ ] 浏览器 SSE 断线续传、实时事件渲染和全流程 E2E 通过。
+- 发布就绪状态仍为 NOT READY。

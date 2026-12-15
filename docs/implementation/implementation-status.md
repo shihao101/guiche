@@ -90,3 +90,13 @@
 - 工作台可核对工具执行元数据与输出哈希，并从 Finding 追溯支撑 Evidence；原始证据内容仍通过独立授权下载端点访问。
 - 新增 PostgreSQL 18 集成断言，覆盖工具执行记录、证据、漏洞判断和覆盖矩阵关联。
 - 此项代码已提交，尚未执行本阶段统一 GitHub Actions 验证；不据此宣称 CI_VERIFIED。
+
+
+## 2026-12-15 Runtime 活动事件与 Outbox 发布进展
+
+- Runtime Task 完成/失败活动事件现在记录 agent_run_id；Tool Run 终态事件在状态更新事务中同步写入 activity_events 和 event_outbox。
+- Evidence 元数据保存与活动事件原子提交；Finding Candidate 与 Coverage 更新在 Agent Task 完成事务中发出。
+- 前端活动时间线已避免初始 REST 历史回放与 SSE 事件并发覆盖。
+- 新增 PostgreSQL Outbox Publisher，使用事务内 pg_notify 和状态更新，支持 SKIP LOCKED 并发领取及过期 PUBLISHING 锁回收；已接入正式 Worker 进程。
+- PostgreSQL 18 的 Outbox 通知和锁恢复集成测试已提交，等待最新 HEAD 的 Actions 验证。
+- P15 仍为 PARTIAL；浏览器端断线重连和完整工作台 E2E 未完成，不能标记 VERIFIED。

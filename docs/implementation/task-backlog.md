@@ -181,3 +181,16 @@
 - [x] 工作台新增工具执行、Evidence、Finding、Coverage 关联区及数量摘要。
 - [x] PostgreSQL 18 集成测试扩展：验证真实 Tool Run 记录、Evidence、Finding-Evidence 关系和 Task Coverage 能从同一 Runtime Run 快照读取。
 - [ ] 浏览器 E2E：验证上述关联区在真实登录、运行、SSE 刷新后正确更新。
+
+
+## 2026-12-15 追加研发记录：Runtime 活动事件与 Outbox 发布
+
+- [x] Runtime Task 完成/失败事件写入 agent_run_id，可从项目活动时间线回溯到具体 Agent Execution。
+- [x] Tool Run 完成/失败事件与 Tool Run 状态转换在同一 PostgreSQL 事务内持久化；事件关联 agent_run_id / tool_run_id，并创建 Outbox 记录。
+- [x] Evidence 保存与 EVIDENCE_CREATED 活动事件在同一事务提交；事件 detail 只含证据元数据、摘要引用和哈希，不包含证据原始文件内容。
+- [x] Agent Task 完成时按真实持久化结果发出 FINDING_CANDIDATE_CREATED 与 COVERAGE_UPDATED 事件，并保留 Agent Run 关联。
+- [x] 前端活动时间线修复初始 REST 回放与 SSE 并发造成的事件覆盖竞态：初始回放完成后再建立 EventSource，保留游标去重和浏览器自动重连。
+- [x] 新增 PostgreSQL Outbox Publisher Worker：使用 FOR UPDATE SKIP LOCKED 领取待发布事件，通过 pg_notify('guiche_activity_events', payload) 发布，并在同一事务标记 PUBLISHED；过期 PUBLISHING 锁可回收，失败事务不会丢失待发布事件。
+- [x] Outbox Worker 已接入正式 guiche-worker 进程，与 Orchestrator、Agent、Report Worker 一同启停。
+- [ ] PostgreSQL 18 集成测试正在扩展，覆盖真实 NOTIFY 订阅、事件 payload、PUBLISHED 状态和过期锁恢复；以最新分支 HEAD 的 Actions 结果为准。
+- [ ] 浏览器 E2E 验证 REST 初始回放、SSE 更新、断线重连、Outbox 通知和事件关联 UI。
