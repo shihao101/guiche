@@ -39,6 +39,15 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if items[0].Status!="ACTIVE" {t.Fatalf("Skill status=%s, want ACTIVE",items[0].Status)}
 	if err:=admin.SetEnabled(ctx,item.ID,false);err!=nil{t.Fatalf("disable Skill: %v",err)}
 	if _,err:=admin.Import(ctx,document);!errors.Is(err,ErrSkillConflict){t.Fatalf("duplicate Skill import error=%v, want ErrSkillConflict",err)}
+	versionTwo:=[]byte("---\\nname: custom-web-review\\ndescription: Review authorized web evidence and coverage gaps.\\ndomain: WEB\\ncapability: web.passive_review\\nversion: 1.0.1\\n---\\n\\n# Review v2\\n\\nUse only authorized evidence and identify missing coverage.\\n")
+	updated,err:=admin.Import(ctx,versionTwo);if err!=nil{t.Fatalf("import immutable Skill version upgrade: %v",err)}
+	if updated.ID!=item.ID||updated.Version!="1.0.1"||updated.Status!="DISABLED"{t.Fatalf("Skill upgrade result=%+v; expected same Skill ID, v1.0.1 and disabled",updated)}
+	versions,err:=admin.ListVersions(ctx,item.ID);if err!=nil{t.Fatal(err)}
+	if len(versions)!=2{t.Fatalf("Skill version history count=%d, want 2",len(versions))}
+	if err:=admin.SetCurrentVersion(ctx,item.ID,versions[1].ID);err!=nil{t.Fatalf("rollback to previous valid version: %v",err)}
+	items,err=admin.List(ctx);if err!=nil{t.Fatal(err)}
+	if len(items)!=1||items[0].Version!="1.0.0"||items[0].Status!="DISABLED"{t.Fatalf("Skill rollback state=%+v; expected v1.0.0 disabled",items)}
+
 	invalid:=[]byte("---\nname: invalid-skill\ndescription: invalid domain\ndomain: UNKNOWN\ncapability: web.passive_review\nversion: 1.0.0\n---\n\ninvalid\n")
 	if _,err:=admin.Import(ctx,invalid);!errors.Is(err,ErrSkillInvalid){t.Fatalf("invalid Skill import error=%v, want ErrSkillInvalid",err)}
 }
