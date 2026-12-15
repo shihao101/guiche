@@ -2,14 +2,14 @@
 
 **当前结论：NOT READY**
 
-Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由 Run #1077 全部通过。Worker 生命周期、Worker Registry、系统管理页和第一轮 Playwright Chromium UI E2E 所在提交 `1f91f18c961a573d0904b5bd15d4ec5fb70d59a7` 已由 Run #1079 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部通过。后续新增 Capability Catalog 数据库集成断言并修复 LATERAL 查询版本字段引用，修复提交 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df` 及其后续 HEAD 的 Actions 尚待完成。Playwright 当前通过 route mock 验证前端流程，不等于真实 API + PostgreSQL + 授权数据的端到端系统验收。六大领域完整实战能力、真实 Docker/Kali、真实模型、多主机长时压力/故障注入和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
+Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由 Run #1077 全部通过。Worker 生命周期、Worker Registry、系统管理页和第一轮 Playwright Chromium UI E2E 所在提交 `1f91f18c961a573d0904b5bd15d4ec5fb70d59a7` 已由 Run #1079 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部通过。后续 Capability Catalog 查询修复与 PG18 数据库映射断言已在 Run #1126（提交 `2d2c79cfdc0e08df3f8085af0ed838ceb0d44355`）验证通过；Go、Python、Web（含 Playwright Chromium UI E2E）、PostgreSQL 18 四个 Job 全部成功。之后仅有实施状态/发布门禁文档更新，最新文档 HEAD 的 Actions 仍会单独执行。Playwright 当前通过 route mock 验证前端流程，不等于真实 API + PostgreSQL + 授权数据的端到端系统验收。六大领域完整实战能力、真实 Docker/Kali、真实模型、多主机长时压力/故障注入和最终系统安全加固仍未全部通过，因此不能发布为完整 V1.0。
 
 ## 核心运行与工程
 
-- [x] Go checks：格式化、Vet、Race 单测与构建通过研发分支 Run #1079。
-- [x] React + TypeScript：类型检查和生产构建通过研发分支 Run #1079。
-- [x] Python Executor 请求协议测试通过研发分支 Run #1079。
-- [x] PostgreSQL 18：33 组 Migration、Runtime 多轮 Agent、Worker Registry 生命周期与报告生成/交付集成测试在独立 Schema 通过研发分支 Run #1079。
+- [x] Go checks：格式化、Vet、Race 单测与构建通过研发分支 Run #1126。
+- [x] React + TypeScript：类型检查、生产构建和 Playwright Chromium UI E2E 通过研发分支 Run #1126。
+- [x] Python Executor 请求协议测试通过研发分支 Run #1126。
+- [x] PostgreSQL 18：33 组 Migration、Runtime 多轮 Agent、Worker Registry 生命周期、Capability Catalog 映射与报告生成/交付集成测试在独立 Schema 通过研发分支 Run #1126。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
@@ -129,7 +129,7 @@ Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由
 - [x] Worker Registry 管理 API 与系统管理 UI；10 秒自动刷新。
 - [x] Capability Catalog API / UI：持久化能力、工具版本、效果/风险、映射和 Handler 注册状态；支持搜索。
 - [x] Run #1079：Go、Python、Web（含 Playwright Chromium UI E2E）、PostgreSQL 18 四个 Job 成功。
-- [ ] Capability Catalog 最新 SQL 查询修复及 PG18 集成断言（提交 b24e139）在最新 HEAD 全量 Actions 验证。
+- [x] Capability Catalog SQL 查询修复及 PG18 集成断言（提交 b24e139）由 Run #1126 全量 Actions 验证。
 - [ ] 多主机长时间压力、真实进程强杀、网络分区、PostgreSQL failover 和自动恢复验收。
 - [ ] 浏览器真实 API / DB / 用户授权端到端验收；当前 Playwright API 使用 mock。
 - 发布状态仍为 NOT READY；最终系统安全加固继续留在最后阶段。
