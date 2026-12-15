@@ -15,7 +15,7 @@ CREATE UNIQUE INDEX idx_agent_runs_resumed_once
     WHERE resumes_agent_run_id IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION prevent_agent_run_resume_reparent()
-RETURNS TRIGGER AS $
+RETURNS TRIGGER AS $$
 DECLARE
     previous_task_id UUID;
     previous_created_at TIMESTAMPTZ;
@@ -38,7 +38,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trg_agent_runs_resume_immutable
     BEFORE INSERT OR UPDATE OF resumes_agent_run_id ON agent_runs
