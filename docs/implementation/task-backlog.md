@@ -538,3 +538,12 @@
 - [x] Recognize Azure built-in Owner, Contributor and User Access Administrator role-definition IDs in static role-assignment review.
 - [x] Add a synthetic Azure Owner role assignment regression fixture; retain the existing AWS IAM and GCP public-principal checks.
 - [ ] Verify Go checks and the full PostgreSQL 18 / Web Actions matrix on the latest code HEAD.
+
+
+## 2026-12-15 DB-backed multi-Agent browser E2E expansion
+
+- [x] Add a dedicated API_EVIDENCE_REVIEWER profile whose immutable capability allowlist is a subset of API_SECURITY_SPECIALIST, allowing real parent-to-child delegation without broadening the parent's authority.
+- [x] Extend the loopback-only deterministic Ollama fixture to have the parent Agent independently invoke the approved API schema capability, delegate a second review to API_EVIDENCE_REVIEWER, and have the child Agent invoke the same bounded read-only capability.
+- [x] Child Agent sends an Evidence-reference-only RESULT_READY message to its related parent; parent receives and acknowledges it through the PostgreSQL mailbox.
+- [x] Extend the real API + PostgreSQL + Worker Playwright flow to assert completed delegation, child Agent Run, delivered RESULT_READY message and ACKNOWLEDGED state.
+- [ ] Verify migration, Go, Web/browser E2E and PostgreSQL 18 jobs on the new HEAD. This fixture uses only synthetic OpenAPI Evidence and never contacts a live target.
