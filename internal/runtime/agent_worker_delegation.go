@@ -167,7 +167,7 @@ func (w *AgentTaskWorker) saveAgentCheckpoint(
 		TaskID: lease.TaskID, AgentRunID: lease.AgentRunID,
 		CheckpointType: checkpointType, StateSnapshot: stateJSON,
 		CurrentTurn: decisionRound, CurrentStep: len(toolResults),
-		LastEventSequence: 0, PendingInvocationRefs: toolRunIDs,
+		LastEventSequence: 0, PendingInvocationRefs: []string{},
 		PendingMessageIDs: []string{}, BudgetSnapshot: budgetJSON,
 		ContextReference: contextJSON,
 	})
