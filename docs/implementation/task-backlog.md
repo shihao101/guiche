@@ -413,3 +413,11 @@
 - [x] Add PostgreSQL 18 assertions that same-Run replans preserve terminal Coverage, a distinct Run reopens it, and a late result from a superseded Task cannot overwrite the new owner.
 - [x] Replace unreliable Chromium context.setOffline SSE test with a loopback-only fault proxy that cuts the stream after one event, records the automatic Last-Event-ID reconnect, delays upstream resume and verifies intervening REST events are replayed into the UI.
 - [ ] Verify these changes together on the next GitHub Actions run; #1297 tested the pre-fix branch and failed on the already-terminal Coverage race plus the old Memory parameter bug.
+
+
+## 2026-12-15 Real browser route capture and report downloads
+
+- [x] #1298 verified that the main Runtime browser flow now succeeds, Memory retrieval emits no warning, and PostgreSQL 18 / Go / Python jobs pass; the remaining SSE test failure was only that its interceptor was registered after the default workspace had already mounted EventSource.
+- [x] Register the Activity proxy route before the first page navigation so the first EventSource connection and all reconnects are observed and fault-injected.
+- [x] Add real browser report delivery coverage: create a Project Report, wait for the real Report Worker, download Markdown and HTML, and validate source-traceability content.
+- [ ] Verify the corrected SSE interception and report downloads in the next GitHub Actions browser job.

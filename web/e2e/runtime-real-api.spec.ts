@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 test.describe.configure({ mode: "serial" });
 
@@ -60,27 +61,26 @@ test("real API drives AI Commander planning, Agent execution, Tool Evidence and 
 test("real Activity SSE reconnects with Last-Event-ID and replays events missed during an interrupted stream", async ({ page, browser }) => {
   test.setTimeout(180_000);
 
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
-  await page.getByLabel("用户名").fill("e2e-admin");
-  await page.getByLabel("密码").fill("e2e-password-strong-2026");
-  await page.getByLabel("图形验证码").fill("E2E2E");
-  await page.getByRole("button", { name: /登录/ }).click();
-  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
-
-  await page.evaluate(async () => {
-    const response = await fetch("/__e2e_activity_proxy/__test/reset", { method: "POST" });
-    if (!response.ok) throw new Error("Unable to reset the CI Activity fault proxy");
-  });
-
   let streamProjectID = "";
-  await page.route("**/api/v1/projects/*/events/stream*", async (route) => {
+  await page.route("**/events/stream*", async (route) => {
     const url = new URL(route.request().url());
     const match = url.pathname.match(/\/api\/v1\/projects\/([^/]+)\/events\/stream/);
     if (match) streamProjectID = match[1];
     url.pathname = "/__e2e_activity_proxy" + url.pathname;
     await route.continue({ url: url.toString() });
   });
+
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const response = await fetch("/__e2e_activity_proxy/__test/reset", { method: "POST" });
+    if (!response.ok) throw new Error("Unable to reset the CI Activity fault proxy");
+  });
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("e2e-password-strong-2026");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
 
   const readProxyState = async () => page.evaluate(async () => {
     const response = await fetch("/__e2e_activity_proxy/__test/state", { cache: "no-store" });
@@ -167,5 +167,52 @@ test("real Activity SSE reconnects with Last-Event-ID and replays events missed 
     await expect(triggerRun).toContainText("已完成", { timeout: 120_000 });
   } finally {
     await triggerContext.close();
+  }
+});
+
+
+test("real report worker freezes source data and browser downloads verified Markdown and HTML artifacts", async ({ page }) => {
+  test.setTimeout(180_000);
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("e2e-password-strong-2026");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+
+  await page.getByRole("button", { name: "报告交付" }).click();
+  const projectCard = page.locator(".project-child-card").filter({ hasText: "Guiche Runtime E2E Project" });
+  await expect(projectCard).toBeVisible({ timeout: 30_000 });
+  await projectCard.click();
+
+  const manager = page.getByRole("region", { name: "报告与交付物管理" });
+  await expect(manager).toBeVisible();
+  const title = "Guiche Runtime E2E Source-Traceable Report";
+  await manager.locator("#report-title").fill(title);
+  await manager.getByRole("button", { name: "创建报告" }).click();
+  const reportRow = manager.locator(".report-list-item").filter({ hasText: title });
+  await expect(reportRow).toBeVisible({ timeout: 30_000 });
+  await expect(reportRow).toContainText("PROJECT_REPORT");
+
+  await manager.getByRole("button", { name: "生成 Markdown + HTML" }).click();
+  await expect(manager.locator(".report-job-state")).toContainText("COMPLETED", { timeout: 120_000 });
+  const artifactRows = manager.locator(".report-artifact-row");
+  await expect(artifactRows).toHaveCount(2, { timeout: 30_000 });
+
+  for (const format of ["MARKDOWN", "HTML"]) {
+    const artifactRow = artifactRows.filter({ hasText: format });
+    await expect(artifactRow).toBeVisible();
+    const downloadPromise = page.waitForEvent("download");
+    await artifactRow.getByRole("button", { name: "下载" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename().toLowerCase().endsWith(format === "MARKDOWN" ? ".md" : ".html")).toBeTruthy();
+    const content = await readFile(await download.path(), "utf8");
+    expect(content).toContain(title);
+    expect(content).toContain("API operation has no declared security requirement");
+    expect(content).toContain("SHA-256");
+    expect(content).toContain("Evidence");
+    expect(content).toContain("Coverage");
   }
 });
