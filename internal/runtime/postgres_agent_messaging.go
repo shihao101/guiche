@@ -270,6 +270,24 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 	return items, nil
 }
 
+// NackAgentMessage releases a failed delivery with bounded exponential backoff.
+// Lease owner and generation fence stale workers from delaying a newer claim.
+func (r *PostgresRepository) NackAgentMessage(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID, workerID string, leaseGeneration int64, errorCode, errorSummary string) error {
+	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || messageID == "" || workerID == "" || leaseGeneration <= 0 || strings.TrimSpace(errorCode) == "" || len(errorCode) > 120 || len(errorSummary) > 1200 { return ErrAgentCollaborationInvalid }
+	command, err := r.pool.Exec(ctx, `
+		UPDATE agent_messages
+		SET status=CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PROCESSING' END,
+		    lease_owner=NULL,
+		    lease_until=CASE WHEN attempts >= max_attempts THEN NULL
+		      ELSE NOW() + make_interval(secs => LEAST(900, 5 * power(2, GREATEST(0, attempts-1)))::int) END,
+		    last_error_code=$7,last_error_summary=$8
+		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND receiver_agent_run_id=$4
+		  AND status='PROCESSING' AND lease_owner=$5 AND lease_generation=$6 AND lease_until > NOW()
+	`, messageID, projectID, runtimeRunID, receiverAgentRunID, workerID, leaseGeneration, errorCode, safeSummary(errorSummary))
+	if err != nil { return fmt.Errorf("nack Agent message: %w", err) }
+	if command.RowsAffected() != 1 { return ErrAgentMessageUnavailable }
+	return nil
+}
 // AcknowledgeAgentMessage marks a mailbox item as durably handled by its receiver.
 func (r *PostgresRepository) AcknowledgeAgentMessage(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID, workerID string, leaseGeneration int64) error {
 	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" ||
