@@ -278,12 +278,10 @@ func securityEnforcesAuthentication(value any) bool {
 }
 
 func reviewCloudConfiguration(content []byte) (map[string]any, error) {
-	var root any
-	if err := json.Unmarshal(content, &root); err != nil {
-		return nil, err
-	}
+	documents, err := decodeStructuredDocuments(content, 100, 5<<20)
+	if err != nil { return nil, err }
 	warnings := make([]map[string]string, 0)
-	walkJSON(root, "", func(path string, key string, value any) {
+	walkJSON(documents, "", func(path string, key string, value any) {
 		switch strings.ToLower(key) {
 		case "action", "actions":
 			if containsActionWildcard(value) {
@@ -304,6 +302,10 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			if containsHighPrivilegeRole(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "PRIVILEGED_ROLE_ASSIGNMENT", "observation": "Configuration references a broadly privileged cloud role."})
 			}
+		case "roleref":
+			if containsHighPrivilegeRole(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "CLUSTER_ADMIN_BINDING", "observation": "Kubernetes roleRef references the cluster-admin role."})
+			}
 		case "verbs":
 			if containsWildcard(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "WILDCARD_VERB", "observation": "Kubernetes-style rule grants wildcard verbs."})
@@ -316,9 +318,31 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 			if publicAccessEnabled(value) {
 				warnings = append(warnings, map[string]string{"path": path, "category": "PRIVILEGED_CONTAINER", "observation": "Container configuration enables privileged execution."})
 			}
-		case "hostnetwork", "host_network":
+		case "allowprivilegeescalation":
 			if publicAccessEnabled(value) {
-				warnings = append(warnings, map[string]string{"path": path, "category": "HOST_NETWORK", "observation": "Container configuration enables host network access."})
+				warnings = append(warnings, map[string]string{"path": path, "category": "PRIVILEGE_ESCALATION_ALLOWED", "observation": "Container configuration allows privilege escalation."})
+			}
+		case "runasuser":
+			if isRootUID(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "CONTAINER_RUNS_AS_ROOT", "observation": "Container securityContext configures UID 0; assess whether root is required."})
+			}
+		case "hostpath":
+			warnings = append(warnings, map[string]string{"path": path, "category": "HOST_PATH_MOUNT", "observation": "Pod configuration mounts a host filesystem path; review host data exposure and mount permissions."})
+		case "automountserviceaccounttoken":
+			if publicAccessEnabled(value) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "SERVICE_ACCOUNT_TOKEN_AUTOMOUNTED", "observation": "Pod configuration explicitly enables ServiceAccount token automounting."})
+			}
+		case "add":
+			if strings.Contains(strings.ToLower(path), "capabilities.add") &&
+				containsStringFragment(value, []string{"sys_admin", "net_admin", "sys_ptrace", "dac_override"}) {
+				warnings = append(warnings, map[string]string{"path": path, "category": "HIGH_RISK_LINUX_CAPABILITY", "observation": "Container configuration adds a high-risk Linux capability; review least-privilege requirements."})
+			}
+		case "hostnetwork", "host_network", "hostpid", "hostipc":
+			if publicAccessEnabled(value) {
+				category := "HOST_NETWORK"
+				if strings.Contains(strings.ToLower(key), "pid") { category = "HOST_PID_NAMESPACE" }
+				if strings.Contains(strings.ToLower(key), "ipc") { category = "HOST_IPC_NAMESPACE" }
+				warnings = append(warnings, map[string]string{"path": path, "category": category, "observation": "Container configuration shares a host namespace."})
 			}
 		case "acl":
 			if strings.Contains(strings.ToLower(fmt.Sprint(value)), "public") {
@@ -335,11 +359,52 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 		}
 	})
 	return map[string]any{
-		"status":            "CONFIGURATION_PARSED",
+		"status": "CONFIGURATION_PARSED",
+		"document_count": len(documents),
 		"observation_count": len(warnings),
-		"observations":      warnings[:min(len(warnings), 200)],
-		"note":              "These are static configuration observations, not confirmed exploitable vulnerabilities.",
+		"observations": warnings[:min(len(warnings), 300)],
+		"note": "These are static configuration observations, not confirmed exploitable vulnerabilities.",
 	}, nil
+}
+
+func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]any, error) {
+	if len(content) == 0 || len(content) > maxBytes {
+		return nil, fmt.Errorf("structured configuration is empty or exceeds the %d byte limit", maxBytes)
+	}
+	var jsonDocument any
+	if json.Unmarshal(content, &jsonDocument) == nil {
+		return []any{jsonDocument}, nil
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(content))
+	documents := make([]any, 0, 1)
+	for {
+		var document any
+		err := decoder.Decode(&document)
+		if errors.Is(err, io.EOF) { break }
+		if err != nil { return nil, fmt.Errorf("parse JSON/YAML configuration: %w", err) }
+		if document == nil { continue }
+		documents = append(documents, document)
+		if len(documents) > maxDocuments {
+			return nil, fmt.Errorf("configuration exceeds the %d YAML document limit", maxDocuments)
+		}
+	}
+	if len(documents) == 0 { return nil, errors.New("configuration contains no JSON/YAML documents") }
+	return documents, nil
+}
+
+func isRootUID(value any) bool {
+	switch item := value.(type) {
+	case int:
+		return item == 0
+	case int64:
+		return item == 0
+	case float64:
+		return item == 0
+	case string:
+		return strings.TrimSpace(item) == "0"
+	default:
+		return false
+	}
 }
 
 func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any, error) {
