@@ -163,6 +163,7 @@ func (w *AgentTaskWorker) saveAgentCheckpoint(
 	_, err = repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
 		ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
 		TaskID: lease.TaskID, AgentRunID: lease.AgentRunID,
+		WorkerID: lease.WorkerID, LeaseToken: lease.Token, LeaseGeneration: lease.Generation,
 		CheckpointType: checkpointType, StateSnapshot: stateJSON,
 		CurrentTurn: decisionRound, CurrentStep: len(toolResults),
 		LastEventSequence: 0, PendingInvocationRefs: []string{},
