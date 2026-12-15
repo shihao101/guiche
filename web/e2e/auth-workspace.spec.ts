@@ -129,6 +129,20 @@ test("real PostgreSQL-backed Go API login, Skill lifecycle and Tool catalog", as
 
   await page.getByRole("button", { name: "技能管理" }).click();
   await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  const invalidSkillDocument = `---
+name: e2e-invalid-skill
+description: This document must be rejected by the real Skill parser.
+domain: UNKNOWN
+capability: web.passive_surface_review
+version: 1.0.0
+---
+
+# Invalid Skill
+`;
+  await page.getByLabel("Skill 文档").fill(invalidSkillDocument);
+  await page.getByRole("button", { name: "校验并导入版本" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+
   const skillDocument = `---
 name: e2e-browser-skill
 description: Validate real API Skill import and lifecycle from a browser.
