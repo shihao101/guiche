@@ -553,6 +553,7 @@ func (r *PostgresRepository) GetAgentTaskContext(ctx context.Context, lease Task
 	if err != nil {
 		return AgentTaskContext{}, fmt.Errorf("load Agent Task snapshot: %w", err)
 	}
+	result.Task.ParentTaskID = lease.ParentTaskID
 	if err := json.Unmarshal(targetRefs, &result.Task.TargetRefs); err != nil {
 		return AgentTaskContext{}, err
 	}
