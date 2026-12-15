@@ -40,6 +40,10 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 	tx, err := r.pool.Begin(ctx)
 	if err != nil { return AgentCheckpoint{}, fmt.Errorf("begin Agent checkpoint transaction: %w", err) }
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	lease := TaskLease{TaskID: input.TaskID, ProjectID: input.ProjectID, RuntimeRunID: input.RuntimeRunID,
+		AgentRunID: input.AgentRunID, WorkerID: input.WorkerID, Token: input.LeaseToken, Generation: input.LeaseGeneration}
+	leaseHash := sha256.Sum256([]byte(input.LeaseToken))
+	if err := verifyTaskLease(ctx, tx, lease, leaseHash[:]); err != nil { return AgentCheckpoint{}, err }
 
 	var engagementID string
 	err = tx.QueryRow(ctx, `
