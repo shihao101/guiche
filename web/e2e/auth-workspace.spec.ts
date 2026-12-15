@@ -243,7 +243,7 @@ Use only explicitly authorized Evidence and preserve source references.
   const kaliCard = page.locator(".capability-card").filter({ hasText: "builtin.kali.nmap_tcp_fingerprint" }).first();
   await expect(kaliCard).toBeVisible();
   await kaliCard.getByRole("button", { name: "安装并健康检查" }).click();
-  await expect(page.getByRole("alert")).toContainText("Executor 部署");
+  await expect(page.getByRole("alert").filter({ hasText: "Executor 部署" })).toBeVisible();
   await expect(kaliCard.getByText("FAILED", { exact: true })).toBeVisible();
   await kaliCard.getByRole("button", { name: "查看部署操作历史" }).click();
   await expect(kaliCard.locator(".tool-version-history")).toContainText("INSTALL_FAILED");

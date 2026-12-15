@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -231,7 +232,10 @@ func TestPostgres18WorkerOSProcessKillExpiresLease(t *testing.T) {
 	crashedID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	hostname := "worker-node-os-kill"
-	command := exec.Command(os.Args[0], "-test.run=^TestWorkerProcessCrashHelper$")
+	command := exec.Command(os.Args[0], "-test.v", "-test.run=^TestWorkerProcessCrashHelper$")
+	var childOutput bytes.Buffer
+	command.Stdout = &childOutput
+	command.Stderr = &childOutput
 	command.Env = append(os.Environ(),
 		"GQ_WORKER_PROCESS_HELPER=1",
 		"GQ_TEST_DATABASE_URL="+databaseURL,
@@ -258,7 +262,12 @@ func TestPostgres18WorkerOSProcessKillExpiresLease(t *testing.T) {
 		if registered { break }
 		time.Sleep(25*time.Millisecond)
 	}
-	if !registered { t.Fatal("child Worker process did not register a healthy lease") }
+	if !registered {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		command.Process = nil
+		t.Fatalf("child Worker process did not register a healthy lease; child output: %s", childOutput.String())
+	}
 	if err := command.Process.Kill(); err != nil { t.Fatalf("kill Worker OS process: %v", err) }
 	if err := command.Wait(); err == nil { t.Fatal("killed Worker child process exited without a signal error") }
 	command.Process = nil
