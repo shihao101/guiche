@@ -229,6 +229,7 @@ func inspectTLSConnection(state *tls.ConnectionState) map[string]any {
 		add("TLS_CERTIFICATE_CHAIN_UNVERIFIED", "The client did not report a verified certificate chain for this TLS connection.")
 	}
 	if len(state.PeerCertificates) == 0 {
+		result["observations"] = observations
 		return result
 	}
 	certificate := state.PeerCertificates[0]
@@ -279,6 +280,7 @@ func inspectTLSConnection(state *tls.ConnectionState) map[string]any {
 		"dns_and_ip_sans": subjectAltNames,
 		"san_count": len(certificate.DNSNames) + len(certificate.IPAddresses),
 	}
+	result["observations"] = observations
 	return result
 }
 
