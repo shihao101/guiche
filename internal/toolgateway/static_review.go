@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -243,26 +244,203 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]string, 0, len(archive.File))
+	entries := make([]string, 0, min(len(archive.File), 2000))
 	signals := map[string]bool{}
+	securityObservations := make([]map[string]string, 0)
+	manifestFormat, networkConfigFormat := "NOT_FOUND", "NOT_FOUND"
 	for _, file := range archive.File {
 		name := filepath.ToSlash(file.Name)
-		entries = append(entries, name)
+		if len(entries) < 2000 { entries = append(entries, name) }
 		lower := strings.ToLower(name)
 		for _, key := range []string{"androidmanifest.xml", "classes.dex", "network_security_config", "embedded.mobileprovision", "payload/", "privacyinfo.xcprivacy", ".entitlements"} {
-			if strings.Contains(lower, key) {
-				signals[key] = true
+			if strings.Contains(lower, key) { signals[key] = true }
+		}
+		base := strings.ToLower(filepath.Base(name))
+		if base == "androidmanifest.xml" || base == "info.plist" {
+			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			if readErr == nil {
+				if base == "androidmanifest.xml" {
+					manifestFormat = "BINARY_OR_UNSUPPORTED"
+					if observations, ok := inspectAndroidManifestXML(raw); ok {
+						manifestFormat = "XML"
+						securityObservations = append(securityObservations, observations...)
+					}
+				} else if observations, ok := inspectIOSInfoPlistXML(raw); ok {
+					manifestFormat = "XML_PLIST"
+					securityObservations = append(securityObservations, observations...)
+				}
+			}
+		}
+		if strings.Contains(lower, "network_security_config") && strings.HasSuffix(lower, ".xml") {
+			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			if readErr == nil {
+				networkConfigFormat = "BINARY_OR_UNSUPPORTED"
+				if observations, ok := inspectAndroidNetworkSecurityConfigXML(raw); ok {
+					networkConfigFormat = "XML"
+					securityObservations = append(securityObservations, observations...)
+				}
 			}
 		}
 	}
-	if len(entries) == 0 {
-		return nil, errors.New("empty mobile archive")
-	}
+	if len(archive.File) == 0 { return nil, errors.New("empty mobile archive") }
 	return map[string]any{
-		"status": "PACKAGE_INDEXED", "entry_count": len(entries),
-		"static_markers": signals, "entry_names": entries[:min(len(entries), 120)],
-		"limitations": []string{"Binary Android/iOS manifests are not fully decoded by this static indexer.", "No device/emulator execution or dynamic instrumentation was performed."},
+		"status": "PACKAGE_INDEXED", "entry_count": len(archive.File),
+		"static_markers": signals, "entry_names": entries,
+		"manifest_format": manifestFormat, "network_security_config_format": networkConfigFormat,
+		"security_observations": securityObservations[:min(len(securityObservations), 200)],
+		"limitations": []string{
+			"Binary Android XML and binary iOS plist formats are indexed but not decoded by this lightweight static parser.",
+			"Only bounded XML metadata from AndroidManifest.xml, network_security_config.xml and Info.plist is inspected.",
+			"No device/emulator execution, dynamic instrumentation, certificate pinning bypass or runtime network testing was performed.",
+		},
 	}, nil
+}
+
+// readMobileArchiveEntry reads only small metadata entries. Large or malformed
+// archive members are skipped rather than expanded into unbounded memory.
+func readMobileArchiveEntry(file *zip.File, limit int64) ([]byte, error) {
+	if file == nil || file.UncompressedSize64 > uint64(limit) { return nil, errors.New("mobile metadata entry exceeds size limit") }
+	reader, err := file.Open()
+	if err != nil { return nil, err }
+	defer reader.Close()
+	raw, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil || int64(len(raw)) > limit { return nil, errors.New("mobile metadata entry is unreadable or oversized") }
+	return raw, nil
+}
+
+func inspectAndroidManifestXML(raw []byte) ([]map[string]string, bool) {
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	observations := make([]map[string]string, 0)
+	add := func(code, path, detail string) {
+		observations = append(observations, map[string]string{"code": code, "path": path, "observation": detail})
+	}
+	parsedRoot := false
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF { break }
+		if err != nil { return nil, false }
+		start, ok := token.(xml.StartElement)
+		if !ok { continue }
+		if start.Name.Local == "manifest" { parsedRoot = true }
+		attributes := make(map[string]string, len(start.Attr))
+		for _, attribute := range start.Attr { attributes[attribute.Name.Local] = attribute.Value }
+		switch start.Name.Local {
+		case "application":
+			if strings.EqualFold(attributes["debuggable"], "true") {
+				add("ANDROID_DEBUGGABLE_ENABLED", "application.debuggable", "Android application manifest explicitly enables debuggable mode.")
+			}
+			if strings.EqualFold(attributes["usesCleartextTraffic"], "true") {
+				add("ANDROID_CLEARTEXT_TRAFFIC_ENABLED", "application.usesCleartextTraffic", "Android application manifest explicitly permits cleartext network traffic.")
+			}
+		case "activity", "activity-alias", "service", "receiver", "provider":
+			if strings.EqualFold(attributes["exported"], "true") && strings.TrimSpace(attributes["permission"]) == "" {
+				add("ANDROID_EXPORTED_COMPONENT_WITHOUT_PERMISSION", start.Name.Local, "An exported Android component does not declare a component-level permission; review effective access controls and intent filters.")
+			}
+		case "uses-permission", "uses-permission-sdk-23":
+			permission := strings.TrimSpace(attributes["name"])
+			if permission != "" && isSensitiveAndroidPermission(permission) {
+				add("ANDROID_SENSITIVE_PERMISSION_DECLARED", "uses-permission."+permission, "The package declares a sensitive Android permission; verify that the feature requires it and requests it at runtime appropriately.")
+			}
+		}
+	}
+	return observations, parsedRoot
+}
+
+func inspectAndroidNetworkSecurityConfigXML(raw []byte) ([]map[string]string, bool) {
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	observations := make([]map[string]string, 0)
+	parsedRoot := false
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF { break }
+		if err != nil { return nil, false }
+		start, ok := token.(xml.StartElement)
+		if !ok { continue }
+		if start.Name.Local == "network-security-config" { parsedRoot = true }
+		attributes := make(map[string]string, len(start.Attr))
+		for _, attribute := range start.Attr { attributes[attribute.Name.Local] = attribute.Value }
+		if (start.Name.Local == "base-config" || start.Name.Local == "domain-config") &&
+			strings.EqualFold(attributes["cleartextTrafficPermitted"], "true") {
+			observations = append(observations, map[string]string{
+				"code": "ANDROID_NETWORK_CONFIG_CLEARTEXT_ENABLED", "path": start.Name.Local,
+				"observation": "Android network security configuration explicitly permits cleartext traffic for this configuration scope.",
+			})
+		}
+		if start.Name.Local == "certificates" && strings.EqualFold(attributes["src"], "user") {
+			observations = append(observations, map[string]string{
+				"code": "ANDROID_USER_CA_TRUST_CONFIGURED", "path": "trust-anchors.certificates",
+				"observation": "Android network security configuration trusts user-installed certificate authorities in this scope; verify intended release behavior.",
+			})
+		}
+	}
+	return observations, parsedRoot
+}
+
+func inspectIOSInfoPlistXML(raw []byte) ([]map[string]string, bool) {
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	observations := make([]map[string]string, 0)
+	parsedPlist := false
+	var pendingKey string
+	var keyPath []string
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF { break }
+		if err != nil { return nil, false }
+		switch item := token.(type) {
+		case xml.StartElement:
+			if item.Name.Local == "plist" { parsedPlist = true }
+			if item.Name.Local == "dict" { keyPath = append(keyPath, pendingKey); pendingKey = "" }
+		case xml.EndElement:
+			if item.Name.Local == "dict" && len(keyPath) > 0 { keyPath = keyPath[:len(keyPath)-1] }
+		case xml.CharData:
+			value := strings.TrimSpace(string(item))
+			if value == "" { continue }
+			if pendingKey == "" {
+				// A key element is the only text node immediately following a <key> start.
+				continue
+			}
+		}
+	}
+	// Parse the common ATS boolean keys using XML tokens without interpreting
+	// arbitrary plist values as executable configuration.
+	decoder = xml.NewDecoder(bytes.NewReader(raw))
+	var currentKey string
+	inATS := false
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF { break }
+		if err != nil { return nil, false }
+		switch item := token.(type) {
+		case xml.StartElement:
+			if item.Name.Local == "key" { continue }
+			if item.Name.Local == "true" && currentKey != "" {
+				code := ""
+				if currentKey == "NSAllowsArbitraryLoads" && inATS { code = "IOS_ATS_ARBITRARY_LOADS_ENABLED" }
+				if currentKey == "NSAllowsArbitraryLoadsInWebContent" && inATS { code = "IOS_ATS_WEB_CONTENT_ARBITRARY_LOADS_ENABLED" }
+				if code != "" {
+					observations = append(observations, map[string]string{"code": code, "path": "NSAppTransportSecurity."+currentKey, "observation": "iOS App Transport Security XML configuration explicitly enables arbitrary loads; review exceptions and intended scope."})
+				}
+			}
+		case xml.CharData:
+			value := strings.TrimSpace(string(item))
+			if value == "NSAppTransportSecurity" { inATS = true; currentKey = "" } else if value != "" && inATS { currentKey = value }
+		case xml.EndElement:
+			if item.Name.Local == "dict" { inATS = false; currentKey = "" }
+		}
+	}
+	return observations, parsedPlist
+}
+
+func isSensitiveAndroidPermission(permission string) bool {
+	upper := strings.ToUpper(permission)
+	for _, fragment := range []string{
+		"READ_SMS", "RECEIVE_SMS", "SEND_SMS", "READ_CONTACTS", "WRITE_CONTACTS",
+		"RECORD_AUDIO", "CAMERA", "READ_PHONE_STATE", "ACCESS_FINE_LOCATION",
+		"ACCESS_BACKGROUND_LOCATION", "READ_CALL_LOG", "WRITE_CALL_LOG",
+	} {
+		if strings.HasSuffix(upper, fragment) { return true }
+	}
+	return false
 }
 
 func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, error) {
