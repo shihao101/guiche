@@ -542,7 +542,7 @@
 
 ## 2026-12-15 DB-backed multi-Agent browser E2E expansion
 
-- [x] Add a dedicated API_EVIDENCE_REVIEWER profile whose immutable capability allowlist is a subset of API_SECURITY_SPECIALIST, allowing real parent-to-child delegation without broadening the parent's authority.
+- [x] Add a dedicated API_EVIDENCE_REVIEWER profile whose capability allowlist is limited to `api.schema_review`, matching the parent's immutable Task-scoped capability set so delegation cannot broaden the parent's authority.
 - [x] Extend the loopback-only deterministic Ollama fixture to have the parent Agent independently invoke the approved API schema capability, delegate a second review to API_EVIDENCE_REVIEWER, and have the child Agent invoke the same bounded read-only capability.
 - [x] Child Agent sends an Evidence-reference-only RESULT_READY message to its related parent; parent receives and acknowledges it through the PostgreSQL mailbox.
 - [x] Extend the real API + PostgreSQL + Worker Playwright flow to assert completed delegation, child Agent Run, delivered RESULT_READY message and ACKNOWLEDGED state.
