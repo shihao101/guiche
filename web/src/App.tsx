@@ -6,6 +6,7 @@ import type { ProjectWorkspaceView } from "./projects/ProjectWorkspace";
 import { ModelProviderSettings } from "./models/ModelProviderSettings";
 import { AgentConsole } from "./agent-console/AgentConsole";
 import { WorkerFleetPanel } from "./admin/WorkerFleetPanel";
+import { ToolCapabilityCatalog } from "./admin/ToolCapabilityCatalog";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
@@ -153,7 +154,7 @@ function Dashboard() {
           ) : activePage === "系统管理" ? (
             <WorkerFleetPanel />
           ) : activePage === "工具与能力" ? (
-            <PendingFeaturePage title={activePage} />
+            <ToolCapabilityCatalog />
           ) : (
             <>
           <section className="welcome-block">
