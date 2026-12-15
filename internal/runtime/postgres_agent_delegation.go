@@ -45,7 +45,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	var parentStartedAt time.Time
 	err = tx.QueryRow(ctx, `
 		SELECT agent.status,task.status,run.status,parent_profile.name,task.domain,
-		       agent.capability_snapshot,task.target_refs,task.engagement_id::text,COALESCE(agent.started_at,NOW())
+		       agent.capability_snapshot,task.target_refs,COALESCE(task.engagement_id::text,''),COALESCE(agent.started_at,NOW())
 		FROM agent_runs agent
 		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
 		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
@@ -309,7 +309,7 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	var priority int
 	var contextRefsJSON []byte
 	err = tx.QueryRow(ctx, `
-		SELECT task.status,agent.status,run.status,task.engagement_id::text,
+		SELECT task.status,agent.status,run.status,COALESCE(task.engagement_id::text,''),
 		       COALESCE(task.command_id::text,''),COALESCE(task.plan_revision_id::text,''),
 		       COALESCE(task.domain,''),task.priority,delegation.context_references
 		FROM tasks task
@@ -519,20 +519,14 @@ func scanAgentDelegation(row pgx.Row) (AgentDelegation, error) {
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("scan Agent delegation: %w", err)
 	}
-	for raw, destination := range map[string]any{
-		string(capabilities): &item.RequiredCapabilities,
-		string(targets): &item.TargetRefs,
-		string(dependencies): &item.DependencyTaskIDs,
-		string(contextRefs): &item.ContextReferences,
-		string(expected): &item.ExpectedOutput,
-		string(budget): &item.ProposedBudget,
-		string(result): &item.ResultSummary,
-		string(criteria): &item.CompletionCriteria,
-	} {
-		if err := json.Unmarshal([]byte(raw), destination); err != nil {
-			return AgentDelegation{}, fmt.Errorf("decode Agent delegation field: %w", err)
-		}
-	}
+	if err := json.Unmarshal(capabilities, &item.RequiredCapabilities); err != nil { return AgentDelegation{}, err }
+	if err := json.Unmarshal(targets, &item.TargetRefs); err != nil { return AgentDelegation{}, err }
+	if err := json.Unmarshal(dependencies, &item.DependencyTaskIDs); err != nil { return AgentDelegation{}, err }
+	if err := json.Unmarshal(contextRefs, &item.ContextReferences); err != nil { return AgentDelegation{}, err }
+	if err := json.Unmarshal(expected, &item.ExpectedOutput); err != nil { return AgentDelegation{}, err }
+	if err := json.Unmarshal(budget, &item.ProposedBudget); err != nil { return AgentDelegation{}, err }
+	if err := json.Unmarshal(result, &item.ResultSummary); err != nil { return AgentDelegation{}, err }
+	if err := json.Unmarshal(criteria, &item.CompletionCriteria); err != nil { return AgentDelegation{}, err }
 	item.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
 	if acceptedAt != nil { item.AcceptedAt = acceptedAt.UTC().Format(time.RFC3339Nano) }
 	if completedAt != nil { item.CompletedAt = completedAt.UTC().Format(time.RFC3339Nano) }
