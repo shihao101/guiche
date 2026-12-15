@@ -1,0 +1,226 @@
+package skillruntime
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shihao101/guiche/internal/identity"
+)
+
+var (
+	ErrSkillNotFound = errors.New("Skill not found")
+	ErrSkillInvalid = errors.New("Skill document is invalid")
+	ErrSkillConflict = errors.New("Skill name or version already exists")
+	ErrSkillState = errors.New("Skill state transition is invalid")
+)
+
+type AdminItem struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	Domain string `json:"domain"`
+	Description string `json:"description"`
+	SourceType string `json:"source_type"`
+	TrustLevel string `json:"trust_level"`
+	Status string `json:"status"`
+	Version string `json:"version"`
+	ValidatorStatus string `json:"validator_status"`
+	ContentHash string `json:"content_hash"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type Admin struct { pool *pgxpool.Pool }
+
+func NewAdmin(pool *pgxpool.Pool) (*Admin,error) {
+	if pool == nil { return nil, errors.New("Skill administration requires PostgreSQL") }
+	return &Admin{pool:pool},nil
+}
+
+func (a *Admin) List(ctx context.Context) ([]AdminItem,error) {
+	rows,err:=a.pool.Query(ctx,`
+		SELECT s.id::text,s.name,s.domain,s.description,s.source_type,s.trust_level,s.status,
+		       COALESCE(v.version,''),COALESCE(v.validator_status,''),COALESCE(v.content_hash,''),
+		       s.created_at,s.updated_at
+		FROM skills s LEFT JOIN skill_versions v ON v.id=s.current_version_id
+		ORDER BY s.domain,s.name
+	`)
+	if err!=nil{return nil,fmt.Errorf("list managed Skills: %w",err)}
+	defer rows.Close()
+	items:=make([]AdminItem,0)
+	for rows.Next(){var item AdminItem
+		if err:=rows.Scan(&item.ID,&item.Name,&item.Domain,&item.Description,&item.SourceType,&item.TrustLevel,&item.Status,&item.Version,&item.ValidatorStatus,&item.ContentHash,&item.CreatedAt,&item.UpdatedAt);err!=nil{return nil,fmt.Errorf("scan managed Skill: %w",err)}
+		items=append(items,item)
+	}
+	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate managed Skills: %w",err)}
+	return items,nil
+}
+
+// Import validates a complete SKILL.md document before persisting an immutable,
+// content-addressed version. Imported guidance starts disabled until an operator
+// explicitly activates it; Skill text never grants Tool or Policy permissions.
+func (a *Admin) Import(ctx context.Context, raw []byte) (AdminItem,error) {
+	skill,err:=ParseSkillDocument(raw)
+	if err!=nil{return AdminItem{},fmt.Errorf("%w: %v",ErrSkillInvalid,err)}
+	builtin,err:=NewBuiltinRegistry();if err!=nil{return AdminItem{},err}
+	if _,exists:=builtin.skills[skill.Name];exists{return AdminItem{},ErrSkillConflict}
+	versionID,err:=identity.NewUUID();if err!=nil{return AdminItem{},err}
+	hash:=contentHash(raw)
+	manifest,err:=json.Marshal(map[string]string{"name":skill.Name,"description":skill.Description,"domain":skill.Domain,"capability":skill.Capability,"version":skill.Version})
+	if err!=nil{return AdminItem{},err}
+	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return AdminItem{},fmt.Errorf("begin Skill import: %w",err)}
+	defer func(){_ = tx.Rollback(ctx)}()
+
+	var skillID,sourceType string
+	err=tx.QueryRow(ctx,`SELECT id::text,source_type FROM skills WHERE name=$1 FOR UPDATE`,skill.Name).Scan(&skillID,&sourceType)
+	if errors.Is(err,pgx.ErrNoRows) {
+		skillID,err=identity.NewUUID();if err!=nil{return AdminItem{},err}
+		_,err=tx.Exec(ctx,`INSERT INTO skills(id,name,domain,description,source_type,trust_level,status)
+			VALUES($1,$2,$3,$4,'USER_GLOBAL','T3','DISABLED')`,skillID,skill.Name,skill.Domain,skill.Description)
+		if err!=nil {
+			if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
+			return AdminItem{},fmt.Errorf("create managed Skill: %w",err)
+		}
+	} else if err!=nil {
+		return AdminItem{},fmt.Errorf("lock Skill name for version import: %w",err)
+	} else if sourceType!="USER_GLOBAL" {
+		return AdminItem{},ErrSkillConflict
+	}
+
+	_,err=tx.Exec(ctx,`INSERT INTO skill_versions(id,skill_id,version,content_hash,manifest,directory_key,validator_status,validation_report,content)
+		VALUES($1,$2,$3,$4,$5::jsonb,$6,'VALID',$7::jsonb,$8)`,versionID,skillID,skill.Version,hash,string(manifest),"db://skill-version/"+versionID,`{"status":"VALID","checks":["front_matter","domain","capability","size","utf8"]}`,raw)
+	if err!=nil {
+		if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
+		return AdminItem{},fmt.Errorf("persist immutable Skill version: %w",err)
+	}
+	_,err=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,domain=$3,description=$4,status='DISABLED',updated_at=NOW() WHERE id=$1`,skillID,versionID,skill.Domain,skill.Description)
+	if err!=nil{return AdminItem{},fmt.Errorf("set current Skill version: %w",err)}
+	if err:=tx.Commit(ctx);err!=nil{return AdminItem{},fmt.Errorf("commit Skill import: %w",err)}
+	return AdminItem{ID:skillID,Name:skill.Name,Domain:skill.Domain,Description:skill.Description,SourceType:"USER_GLOBAL",TrustLevel:"T3",Status:"DISABLED",Version:skill.Version,ValidatorStatus:"VALID",ContentHash:hash,CreatedAt:time.Now().UTC(),UpdatedAt:time.Now().UTC()},nil
+}
+
+func (a *Admin) SetEnabled(ctx context.Context,id string,enabled bool) error {
+	status:="DISABLED";if enabled{status="ACTIVE"}
+	tag,err:=a.pool.Exec(ctx,`UPDATE skills s SET status=$2,updated_at=NOW()
+		WHERE s.id=$1 AND s.source_type <> 'BUILTIN'
+		  AND EXISTS(SELECT 1 FROM skill_versions v WHERE v.id=s.current_version_id AND v.validator_status='VALID')`,id,status)
+	if err!=nil{return fmt.Errorf("change managed Skill state: %w",err)}
+	if tag.RowsAffected()==0 {
+		var exists bool
+		if err:=a.pool.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM skills WHERE id=$1)`,id).Scan(&exists);err!=nil{return err}
+		if !exists{return ErrSkillNotFound}
+		return ErrSkillState
+	}
+	return nil
+}
+
+// ParseSkillDocument exposes the exact same strict parser used for embedded Skills.
+func ParseSkillDocument(raw []byte) (Skill,error) { return parseSkill("uploaded/SKILL.md",raw) }
+
+func contentHash(raw []byte) string { sum:=sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
+
+type AdminVersion struct {
+	ID string `json:"id"`
+	Version string `json:"version"`
+	ValidatorStatus string `json:"validator_status"`
+	ContentHash string `json:"content_hash"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (a *Admin) ListVersions(ctx context.Context,skillID string) ([]AdminVersion,error) {
+	var exists bool
+	if err:=a.pool.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM skills WHERE id=$1)`,skillID).Scan(&exists);err!=nil{return nil,err}
+	if !exists{return nil,ErrSkillNotFound}
+	rows,err:=a.pool.Query(ctx,`SELECT id::text,version,validator_status,content_hash,created_at FROM skill_versions WHERE skill_id=$1 ORDER BY created_at DESC,version DESC`,skillID)
+	if err!=nil{return nil,fmt.Errorf("list Skill versions: %w",err)}
+	defer rows.Close()
+	items:=make([]AdminVersion,0)
+	for rows.Next(){var item AdminVersion
+		if err:=rows.Scan(&item.ID,&item.Version,&item.ValidatorStatus,&item.ContentHash,&item.CreatedAt);err!=nil{return nil,fmt.Errorf("scan Skill version: %w",err)}
+		items=append(items,item)
+	}
+	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate Skill versions: %w",err)}
+	return items,nil
+}
+
+// SetCurrentVersion rolls back or selects an immutable, validated version. Every
+// version switch disables the Skill so an operator must explicitly re-enable it.
+func (a *Admin) SetCurrentVersion(ctx context.Context,skillID,versionID string) error {
+	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return err}
+	defer func(){_ = tx.Rollback(ctx)}()
+	var sourceType string
+	err=tx.QueryRow(ctx,`SELECT source_type FROM skills WHERE id=$1 FOR UPDATE`,skillID).Scan(&sourceType)
+	if errors.Is(err,pgx.ErrNoRows){return ErrSkillNotFound}
+	if err!=nil{return fmt.Errorf("lock Skill for version switch: %w",err)}
+	if sourceType!="USER_GLOBAL"{return ErrSkillState}
+	var valid bool
+	err=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM skill_versions WHERE id=$1 AND skill_id=$2 AND validator_status='VALID')`,versionID,skillID).Scan(&valid)
+	if err!=nil{return err}
+	if !valid{return ErrSkillState}
+	if _,err:=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,status='DISABLED',updated_at=NOW() WHERE id=$1`,skillID,versionID);err!=nil{return fmt.Errorf("switch Skill current version: %w",err)}
+	if err:=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit Skill version switch: %w",err)}
+	return nil
+}
+
+
+type AgentProfileAdminItem struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	Domain string `json:"domain"`
+	AllowedSkills []string `json:"allowed_skills"`
+}
+
+func (a *Admin) ListAgentProfiles(ctx context.Context) ([]AgentProfileAdminItem,error) {
+	rows,err:=a.pool.Query(ctx,`SELECT id::text,name,domain,allowed_skills FROM agent_profiles WHERE project_id IS NULL AND is_dynamic=FALSE ORDER BY domain,name`)
+	if err!=nil{return nil,fmt.Errorf("list base Agent Profiles: %w",err)}
+	defer rows.Close()
+	items:=make([]AgentProfileAdminItem,0)
+	for rows.Next(){var item AgentProfileAdminItem;var raw []byte
+		if err:=rows.Scan(&item.ID,&item.Name,&item.Domain,&raw);err!=nil{return nil,fmt.Errorf("scan Agent Profile Skill allowlist: %w",err)}
+		if err:=json.Unmarshal(raw,&item.AllowedSkills);err!=nil{return nil,fmt.Errorf("decode Agent Profile Skill allowlist: %w",err)}
+		items=append(items,item)
+	}
+	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate Agent Profiles: %w",err)}
+	return items,nil
+}
+
+func (a *Admin) SetAgentProfileSkills(ctx context.Context,profileID string,names []string) error {
+	if len(names)>maxSkillsPerAgent{return ErrSkillState}
+	builtin,err:=NewBuiltinRegistry();if err!=nil{return err}
+	available:=make(map[string]Skill,len(builtin.skills))
+	for name,skill:=range builtin.skills{available[name]=skill}
+	rows,err:=a.pool.Query(ctx,`SELECT s.name,s.domain,v.content FROM skills s JOIN skill_versions v ON v.id=s.current_version_id WHERE s.source_type='USER_GLOBAL' AND s.status='ACTIVE' AND v.validator_status='VALID'`)
+	if err!=nil{return fmt.Errorf("load active Skill allowlist candidates: %w",err)}
+	for rows.Next(){var name,domain string;var raw []byte
+		if err:=rows.Scan(&name,&domain,&raw);err!=nil{rows.Close();return err}
+		skill,parseErr:=parseSkill("postgres://managed-skill/"+name,raw)
+		if parseErr!=nil{rows.Close();return fmt.Errorf("validate active Skill %q: %w",name,parseErr)}
+		if skill.Name!=name||skill.Domain!=strings.ToUpper(domain){rows.Close();return fmt.Errorf("managed Skill %q metadata mismatch",name)}
+		available[name]=skill
+	}
+	if err:=rows.Err();err!=nil{rows.Close();return err};rows.Close()
+	normalized:=make([]string,0,len(names));seen:=make(map[string]struct{},len(names))
+	for _,name:=range names{name=strings.TrimSpace(name);if name==""{return ErrSkillState};if _,ok:=seen[name];ok{return ErrSkillState};seen[name]=struct{}{};normalized=append(normalized,name)}
+	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return err}
+	defer func(){_ = tx.Rollback(ctx)}()
+	var domain string
+	var requestedRaw []byte
+	err=tx.QueryRow(ctx,`SELECT domain,requested_capabilities FROM agent_profiles WHERE id=$1 AND project_id IS NULL AND is_dynamic=FALSE FOR UPDATE`,profileID).Scan(&domain,&requestedRaw)
+	if errors.Is(err,pgx.ErrNoRows){return ErrSkillNotFound};if err!=nil{return err}
+	domain=strings.ToUpper(domain)
+	var requested []string
+	if err:=json.Unmarshal(requestedRaw,&requested);err!=nil{return fmt.Errorf("decode Agent Profile requested Capabilities: %w",err)}
+	requestedSet:=make(map[string]struct{},len(requested));for _,capability:=range requested{requestedSet[capability]=struct{}{}}
+	for _,name:=range normalized{skill,ok:=available[name];if !ok{return fmt.Errorf("%w: unknown or disabled Skill %q",ErrSkillState,name)};if skill.Domain!="GENERAL"&&skill.Domain!=domain{return fmt.Errorf("%w: Skill %q domain %s does not match profile %s",ErrSkillState,name,skill.Domain,domain)};if _,ok:=requestedSet[skill.Capability];!ok{return fmt.Errorf("%w: Skill %q requires Capability %q not requested by Profile",ErrSkillState,name,skill.Capability)}}
+	raw,err:=json.Marshal(normalized);if err!=nil{return err}
+	if _,err:=tx.Exec(ctx,`UPDATE agent_profiles SET allowed_skills=$2::jsonb,updated_at=NOW() WHERE id=$1`,profileID,string(raw));err!=nil{return fmt.Errorf("update Agent Profile Skill allowlist: %w",err)}
+	if err:=tx.Commit(ctx);err!=nil{return fmt.Errorf("commit Agent Profile Skill allowlist: %w",err)}
+	return nil
+}

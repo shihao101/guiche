@@ -262,3 +262,42 @@
 - [x] Capability Catalog 查询别名修复提交 `b24e1391e4ad1b3cae3b43da8ea5c54fd00ec3df` 与 PG18 Capability → Tool Version → Handler 映射断言由 Run #1126（提交 `2d2c79cfdc0e08df3f8085af0ed838ceb0d44355`）验证通过；Go / Python / Web（Playwright）/ PostgreSQL 18 四个 Job 全部成功。
 - [ ] 多主机长时间负载、真实进程 kill -9 / 网络分区 / PostgreSQL failover 故障注入尚未完成；当前 PG 测试验证了登记租约恢复和既有 Runtime Run / Task Lease fencing，不等于生产容量测试。
 - [ ] 浏览器 E2E 目前对 HTTP API 使用 Playwright route mock；尚未完成浏览器通过真实 API + PostgreSQL + 真实登录/授权数据的端到端系统验收。
+
+
+## 2026-12-15 追加研发记录：多主机 Worker 故障注入、真实 API E2E、Skill / Tool 管理
+
+### 本阶段实现
+- [x] Migration 000034 为 Skill Version 增加 BYTEA 内容存储和 20 KiB 数据库约束；历史 Migration 不修改。
+- [x] 新增 PostgreSQL Skill Admin：严格复用 Skill Runtime Front Matter / Domain / Capability / UTF-8 / 大小校验，导入内容以 SHA-256 标识并保存不可变版本。
+- [x] 用户导入 Skill 默认 DISABLED；平台管理员可在 CSRF + RBAC 校验后启用/停用。Skill 指导仍受 Agent Profile allowlist、Task Capability 与 Tool Gateway 约束。
+- [x] 新增 Skill 管理 API 与 Web UI：导入、校验、版本元数据、内容哈希、启停。
+- [x] 新增 Tool Inventory API / UI：读取 Tool、OCI Image Reference / Digest、Tool Version、Effect / Risk；支持 Tool 启停和 Tool Version ACTIVE / DISABLED / RETIRED 生命周期操作。
+- [x] Tool Version 激活在 PostgreSQL 事务中退役同一 Tool 的旧活动版本，并锁定 Tool 父行串行化版本切换。
+- [x] 增加 PostgreSQL 18 Skill 导入/重复冲突/非法文档/启停集成测试，以及 Tool Inventory / Tool Version 状态转换集成测试。
+- [x] 增加多主机 Worker 故障注入：模拟一台主机进程无 graceful stop 后租约过期，验证另一台实例保持 HEALTHY、故障实例 STALE、新进程以新 ID 恢复；并通过 PostgreSQL-backed Supervisor 注入 Worker loop crash，验证 RESTARTING、restart_count 和 graceful STOPPED。
+- [x] 增加测试环境专用 CAPTCHA 固定答案开关，仅在 GQ_ENV=test 时由 API 读取 GQ_TEST_CAPTCHA_ANSWER；测试仍使用真实 CAPTCHA challenge / image / one-time consumption / PostgreSQL Session。
+- [x] Playwright Web Job 增加 PostgreSQL 18、Migration、受限测试管理员初始化和真实 Go API 服务；Vite 将浏览器 API 请求代理至真实 Go API。
+- [x] 增加真实浏览器登录、真实数据库 Skill 导入/启停、Tool/Capability 目录读取、真实登出 E2E。原有 Mock UI 测试保留用于前端错误态与交互覆盖。
+
+### 明确验收边界
+- “多主机故障注入”覆盖 PostgreSQL 租约过期、存活 Peer、替换进程和 Supervisor loop crash；尚不等同于真实云主机 kill -9、网络分区、PostgreSQL 主备切换或跨机房长期压测。
+- 真实 API E2E 使用独立 PostgreSQL 18 与真实 Go API；测试 CAPTCHA 固定答案只用于 GQ_ENV=test，生产/开发默认仍生成随机 CAPTCHA。
+- Tool 管理目前覆盖数据库 Tool 开关和已登记版本状态；尚未接通从镜像仓库拉取、签名验证、Kali 节点安装、Digest 运行态探测和回滚的完整 Executor 安装流水线。
+- Skill 当前支持全局用户导入和启停；项目级 Skill Binding、版本升级/回滚、审核工作流与 Agent Runtime 动态热加载仍待实现。
+- 本阶段没有进行最终安全加固；安全审计仍留在最后阶段。
+
+### Skill Runtime 接通补充
+- 用户导入的 ACTIVE Skill Version 现在由 Agent Worker 在每个 Task 开始前从 PostgreSQL 刷新，不需要重启 Worker 才能看到启停/版本切换。
+- Skill 文档仍必须同时满足 Agent Profile 的领域、Skill allowlist 和 Profile 请求的 Capability；Task 没有声明该 Capability 时不会注入 Skill。
+- Skill 被停用后，Runtime 会从活动 Skill 集合移除它；若 Profile 仍保留该名称，只跳过指导文本，不因此使 Task 失败。
+- 管理 API 支持基础 Agent Profile Skill allowlist 查看/编辑，校验最多 8 项、Skill 状态、领域匹配和 Profile Capability 匹配；项目级动态 Profile 继承基础 Profile。
+- Skill 版本升级后自动切换为当前版本并禁用；回滚也会禁用，必须重新人工启用。
+
+## 2026-12-15 Tool Version 历史管理补齐
+
+- [x] 新增受管理权限保护的 `GET /api/v1/admin/tools/{toolID}/versions`，返回单个 Tool 的完整不可变版本元数据历史；未知 Tool 返回 404。
+- [x] Tool 管理 UI 增加按 Tool 展开版本历史，可查看版本状态、OCI 引用/Digest、风险/效果分类，并对历史版本执行激活、停用、退役。
+- [x] Tool Version 状态变更后清除对应历史缓存并重新读取，避免 UI 保留过期状态。
+- [x] PostgreSQL 18 集成测试断言当前版本包含在完整历史列表；真实 Go API Playwright E2E 展开版本历史并检查渲染。
+- [ ] 本次新增提交的最新 HEAD Go / Web / PostgreSQL 18 Actions 结果待完成；本阶段不等同于 Tool 镜像下载、签名校验、Kali 安装、运行时健康探测和回滚流水线。
+

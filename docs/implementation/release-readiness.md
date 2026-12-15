@@ -9,19 +9,19 @@ Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由
 - [x] Go checks：格式化、Vet、Race 单测与构建通过研发分支 Run #1126。
 - [x] React + TypeScript：类型检查、生产构建和 Playwright Chromium UI E2E 通过研发分支 Run #1126。
 - [x] Python Executor 请求协议测试通过研发分支 Run #1126。
-- [x] PostgreSQL 18：33 组 Migration、Runtime 多轮 Agent、Worker Registry 生命周期、Capability Catalog 映射与报告生成/交付集成测试在独立 Schema 通过研发分支 Run #1126。
+- [x] PostgreSQL 18：34 组 Migration、Runtime 多轮 Agent、Worker Registry 生命周期、Capability Catalog 映射与报告生成/交付集成测试在独立 Schema 通过研发分支 Run #1126。
 - [ ] 用户目标 Linux 环境的服务安装、启动、重启、日志、健康检查和故障恢复通过验收。
 - [ ] 真实 Docker Daemon 与正式 Digest Kali 镜像通过启动、执行、超时、停止、清理与资源隔离测试。
 
 ## 产品与业务
 
-- [x] Playwright Chromium UI E2E：登录表单、图形验证码失败刷新、登录后导航、主题切换、Capability 目录搜索、Worker 状态展示和退出登录（API 使用 mock），Run #1079。\n- [ ] 浏览器通过真实 API + PostgreSQL + 持久化用户/授权数据的完整端到端流程通过 E2E。
+- [x] Playwright Chromium UI E2E：登录表单、图形验证码失败刷新、登录后导航、主题切换、Capability 目录搜索、Worker 状态展示和退出登录（API 使用 mock），Run #1079。\n- [x] 浏览器通过真实 API + PostgreSQL 18 + 持久化管理员用户完成登录、Skill 导入/启停/版本回滚、Agent Profile Skill 白名单、Tool 启停、Worker 查询和登出 E2E；Run #1204。
 - [ ] Workspace / Project / Engagement / Authorization / Asset / Task 从 UI 到数据库的全生命周期通过 E2E。
 - [ ] 六大领域（Web、API、Cloud、APP、小程序、LLM）分别具备实测能力、覆盖矩阵、证据和报告验收；当前仅有局部能力，不能打勾。
 - [ ] Orchestrator 使用真实模型完成动态计划、任务依赖、执行反馈、有界多轮决策、Agent 单 Task 内的 Evidence-driven 多轮决策和停止条件；Run 级全局 Coverage 自动触发新 Plan 尚未完成。
 - [ ] 固定基础 Agent 与动态专业 Agent 能根据任务创建/调度/终止，状态持久化并可恢复。
 - [x] 内置 Skill Registry 的 Front Matter、Profile allowlist、Domain/Capability 过滤与 Prompt 不可信上下文测试通过 CI #666。
-- [ ] 用户 Skill 的 ZIP 导入、审核、版本、激活/停用、Manifest/输入输出 Schema 和隔离执行通过测试。
+- [x] 用户 SKILL.md 导入、严格解析、不可变版本、启停、Agent Profile allowlist、Capability/domain 校验及 Agent Worker 每 Task 动态刷新通过 PostgreSQL 18 集成测试与真实 API 浏览器 E2E；Run #1204。\n- [ ] ZIP 导入、人工审核/审批、项目级 Skill Binding、版本审计留痕和隔离执行继续待完成。
 - [ ] Knowledge 信任等级、检索来源审计和 Memory 生命周期通过项目隔离测试。
 - [ ] 人工指令控制台仅允许 HUMAN_MESSAGE 创建控制轮次，并在 UI 中支持持续对话、暂停/继续/取消。
 
@@ -133,3 +133,44 @@ Agent 协作控制阶段提交 `4cd8b9d3428e94e88932cb212a9964ddf924316f` 已由
 - [ ] 多主机长时间压力、真实进程强杀、网络分区、PostgreSQL failover 和自动恢复验收。
 - [ ] 浏览器真实 API / DB / 用户授权端到端验收；当前 Playwright API 使用 mock。
 - 发布状态仍为 NOT READY；最终系统安全加固继续留在最后阶段。
+
+
+## 2026-12-15 新增阶段状态：Worker Fault Injection / Real API E2E / Skill & Tool Admin
+
+- PostgreSQL Migration：34 组。
+- Worker：多主机租约失效、替换进程和 PostgreSQL-backed Supervisor crash/restart 集成测试已加入。
+- Browser E2E：新增真实 Go API + PostgreSQL 18 登录、Skill 导入/启停、Tool / Capability 查询和登出流程；Mock 测试仅作为补充。
+- Skill Admin：全局导入、严格解析、不可变内容版本、SHA-256、默认禁用、启用/停用已实现。
+- Tool Admin：Tool 启停、Tool Version 状态切换和同一 Tool 活动版本互斥已实现。
+- 尚未完成：Kali 镜像拉取/签名/安装/运行时健康与回滚；项目级 Skill Binding、Skill 审核与热加载；真实物理主机 kill -9 / 网络分区 / PostgreSQL Failover；六领域完整实战能力；最终安全加固。
+- V1.0 总体验收状态仍为 NOT READY，不能将本阶段功能等同于完整产品验收。
+
+### Skill Runtime 最终接线说明
+- ACTIVE 的用户 Skill Version 已由 Agent Worker 每个 Task 前刷新加载；Profile allowlist 绑定和 Capability/domain 交叉校验已实现。
+- Skill disable/upgrade/rollback 会在下一次 Task 前反映到 Runtime；禁用 Skill 只移除指导，不会使 Profile 的 Task 因该 Skill 缺失而失败。
+- 仍待补齐 Skill 审核/审批与完整审计留痕、项目级 Skill 绑定，以及 Tool 镜像下载/签名/安装/回滚。
+
+## 2026-12-15 阶段验证结果：Run #1204
+
+- 分支：`integration/v1.0-consolidated`
+- 验证提交：`869856c748b903a261c41a618115925ef20566fd`
+- [x] Go checks：格式化、Vet、单元测试、构建通过。
+- [x] Python Executor 协议测试通过。
+- [x] PostgreSQL 18：34 组 Migration、Worker 多主机故障注入、Skill 版本/Runtime/Profile allowlist、Tool Inventory/Version 生命周期集成测试通过。
+- [x] Web：TypeScript、生产构建和 3 项 Playwright Chromium E2E 通过；其中 1 项真实 Go API + PostgreSQL 18 浏览器 E2E，2 项前端交互 Mock E2E。
+- [x] API 启动时 Go ServeMux 报告路由冲突已修复；当前 19 个 HTTP API Go 文件的 63 个路由模式静态冲突检查无歧义冲突。
+- [ ] V1.0 总体验收仍 NOT READY：Tool 镜像拉取/签名/安装/回滚、项目级 Skill Binding、真实主机 kill -9 / 网络分区 / PostgreSQL Failover、六领域完整实战能力、最终安全加固尚未完成。
+- Actions：<https://github.com/shihao101/guiche/actions/runs/49489359936>
+
+
+## 2026-12-15 Tool Version 历史管理
+
+- 已新增 Tool Version 历史读取 API 和前端展开视图；可以查看已登记历史版本的状态、OCI Image 引用/Digest、Effect/Risk，并对历史版本执行激活/停用/退役。
+- 新增 PostgreSQL 18 版本历史读取断言与真实 Go API 浏览器 E2E 展开断言。
+- 此功能仍只管理数据库中的 Tool 元数据与版本状态；并未声称完成 OCI 镜像拉取、签名验证、Kali 节点安装、运行态探测或自动回滚。
+- V1.0 总体发布门禁仍为 NOT READY，最终安全加固仍留在最后阶段。
+
+
+### 多主机故障注入扩展
+- 已增加独立 PostgreSQL Pool 故障场景：模拟某 Worker 主机数据库连接池断开、租约过期、旧实例标记 STALE，再通过新连接池和新 Worker ID 恢复；其他主机租约保持独立。
+- 本扩展已推送，等待最新 PostgreSQL 18 集成工作流复验；真实物理网络分区和 PostgreSQL Failover 仍不在该测试覆盖范围内。

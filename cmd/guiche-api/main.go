@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,6 +29,9 @@ import (
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
 	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/internal/dockerexec"
+	"github.com/shihao101/guiche/internal/tooldeployment"
+	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/reporting"
 )
@@ -93,12 +97,15 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	testCaptchaAnswer := ""
+	if cfg.Environment == "test" { testCaptchaAnswer = os.Getenv("GQ_TEST_CAPTCHA_ANSWER") }
 	authService, err := auth.NewService(authRepository, auth.ServiceConfig{
 		HMACKey:            cfg.AuthHMACKey,
 		CaptchaTTL:         2 * time.Minute,
 		CaptchaMaxAttempts: 5,
 		SessionTTL:         12 * time.Hour,
 		SessionIdleTimeout: 30 * time.Minute,
+		TestCaptchaAnswer: testCaptchaAnswer,
 	})
 	if err != nil {
 		return err
@@ -129,6 +136,20 @@ func run(logger *slog.Logger) error {
 	toolPolicy := policy.NewEngine("policy-v1", nil)
 	toolService, err := toolgateway.NewService(pool, evidenceService, toolPolicy, builtinTools)
 	if err != nil { return err }
+	skillAdmin, err := skillruntime.NewAdmin(pool)
+	if err != nil { return err }
+	toolAdminSocket := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_SOCKET"))
+	if toolAdminSocket == "" {
+		toolAdminSocket = "/run/guiche-executor-admin/admin.sock"
+	}
+	toolAdminClient, err := dockerexec.NewUnixToolAdminClient(toolAdminSocket)
+	if err != nil {
+		return fmt.Errorf("configure isolated Tool admin client: %w", err)
+	}
+	toolDeploymentService, err := tooldeployment.New(pool, toolAdminClient)
+	if err != nil {
+		return fmt.Errorf("initialize Tool deployment service: %w", err)
+	}
 
 	modelRepository, err := modelgateway.NewPostgresRepository(pool)
 	if err != nil {
@@ -186,7 +207,7 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, ToolDeployments: toolDeploymentService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {

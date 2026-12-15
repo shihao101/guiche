@@ -20,7 +20,7 @@ const (
 	csrfCookieName          = "gq_csrf"
 	captchaBindingCookie    = "gq_captcha_binding"
 	captchaBindingCookieTTL = 5 * time.Minute
-	maxAuthRequestBytes     = 16 << 10
+	maxAuthRequestBytes     = 24 << 10
 )
 
 type authRoutes struct {

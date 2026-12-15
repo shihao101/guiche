@@ -267,6 +267,12 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 
 	skillGuidance := ""
+	if w.skills != nil {
+		if refreshErr := w.skills.RefreshManagedSkills(ctx); refreshErr != nil {
+			_ = w.repository.FailTask(ctx, lease, "AGENT_SKILL_REFRESH_FAILED", refreshErr.Error())
+			return refreshErr
+		}
+	}
 	if len(taskContext.AllowedSkills) > 0 && w.skills == nil {
 		err := errors.New("Agent Profile declares Skills but Skill Runtime is unavailable")
 		_ = w.repository.FailTask(ctx, lease, "AGENT_SKILL_RUNTIME_UNAVAILABLE", err.Error())

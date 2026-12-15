@@ -81,7 +81,7 @@ jobs:
       - name: Resolve Go modules
         run: go mod tidy
       - name: Apply all migrations and verify database constraints
-        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/modelgateway ./internal/runtime ./internal/reporting
+        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/modelgateway ./internal/runtime ./internal/reporting ./internal/skillruntime ./internal/toolgateway
 
   python:
     name: Python protocol tests
@@ -98,9 +98,33 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   web:
-    name: Web checks
+    name: Web checks and real API browser E2E
     needs: go
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: guiche_e2e
+          POSTGRES_USER: guiche_e2e
+          POSTGRES_PASSWORD: guiche_e2e_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U guiche_e2e -d guiche_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      GQ_ENV: test
+      GQ_DATABASE_URL: postgres://guiche_e2e:guiche_e2e_password@127.0.0.1:5432/guiche_e2e?sslmode=disable
+      GQ_AUTH_HMAC_KEY: guiche-ci-e2e-auth-hmac-key-32-bytes-minimum
+      GQ_MODEL_ENCRYPTION_KEY_HEX: "3031323334353637383961626364656630313233343536373839616263646566"
+      GQ_TEST_CAPTCHA_ANSWER: E2E2E
+      GQ_E2E_USERNAME: e2e-admin
+      GQ_E2E_PASSWORD: e2e-password-strong-2026
+      GQ_PROJECT_STORAGE_ROOTS: /tmp/guiche-e2e-projects
+      GQ_HTTP_ADDR: 127.0.0.1:8080
     defaults:
       run:
         working-directory: web
@@ -111,6 +135,28 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "26.13.1"
+      - name: Set up Go for real API E2E
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.5"
+          cache: true
+      - name: Migrate and seed real PostgreSQL API
+        working-directory: .
+        run: |
+          mkdir -p /tmp/guiche-e2e-projects
+          go run ./cmd/guiche-migrate
+          go run ./cmd/guiche-e2e-seed
+      - name: Start real Go API
+        working-directory: .
+        run: |
+          nohup go run ./cmd/guiche-api >/tmp/guiche-api-e2e.log 2>&1 &
+          echo $! >/tmp/guiche-api-e2e.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/health/live >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/guiche-api-e2e.log
+          exit 1
       - name: Install dependencies
         run: |
           test -f package-lock.json

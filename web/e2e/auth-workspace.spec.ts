@@ -81,7 +81,7 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await page.getByRole("button", { name: /查看项目工作区/ }).click();
   await expect(page.getByRole("heading", { name: "项目工作区快捷入口" })).toBeVisible();
   await page.getByRole("button", { name: "工具与能力" }).click();
-  await expect(page.getByRole("heading", { name: "工具与能力目录" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "工具与能力管理" })).toBeVisible();
   await expect(page.getByText("API Schema Review")).toBeVisible();
   await expect(page.getByText("当前 API 实例无执行 Handler")).toBeVisible();
   await page.getByLabel("搜索 Capability / Tool").fill("api.schema_review");
@@ -115,4 +115,167 @@ test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }
   await page.getByLabel("密码").fill("correct-horse-battery");
   await page.getByRole("button", { name: /登录/ }).click();
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+});
+
+
+test("real PostgreSQL-backed Go API login, Skill lifecycle and Tool catalog", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("e2e-password-strong-2026");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+
+  // The browser session must not be able to mutate Skill administration
+  // without the session-bound CSRF token, even when authenticated.
+  const csrfBypassStatus = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/skills", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ document: "invalid" }),
+    });
+    return response.status;
+  });
+  expect(csrfBypassStatus).toBe(403);
+
+  const toolInventoryResponse = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(toolInventoryResponse.status).toBe(200);
+  expect(toolInventoryResponse.payload.data.items.length).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  const invalidSkillDocument = `---
+name: e2e-invalid-skill
+description: This document must be rejected by the real Skill parser.
+domain: UNKNOWN
+capability: web.passive_surface_review
+version: 1.0.0
+---
+
+# Invalid Skill
+`;
+  await page.getByLabel("Skill 文档").fill(invalidSkillDocument);
+  await page.getByRole("button", { name: "校验并导入版本" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+
+  const skillDocument = `---
+name: e2e-browser-skill
+description: Validate real API Skill import and lifecycle from a browser.
+domain: WEB
+capability: web.passive_surface_review
+version: 1.0.0
+---
+
+# Browser E2E Skill
+
+Use only explicitly authorized Evidence and preserve source references.
+`;
+  await page.getByLabel("Skill 文档").fill(skillDocument);
+  await page.getByRole("button", { name: "校验并导入版本" }).click();
+  await expect(page.getByRole("status")).toContainText("不可变版本");
+  const skillCard = page.locator(".capability-card").filter({ hasText: "e2e-browser-skill" }).last();
+  await expect(skillCard).toBeVisible();
+  await skillCard.getByRole("button", { name: "启用 Skill" }).click();
+  await expect(skillCard.getByText("已启用")).toBeVisible();
+  const webProfile = page.locator(".capability-card").filter({ hasText: "WEB_SECURITY_SPECIALIST" });
+  await webProfile.getByLabel("允许的 Skill 名称（逗号分隔，最多 8 项）").fill("web-passive-surface-review, evidence-analysis, e2e-browser-skill");
+  await webProfile.getByRole("button", { name: "保存白名单" }).click();
+  await expect(page.getByRole("status")).toContainText("白名单已保存");
+  await skillCard.getByRole("button", { name: "停用 Skill" }).click();
+  await expect(skillCard.getByText("已禁用")).toBeVisible();
+  const upgradedSkill = skillDocument.replace("version: 1.0.0", "version: 1.0.1").replace("# Browser E2E Skill", "# Browser E2E Skill v1.0.1");
+  await page.getByLabel("Skill 文档").fill(upgradedSkill);
+  await page.getByRole("button", { name: "校验并导入版本" }).click();
+  await expect(page.getByRole("status")).toContainText("不可变版本");
+  await skillCard.getByRole("button", { name: "查看版本历史" }).click();
+  await expect(skillCard.getByText("v1.0.0", { exact: true })).toBeVisible();
+  await expect(skillCard.getByText("v1.0.1", { exact: true })).toBeVisible();
+  await skillCard.getByRole("button", { name: "回滚到此版本" }).click();
+  await expect(page.getByRole("status")).toContainText("已切换到 v1.0.0");
+
+  await page.getByRole("button", { name: "工具与能力" }).click();
+  await expect(page.getByRole("heading", { name: "工具与能力管理" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tool Registry" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Capability 映射" })).toBeVisible();
+  await expect(page.getByText("当前 API Handler 已注册").first()).toBeVisible();
+  const toolCard = page.locator(".capability-card").filter({ hasText: "builtin." }).first();
+  await expect(toolCard).toBeVisible();
+  await toolCard.getByRole("button", { name: "查看版本历史" }).click();
+  const versionHistory = toolCard.locator(".tool-version-history");
+  await expect(versionHistory).toBeVisible();
+  await expect(versionHistory).toContainText("v");
+  const toolToggle = toolCard.getByRole("button", { name: "禁用 Tool" });
+  if (await toolToggle.count()) {
+    await toolToggle.click();
+    await expect(toolCard.getByText("已禁用")).toBeVisible();
+    await toolCard.getByRole("button", { name: "启用 Tool" }).click();
+    await expect(toolCard.getByText("已启用")).toBeVisible();
+  }
+
+  // Exercise the persisted Tool Version lifecycle through the real Go API.
+  const stopVersion = toolCard.getByRole("button", { name: "停用版本" });
+  await expect(stopVersion).toBeVisible();
+  await stopVersion.click();
+  await expect(toolCard.getByText("DISABLED", { exact: true })).toBeVisible();
+  await toolCard.getByRole("button", { name: "激活版本" }).click();
+  await expect(toolCard.getByText("ACTIVE", { exact: true })).toBeVisible();
+
+  // The deployment API is backed by PostgreSQL and an isolated Executor admin
+  // socket. CI intentionally has no Docker Executor, so this proves that an
+  // offline Executor is persisted as FAILED rather than falsely shown installed.
+  const deploymentList = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/tool-deployments", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(deploymentList.status).toBe(200);
+  const deploymentCsrfBypass = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/tools/00000000-0000-4000-8000-000000000001/versions/00000000-0000-4000-8000-000000000002/install", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(deploymentCsrfBypass).toBe(403);
+  const kaliCard = page.locator(".capability-card").filter({ hasText: "builtin.kali.nmap_tcp_fingerprint" }).first();
+  await expect(kaliCard).toBeVisible();
+  await kaliCard.getByRole("button", { name: "安装并健康检查" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Executor 部署" })).toBeVisible();
+  await expect(kaliCard.getByText("FAILED", { exact: true })).toBeVisible();
+  await kaliCard.getByRole("button", { name: "查看部署操作历史" }).click();
+  await expect(kaliCard.locator(".tool-version-history")).toContainText("INSTALL_FAILED");
+  const sharedRuntimeUninstallStatus = await page.evaluate(async () => {
+    const inventoryResponse = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
+    const inventory = await inventoryResponse.json() as { data?: { items?: Array<{ id:string; version_id:string; tool_key:string }> } };
+    const kali = inventory.data?.items?.find(item => item.tool_key === "builtin.kali.nmap_tcp_fingerprint");
+    if (!kali) return 0;
+    const csrf = document.cookie.split("; ").find(value => value.startsWith("gq_csrf="))?.slice("gq_csrf=".length) ?? "";
+    const response = await fetch("/api/v1/admin/tools/"+encodeURIComponent(kali.id)+"/versions/"+encodeURIComponent(kali.version_id)+"/uninstall", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf) }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(sharedRuntimeUninstallStatus).toBe(409);
+  const upgradeWithoutPriorVersionStatus = await page.evaluate(async () => {
+    const inventoryResponse = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
+    const inventory = await inventoryResponse.json() as { data?: { items?: Array<{ id:string; version_id:string; tool_key:string }> } };
+    const kali = inventory.data?.items?.find(item => item.tool_key === "builtin.kali.nmap_tcp_fingerprint");
+    if (!kali) return 0;
+    const csrf = document.cookie.split("; ").find(value => value.startsWith("gq_csrf="))?.slice("gq_csrf=".length) ?? "";
+    const response = await fetch("/api/v1/admin/tools/"+encodeURIComponent(kali.id)+"/versions/"+encodeURIComponent(kali.version_id)+"/upgrade", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf) }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(upgradeWithoutPriorVersionStatus).toBe(409);
+
+  await page.getByRole("button", { name: "系统管理" }).click();
+  await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
+  await expect(page.getByText("暂无 Worker 实例记录")).toBeVisible();
+
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
 });

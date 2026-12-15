@@ -178,7 +178,7 @@ func run() error {
 	}
 	agentWorker.SetKnowledgeService(knowledgeService)
 	agentWorker.SetMemoryService(memoryService)
-	skillRegistry, err := skillruntime.NewBuiltinRegistry()
+	skillRegistry, err := skillruntime.NewPostgresRegistry(startupCtx, pool)
 	if err != nil {
 		return fmt.Errorf("load validated built-in Agent Skills: %w", err)
 	}

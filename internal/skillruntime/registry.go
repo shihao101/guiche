@@ -8,6 +8,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 	"unicode/utf8"
 )
 
@@ -36,7 +40,11 @@ type Skill struct {
 }
 
 type Registry struct {
+	mu sync.RWMutex
 	skills map[string]Skill
+	managedNames map[string]struct{}
+	disabledNames map[string]struct{}
+	pool *pgxpool.Pool
 }
 
 func NewBuiltinRegistry() (*Registry, error) {
@@ -47,7 +55,7 @@ func NewRegistry(source fs.FS) (*Registry, error) {
 	if source == nil {
 		return nil, errors.New("Skill filesystem is required")
 	}
-	registry := &Registry{skills: make(map[string]Skill)}
+	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{}), disabledNames: make(map[string]struct{})}
 	err := fs.WalkDir(source, "builtin", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -93,6 +101,8 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 		allowedCapabilities[strings.TrimSpace(capability)] = struct{}{}
 	}
 
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	seen := make(map[string]struct{}, len(allowedNames))
 	selected := make([]Skill, 0, len(allowedNames))
 	for _, name := range allowedNames {
@@ -106,6 +116,7 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 		seen[name] = struct{}{}
 		skill, exists := r.skills[name]
 		if !exists {
+			if _,disabled:=r.disabledNames[name];disabled { continue }
 			return "", fmt.Errorf("Agent Profile references unknown Skill %q", name)
 		}
 		if skill.Domain != domain && skill.Domain != "GENERAL" {
@@ -141,6 +152,8 @@ func (r *Registry) Names() []string {
 	if r == nil {
 		return nil
 	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	names := make([]string, 0, len(r.skills))
 	for name := range r.skills {
 		names = append(names, name)
@@ -221,4 +234,59 @@ func unquote(value string) string {
 		}
 	}
 	return value
+}
+
+
+// NewPostgresRegistry loads built-in guidance and the currently active,
+// validated user-managed Skill versions from PostgreSQL.
+func NewPostgresRegistry(ctx context.Context,pool *pgxpool.Pool) (*Registry,error) {
+	if pool==nil{return nil,errors.New("PostgreSQL pool is required for managed Skill loading")}
+	registry,err:=NewBuiltinRegistry();if err!=nil{return nil,err}
+	registry.pool=pool
+	if err:=registry.RefreshManagedSkills(ctx);err!=nil{return nil,err}
+	return registry,nil
+}
+
+// RefreshManagedSkills atomically replaces the managed Skill subset. Agent tasks
+// call this before loading guidance so enable/disable/version changes take effect
+// without restarting the Worker process.
+func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
+	if r==nil||r.pool==nil{return nil}
+	rows,err:=r.pool.Query(ctx,`
+		SELECT s.name,s.status,v.content
+		FROM skills s
+		JOIN skill_versions v ON v.id=s.current_version_id
+		WHERE s.source_type='USER_GLOBAL' AND s.status IN ('ACTIVE','DISABLED') AND v.validator_status='VALID'
+		ORDER BY s.name
+	`)
+	if err!=nil{return fmt.Errorf("load active managed Skills: %w",err)}
+	defer rows.Close()
+	loaded:=make(map[string]Skill)
+	disabled:=make(map[string]struct{})
+	for rows.Next(){
+		var name,status string
+		var raw []byte
+		if err:=rows.Scan(&name,&status,&raw);err!=nil{return fmt.Errorf("scan managed Skill content: %w",err)}
+		skill,err:=parseSkill("postgres://managed-skill/"+name,raw)
+		if err!=nil{return fmt.Errorf("validate active managed Skill %q: %w",name,err)}
+		if skill.Name!=name{return fmt.Errorf("managed Skill identity mismatch: registry=%q document=%q",name,skill.Name)}
+		if status=="ACTIVE"{loaded[name]=skill}else{disabled[name]=struct{}{}}
+	}
+	if err:=rows.Err();err!=nil{return fmt.Errorf("iterate managed Skills: %w",err)}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nextSkills:=make(map[string]Skill,len(r.skills)+len(loaded))
+	for name,skill:=range r.skills {
+		if _,managed:=r.managedNames[name];!managed { nextSkills[name]=skill }
+	}
+	nextManaged:=make(map[string]struct{},len(loaded))
+	for name,skill:=range loaded{
+		if _,exists:=nextSkills[name];exists{return fmt.Errorf("managed Skill %q conflicts with a built-in Skill",name)}
+		nextSkills[name]=skill
+		nextManaged[name]=struct{}{}
+	}
+	r.skills=nextSkills
+	r.managedNames=nextManaged
+	r.disabledNames=disabled
+	return nil
 }

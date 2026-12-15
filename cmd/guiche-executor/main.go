@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -78,6 +79,19 @@ func run() error {
 		return fmt.Errorf("initialize last-boundary execution authorization: %w", err)
 	}
 
+	manifests, err := dockerexec.BuiltinToolManifests(imageConfig.ImageReference)
+	if err != nil {
+		return fmt.Errorf("load source-controlled Tool manifests: %w", err)
+	}
+	lifecycleEngine, err := dockerexec.NewHTTPDockerEngine(imageConfig.SocketPath)
+	if err != nil {
+		return fmt.Errorf("initialize Tool lifecycle Docker adapter: %w", err)
+	}
+	toolManager, err := dockerexec.NewToolManager(lifecycleEngine, filepath.Join(imageConfig.WorkRoot, "tool-manager"), manifests)
+	if err != nil {
+		return fmt.Errorf("initialize Tool lifecycle manager: %w", err)
+	}
+
 	socketPath := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_LISTEN_SOCKET"))
 	if socketPath == "" {
 		socketPath = "/run/guiche-executor/execute.sock"
@@ -95,9 +109,36 @@ func run() error {
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	logger.Info("Guiche isolated Kali executor started", slog.String("socket", socketPath), slog.Int("socket_gid", socketGID))
+	adminSocketPath := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_LISTEN_SOCKET"))
+	if adminSocketPath == "" {
+		adminSocketPath = "/run/guiche-executor-admin/admin.sock"
+	}
+	adminSocketGID := -1
+	if rawGID := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_SOCKET_GID")); rawGID != "" {
+		parsedGID, parseErr := strconv.Atoi(rawGID)
+		if parseErr != nil || parsedGID < 0 {
+			return errors.New("GQ_EXECUTOR_ADMIN_SOCKET_GID must be a non-negative numeric group ID")
+		}
+		adminSocketGID = parsedGID
+	}
+
+	adminErr := make(chan error, 1)
+	go func() {
+		adminErr <- dockerexec.ServeToolAdminUnixWithGroup(ctx, adminSocketPath, toolManager, adminSocketGID)
+	}()
+	logger.Info("Guiche isolated Kali executor started",
+		slog.String("socket", socketPath), slog.Int("socket_gid", socketGID),
+		slog.String("admin_socket", adminSocketPath), slog.Int("admin_socket_gid", adminSocketGID))
 	if err := dockerexec.ServeUnixWithGroup(ctx, socketPath, guardedExecutor, socketGID); err != nil {
 		return fmt.Errorf("serve isolated Kali executor: %w", err)
+	}
+	select {
+	case err := <-adminErr:
+		if err != nil {
+			return fmt.Errorf("serve isolated Tool administration socket: %w", err)
+		}
+	case <-time.After(10 * time.Second):
+		return errors.New("Tool administration socket did not stop after executor shutdown")
 	}
 	logger.Info("Guiche isolated Kali executor stopped")
 	return nil

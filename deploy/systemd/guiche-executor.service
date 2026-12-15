@@ -6,24 +6,25 @@ Requires=docker.service
 
 [Service]
 Type=simple
-User=guiche
-Group=guiche
+User=guiche-executor
+Group=guiche-executor
 SupplementaryGroups=docker
 WorkingDirectory=/opt/guiche
 EnvironmentFile=/etc/guiche/executor.env
 Environment=GQ_DOCKER_SOCKET=/var/run/docker.sock
 Environment=GQ_EXECUTOR_LISTEN_SOCKET=/run/guiche-executor/execute.sock
+Environment=GQ_EXECUTOR_ADMIN_LISTEN_SOCKET=/run/guiche-executor-admin/admin.sock
 Environment=GQ_KALI_WORK_ROOT=/var/lib/guiche/execution
 ExecStart=/opt/guiche/bin/guiche-executor
 Restart=on-failure
 RestartSec=3
-RuntimeDirectory=guiche-executor
+RuntimeDirectory=guiche-executor guiche-executor-admin
 RuntimeDirectoryMode=0700
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/guiche /run/guiche-executor /var/run/docker.sock
+ReadWritePaths=/var/lib/guiche /run/guiche-executor /run/guiche-executor-admin /var/run/docker.sock
 LockPersonality=true
 MemoryDenyWriteExecute=true
 RestrictSUIDSGID=true

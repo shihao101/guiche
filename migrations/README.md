@@ -39,6 +39,7 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000031 | add_agent_delegation_messaging_checkpoints | Agent 委派、消息邮箱、Checkpoint 与恢复血缘 |
 | 000032 | add_agent_collaboration_delivery_indexes | 委派父链与消息投递/重试查询索引 |
 | 000033 | add_worker_instance_lifecycle | 多实例 Worker 注册、心跳租约、重启计数和过期实例识别 |
+| 000034 | add_managed_skill_content | 持久化用户导入 Skill 的不可变版本内容，支持管理生命周期 |
 
 ## 执行
 
@@ -58,6 +59,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 33 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 34 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
