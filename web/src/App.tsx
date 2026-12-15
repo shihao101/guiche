@@ -5,6 +5,7 @@ import { ProjectWorkspace } from "./projects/ProjectWorkspace";
 import type { ProjectWorkspaceView } from "./projects/ProjectWorkspace";
 import { ModelProviderSettings } from "./models/ModelProviderSettings";
 import { AgentConsole } from "./agent-console/AgentConsole";
+import { WorkerFleetPanel } from "./admin/WorkerFleetPanel";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
@@ -149,7 +150,9 @@ function Dashboard() {
             <ModelProviderSettings />
           ) : activePage === "AI 对话控制台" ? (
             <AgentConsole />
-          ) : activePage === "工具与能力" || activePage === "系统管理" ? (
+          ) : activePage === "系统管理" ? (
+            <WorkerFleetPanel />
+          ) : activePage === "工具与能力" ? (
             <PendingFeaturePage title={activePage} />
           ) : (
             <>
