@@ -185,19 +185,19 @@ test("Runtime workspace renders Agent Message provenance and complete checkpoint
   await mockBackend(page);
   const projectID = "50000000-0000-4000-8000-000000000002";
   const runID = "60000000-0000-4000-8000-000000000001";
-  await page.route(`**/api/v1/projects/${projectID}/engagements`, async (route) => {
+  await page.route(`**/api/v1/projects/${projectID}/engagements**`, async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
       { id: "50000000-0000-4000-8000-000000000003", project_id: projectID, name: "E2E Engagement", status: "ACTIVE", domains: ["API"] }
     ] } }) });
   });
-  await page.route(`**/api/v1/projects/${projectID}/runs`, async (route) => {
+  await page.route(`**/api/v1/projects/${projectID}/runs**`, async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
       { id: runID, project_id: projectID, engagement_id: "50000000-0000-4000-8000-000000000003",
         owner_user_id: user.id, source_type: "USER_COMMAND", status: "SUCCEEDED",
         objective: "E2E Agent collaboration snapshot", created_at: "2026-12-15T12:00:00Z", updated_at: "2026-12-15T12:01:00Z" }
     ] } }) });
   });
-  await page.route(`**/api/v1/projects/${projectID}/runs/${runID}/execution`, async (route) => {
+  await page.route(`**/api/v1/projects/${projectID}/runs/${runID}/execution**`, async (route) => {
     const createdAt = "2026-12-15T12:00:30Z";
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
       run_id: runID, plan_revisions: [], tasks: [], delegations: [], tool_runs: [], evidence: [], findings: [], coverage: [],

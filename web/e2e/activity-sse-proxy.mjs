@@ -71,7 +71,7 @@ const server = createServer((request, response) => {
     state.reconnect_last_event_ids.push(lastEventID);
     state.reconnect_count += 1;
     state.reconnect_pending = true;
-    setTimeout(() => { state.reconnect_pending = false; proxyRequest(request, response, false); }, 3000);
+    setTimeout(() => { state.reconnect_pending = false; proxyRequest(request, response, false); }, 8000);
     return;
   }
   proxyRequest(request, response, isStream && !state.first_disconnect_done);

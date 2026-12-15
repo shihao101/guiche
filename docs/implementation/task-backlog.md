@@ -483,3 +483,7 @@
 - [x] Activity SSE 浏览器测试现在记录同一故障窗口内的全部 Last-Event-ID 重连请求，并验证至少一条重连精确续接被中断事件的 ID；故障代理按 SSE frame 而非 TCP chunk 截断。
 - [x] Runtime Agent Message UI E2E 使用同步 DOM 导航触发，避免登录后 React 导航重建造成 Playwright locator 在 click 过程中 detach。
 - [ ] 验证以上两项修复与 Retry Budget 完整流程的最新 HEAD Actions。
+
+- [x] 调整 Activity SSE 真实浏览器故障注入顺序：先提交真实 Run 产生事件，再由代理截断首个完整事件帧，浏览器携带 Last-Event-ID 重连；代理在重连期间延迟 8 秒，让真实 Worker 持续写入可回放事件。
+- [x] 修复 Agent Message/Checkpoint UI E2E 的 Engagement 路由 glob，使带查询参数的 API 请求也由 fixture 响应。
+- [ ] 复验 SSE 断线重连与 Agent Message/Checkpoint UI E2E。

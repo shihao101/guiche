@@ -102,7 +102,6 @@ test("real Activity SSE reconnects with Last-Event-ID and replays events missed 
   await timelineProject.click();
   const timeline = page.getByRole("region", { name: "项目统一活动时间线" });
   await expect(timeline).toBeVisible();
-  await expect(timeline.locator(".project-activity-state")).toHaveText("实时连接", { timeout: 30_000 });
   await expect.poll(() => streamProjectID).not.toBe("");
   const initialCount = await timeline.locator(".project-activity-event").count();
 
@@ -136,6 +135,7 @@ test("real Activity SSE reconnects with Last-Event-ID and replays events missed 
 
     const disconnectedState = await readProxyState();
     expect(disconnectedState.first_event_id).not.toBe("");
+    await expect(timeline.locator(".project-activity-state")).toHaveText("重连中", { timeout: 10_000 });
     await expect.poll(async () => (await readProxyState()).reconnect_count, { timeout: 30_000 })
       .toBeGreaterThan(0);
 
