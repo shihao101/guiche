@@ -59,6 +59,17 @@ func New(pool *pgxpool.Pool, executor Executor) (*Service, error) {
 }
 
 func (s *Service) List(ctx context.Context) ([]Deployment,error) {
+	if _,err:=s.pool.Exec(ctx,`
+		WITH stale AS (
+			UPDATE tool_deployments
+			SET status='FAILED',last_error='deployment operation expired before completion',updated_at=NOW()
+			WHERE status='INSTALLING' AND updated_at < NOW()-INTERVAL '5 minutes'
+			RETURNING id
+		)
+		INSERT INTO tool_deployment_events(deployment_id,event_type,status,details)
+		SELECT id,'INSTALL_FAILED','FAILED',jsonb_build_object('error','deployment operation expired before completion')
+		FROM stale
+	`);err!=nil{return nil,fmt.Errorf("reconcile stale Tool deployments: %w",err)}
 	rows,err:=s.pool.Query(ctx,`
 		SELECT d.id::text,t.id::text,t.tool_key,t.name,v.id::text,v.version,d.status,d.image_digest,
 		       d.last_healthcheck_at,d.last_error,d.updated_at
