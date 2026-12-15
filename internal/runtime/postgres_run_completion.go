@@ -25,15 +25,19 @@ func finalizeRuntimeRunAfterTaskCompletionInTx(ctx context.Context, tx pgx.Tx, l
 		return nil
 	}
 
-	var pendingCount, failedCount, completedCount int64
+	var pendingCount, failedCount, delegatedFailedCount, completedCount int64
 	if err := tx.QueryRow(ctx, `
 		SELECT
-			COUNT(*) FILTER (WHERE status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')),
-			COUNT(*) FILTER (WHERE status = 'FAILED'),
-			COUNT(*) FILTER (WHERE status = 'COMPLETED')
-		FROM tasks
-		WHERE runtime_run_id = $1 AND project_id = $2
-	`, lease.RuntimeRunID, lease.ProjectID).Scan(&pendingCount, &failedCount, &completedCount); err != nil {
+			COUNT(*) FILTER (WHERE task.status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')),
+			COUNT(*) FILTER (WHERE task.status = 'FAILED' AND delegation.id IS NULL),
+			COUNT(*) FILTER (WHERE task.status = 'FAILED' AND delegation.id IS NOT NULL),
+			COUNT(*) FILTER (WHERE task.status = 'COMPLETED')
+		FROM tasks task
+		LEFT JOIN agent_delegations delegation
+		  ON delegation.child_task_id=task.id AND delegation.project_id=task.project_id
+		 AND delegation.runtime_run_id=task.runtime_run_id
+		WHERE task.runtime_run_id = $1 AND task.project_id = $2
+	`, lease.RuntimeRunID, lease.ProjectID).Scan(&pendingCount, &failedCount, &delegatedFailedCount, &completedCount); err != nil {
 		return fmt.Errorf("count Runtime Task terminal states: %w", err)
 	}
 	if pendingCount > 0 {
@@ -57,7 +61,7 @@ func finalizeRuntimeRunAfterTaskCompletionInTx(ctx context.Context, tx pgx.Tx, l
 	}
 
 	if failedCount > 0 {
-		summary := fmt.Sprintf("当前计划有 %d 个 Task 完成、%d 个 Task 失败。Run 已停止；请检查失败 Agent 的执行事件与证据后再决定是否重试。", completedCount, failedCount)
+		summary := fmt.Sprintf("当前计划有 %d 个 Task 完成、%d 个顶层 Task 失败、%d 个委派子 Task 失败。Run 已停止；请检查失败 Agent 的执行事件与证据后再决定是否重试。", completedCount, failedCount, delegatedFailedCount)
 		if _, err := tx.Exec(ctx, `
 			UPDATE runtime_runs
 			SET status = 'FAILED', completed_at = NOW(), updated_at = NOW(),
@@ -91,7 +95,7 @@ func finalizeRuntimeRunAfterTaskCompletionInTx(ctx context.Context, tx pgx.Tx, l
 		`, lease.RuntimeRunID, lease.ProjectID).Scan(&findingCount); err != nil {
 			return fmt.Errorf("count Evidence-backed Run Findings: %w", err)
 		}
-		summary := fmt.Sprintf("当前可执行 Coverage 已完成。%d 个 Task 已完成，关联 %d 条有证据的 Finding；另有 %d 项 BLOCKED Coverage 保留为阻塞项，不会在条件未变化时自动重试。", completedCount, findingCount, blockedCoverage)
+		summary := fmt.Sprintf("当前可执行 Coverage 已完成。%d 个 Task 已完成，%d 个委派子 Task 失败并已回传父 Agent，关联 %d 条有证据的 Finding；另有 %d 项 BLOCKED Coverage 保留为阻塞项，不会在条件未变化时自动重试。", completedCount, delegatedFailedCount, findingCount, blockedCoverage)
 		if _, err := tx.Exec(ctx, `
 			UPDATE runtime_runs
 			SET status = 'SUCCEEDED', completed_at = NOW(), updated_at = NOW(),
