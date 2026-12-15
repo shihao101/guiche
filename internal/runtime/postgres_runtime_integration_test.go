@@ -974,13 +974,21 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("cascading child lifecycle states task=%s grandchild_task=%s child_agent=%s; want all CANCELLED",
 			cancelledChildTask, cancelledGrandchildTask, cancelledChildAgent)
 	}
+	for _, peerLease := range []TaskLease{*peerA,*peerB} {
+		var taskStatus,agentStatus string
+		if err:=pool.QueryRow(ctx,"SELECT status FROM tasks WHERE id=$1",peerLease.TaskID).Scan(&taskStatus);err!=nil { t.Fatal(err) }
+		if err:=pool.QueryRow(ctx,"SELECT status FROM agent_runs WHERE id=$1",peerLease.AgentRunID).Scan(&agentStatus);err!=nil { t.Fatal(err) }
+		if taskStatus!="CANCELLED" || agentStatus!="CANCELLED" {
+			t.Fatalf("peer descendant cancellation task=%s agent=%s; want both CANCELLED",taskStatus,agentStatus)
+		}
+	}
 	var cancelledMailboxStatus string
 	if err := pool.QueryRow(ctx,"SELECT status FROM agent_messages WHERE id=$1",cancelNotice.ID).Scan(&cancelledMailboxStatus); err != nil { t.Fatal(err) }
 	if cancelledMailboxStatus!="EXPIRED" {
 		t.Fatalf("message from cancelled child Agent status=%s; want EXPIRED",cancelledMailboxStatus)
 	}
 	var childLeaseCount, childReservationCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_leases WHERE task_id=ANY($1::uuid[])", []string{childLease.TaskID, acceptedGrandchild.ChildTaskID}).Scan(&childLeaseCount); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_leases WHERE task_id=ANY($1::uuid[])", []string{childLease.TaskID, acceptedGrandchild.ChildTaskID, peerA.TaskID, peerB.TaskID}).Scan(&childLeaseCount); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM runtime_budget_reservations WHERE agent_run_id=$1 AND resource_type='CONCURRENCY' AND status='RESERVED'", childLease.AgentRunID).Scan(&childReservationCount); err != nil { t.Fatal(err) }
 	if childLeaseCount != 0 || childReservationCount != 0 {
 		t.Fatalf("cancellation left active leases/reservations: leases=%d reservations=%d", childLeaseCount, childReservationCount)
