@@ -21,21 +21,20 @@ type WorkerInstanceRegistration struct {
 }
 
 type WorkerInstance struct {
-	WorkerID string
-	WorkerType string
-	Hostname string
-	ProcessID int
-	Status string
-	StartedAt time.Time
-	HeartbeatAt time.Time
-	LeaseExpiresAt time.Time
-	StoppedAt *time.Time
-	RestartCount int
-	LastErrorCode string
-	LastErrorSummary string
-	Metadata json.RawMessage
+	WorkerID string `json:"worker_id"`
+	WorkerType string `json:"worker_type"`
+	Hostname string `json:"hostname"`
+	ProcessID int `json:"process_id"`
+	Status string `json:"status"`
+	StartedAt time.Time `json:"started_at"`
+	HeartbeatAt time.Time `json:"heartbeat_at"`
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	StoppedAt *time.Time `json:"stopped_at,omitempty"`
+	RestartCount int `json:"restart_count"`
+	LastErrorCode string `json:"last_error_code,omitempty"`
+	LastErrorSummary string `json:"last_error_summary,omitempty"`
+	Metadata json.RawMessage `json:"metadata"`
 }
-
 // RegisterWorkerInstance creates a durable record for one independently supervised
 // worker component. Every process instance must use a fresh worker ID.
 func (r *PostgresRepository) RegisterWorkerInstance(ctx context.Context, input WorkerInstanceRegistration) error {
