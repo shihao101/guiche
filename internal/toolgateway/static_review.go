@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/shihao101/guiche/internal/evidence"
@@ -530,11 +531,13 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	if appConfig == nil { appConfig = map[string]any{} }
 	if projectConfig == nil { projectConfig = map[string]any{} }
 	if privateConfig == nil { privateConfig = map[string]any{} }
-	setting, _ := projectConfig["setting"].(map[string]any)
+	projectSetting, _ := projectConfig["setting"].(map[string]any)
 	privateSetting, _ := privateConfig["setting"].(map[string]any)
-	if setting == nil { setting = privateSetting }
-	if setting == nil { setting = map[string]any{} }
+	setting := make(map[string]any, len(projectSetting)+len(privateSetting))
+	for key, value := range projectSetting { setting[key] = value }
+	for key, value := range privateSetting { setting[key] = value }
 	urlCheck, hasURLCheck := setting["urlCheck"].(bool)
+	if !hasURLCheck { urlCheck, hasURLCheck = appConfig["urlCheck"].(bool) }
 	if !hasURLCheck { urlCheck, hasURLCheck = projectConfig["urlCheck"].(bool) }
 	if !hasURLCheck { urlCheck, hasURLCheck = privateConfig["urlCheck"].(bool) }
 	debugEnabled := appConfig["debug"] == true || setting["debug"] == true
@@ -564,10 +567,12 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	if len(permissions) > 0 {
 		permissionNames := make([]string, 0, len(permissions))
 		for name := range permissions { permissionNames = append(permissionNames, name) }
+		sort.Strings(permissionNames)
 		add("MINIPROGRAM_PERMISSION_DECLARATIONS", "app.json.permission", "The mini-program declares platform permission prompts; review each requested permission against actual feature necessity.")
 	}
 	configFiles := make([]string, 0, len(configPaths))
 	for _, path := range configPaths { configFiles = append(configFiles, path) }
+	sort.Strings(configFiles)
 	return map[string]any{
 		"status": "MINI_PROGRAM_CONFIG_PARSED",
 		"page_count": len(pages), "pages": pages[:min(len(pages), 100)],
@@ -578,6 +583,7 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 		"isolate_context_disabled": isolateContextDisabled,
 		"private_api_declarations": privateAPIs[:min(len(privateAPIs), 100)],
 		"permission_declaration_count": len(permissions),
+		"permission_names": permissionNames[:min(len(permissionNames), 100)],
 		"config_files": configFiles,
 		"security_observation_count": len(observations),
 		"security_observations": observations[:min(len(observations), 100)],
