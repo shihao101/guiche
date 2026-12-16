@@ -11,10 +11,12 @@ func TestExecutionBudgetFromProfileAppliesConfiguredValues(t *testing.T) {
 		"max_model_calls": 2,
 		"max_concurrency": 1,
 		"max_output_bytes": 524288,
+		"max_cpu_millis": 60000, "max_memory_bytes": 268435456, "max_disk_bytes": 52428800,
 	})
 	if got.MaxDurationSeconds != 180 || got.MaxIterations != 3 ||
 		got.MaxToolCalls != 2 || got.MaxModelCalls != 2 ||
-		got.MaxConcurrency != 1 || got.MaxOutputBytes != 524288 {
+		got.MaxConcurrency != 1 || got.MaxOutputBytes != 524288 ||
+		got.MaxCPUMillis != 60000 || got.MaxMemoryBytes != 268435456 || got.MaxDiskBytes != 52428800 {
 		t.Fatalf("profile budget not projected into execution limits: %+v", got)
 	}
 }
@@ -28,10 +30,12 @@ func TestExecutionBudgetFromProfileDoesNotApplyCodeDefinedUpperCaps(t *testing.T
 		"max_model_calls": 999,
 		"max_concurrency": 99,
 		"max_output_bytes": 1 << 40,
+		"max_cpu_millis": 1 << 40, "max_memory_bytes": 1 << 40, "max_disk_bytes": 1 << 40,
 	})
 	if got.MaxDurationSeconds != 999999 || got.MaxIterations != 999 ||
 		got.MaxToolCalls != 999 || got.MaxModelCalls != 999 ||
-		got.MaxConcurrency != 99 || got.MaxOutputBytes != 1<<40 {
+		got.MaxConcurrency != 99 || got.MaxOutputBytes != 1<<40 ||
+		got.MaxCPUMillis != 1<<40 || got.MaxMemoryBytes != 1<<40 || got.MaxDiskBytes != 1<<40 {
 		t.Fatalf("configured values were unexpectedly capped in code: %+v", got)
 	}
 }
