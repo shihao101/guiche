@@ -28,9 +28,10 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	var engagementID, status string
+	var engagementID, status, sourceControlTurnID string
 	if err := tx.QueryRow(ctx, `
-		SELECT run.engagement_id::text,run.status
+		SELECT run.engagement_id::text,run.status,
+		       COALESCE(run.source_control_turn_id::text,'')
 		FROM runtime_runs run
 		JOIN projects project ON project.id=run.project_id
 		WHERE run.id=$1 AND run.project_id=$2
@@ -54,7 +55,7 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 			)
 		  )
 		FOR UPDATE OF run
-	`, runID, projectID, userID).Scan(&engagementID, &status); err != nil {
+	`, runID, projectID, userID).Scan(&engagementID, &status, &sourceControlTurnID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return RuntimeRun{}, ErrRunNotFound
 		}
@@ -75,9 +76,53 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 	}
 
 	summary := "Run cancelled by user: " + reason
+	var cancelledWork struct {
+		agentRuns int
+		tasks int
+		delegations int
+		messages int
+		toolRuns int
+		approvals int
+	}
+	if sourceControlTurnID != "" {
+		if err := tx.QueryRow(ctx, `
+			SELECT
+			 (SELECT COUNT(*) FROM agent_runs WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status NOT IN ('COMPLETED','FAILED','CANCELLED','QUARANTINED','TIMED_OUT')),
+			 (SELECT COUNT(*) FROM tasks WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status NOT IN ('COMPLETED','FAILED','CANCELLED')),
+			 (SELECT COUNT(*) FROM agent_delegations WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')),
+			 (SELECT COUNT(*) FROM agent_messages WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status IN ('PENDING','PROCESSING')),
+			 (SELECT COUNT(*) FROM tool_runs WHERE project_id=$2 AND task_id IN
+			  (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2)
+			  AND status IN ('REQUESTED','POLICY_CHECKING','WAITING_APPROVAL','QUEUED','RUNNING')),
+			 (SELECT COUNT(*) FROM approval_requests WHERE project_id=$2 AND status='PENDING'
+			  AND task_id IN (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2))
+		`, runID, projectID).Scan(&cancelledWork.agentRuns, &cancelledWork.tasks,
+			&cancelledWork.delegations, &cancelledWork.messages, &cancelledWork.toolRuns,
+			&cancelledWork.approvals); err != nil {
+			return RuntimeRun{}, fmt.Errorf("count active work before Console Run cancellation: %w", err)
+		}
+	}
 	if err := cancelRuntimeAgentTasksInTx(ctx, tx, runID, projectID, "",
 		"USER_CANCELLED", summary); err != nil {
 		return RuntimeRun{}, fmt.Errorf("cancel unfinished Runtime work: %w", err)
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"AGENT_WORK_CANCELLED", map[string]any{
+				"agent_run_count": cancelledWork.agentRuns,
+				"task_count": cancelledWork.tasks,
+				"delegation_count": cancelledWork.delegations,
+				"message_count": cancelledWork.messages,
+				"tool_run_count": cancelledWork.toolRuns,
+				"approval_count": cancelledWork.approvals,
+				"reason": safeSummary(reason),
+			}); err != nil {
+			return RuntimeRun{}, fmt.Errorf("publish cancelled Agent work to Agent Console: %w", err)
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE runtime_runs
