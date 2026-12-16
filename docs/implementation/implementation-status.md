@@ -705,3 +705,5 @@
 - PostgreSQL 集成回归并发启动同一 HUMAN_MESSAGE Control Turn 两次，验证两次返回相同 Runtime Run ID，且数据库中该 Turn 只关联一条 Runtime Run。
 
 - CompleteTask 的未完成委派屏障不再用 Runtime 默认 `AGENT_DEPTH` 对递归查询截断；委派深度已在提议/接受时依据当前策略验证并写入关系，父 Agent 完成前必须检查整棵实际持久化子委派树。递归 CTE 增加 path 环检测，防止异常关系形成循环。
+
+- Web E2E 发现 Memory 关系测试使用非精确 `getByText("SUPERSEDES")`，同时命中说明文本、关系标签和来源摘要，Playwright strict mode 拒绝。现改为精确匹配 `SUPERSEDES · 有效`，保留对实际已建立关系标签的验证。
