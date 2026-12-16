@@ -87,6 +87,8 @@ export function AgentConsole() {
   const messageEndRef = useRef<HTMLDivElement | null>(null);
   const eventCursorRef = useRef(0);
   const conversationLoadRef = useRef(0);
+  const selectedConversationRef = useRef("");
+  selectedConversationRef.current = conversationID;
 
   const selectedProject = projects.find((item) => item.id === projectID) ?? null;
   const selectedEngagement = engagements.find((item) => item.id === engagementID) ?? null;
@@ -244,18 +246,20 @@ export function AgentConsole() {
   const sendMessage = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
     const content = draft.trim();
-    if (!conversationID || !content || sending || isTurnActive) return;
+    const targetConversationID = conversationID;
+    if (!targetConversationID || !content || sending || isTurnActive) return;
     setSending(true);
     setError(null);
     try {
-      const result = await api.sendConsoleMessage(conversationID, content);
+      const result = await api.sendConsoleMessage(targetConversationID, content);
+      if (selectedConversationRef.current !== targetConversationID) return;
       setMessages((current) => [...current, result.message]);
       setTurns((current) => [...current, result.turn]);
       setDraft("");
-      setConversations((current) => current.map((item) => item.id === conversationID
+      setConversations((current) => current.map((item) => item.id === targetConversationID
         ? { ...item, last_message_at: new Date().toISOString() } : item));
-      const dispatches = await api.listConsoleAgents(conversationID, result.turn.id);
-      setAgents(dispatches);
+      const dispatches = await api.listConsoleAgents(targetConversationID, result.turn.id);
+      if (selectedConversationRef.current === targetConversationID) setAgents(dispatches);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "提交人工指令失败。");
     } finally {
