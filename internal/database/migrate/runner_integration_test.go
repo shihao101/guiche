@@ -369,11 +369,13 @@ func assertWebWellKnownResourceRegistration(t *testing.T, ctx context.Context, p
 
 func assertWebSafeEndpointProbeRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
-	var capabilityEnabled, methodsEnabled, profileCapability, profileSkill, mappingEnabled bool
+	var capabilityEnabled, methodsEnabled, corsOptionsEnabled, profileCapability, profileSkill, mappingEnabled bool
 	if err := pool.QueryRow(ctx, `
-		SELECT enabled, input_schema->'properties'->'method'->'enum' @> '["GET","HEAD","OPTIONS"]'::jsonb
+		SELECT enabled,
+		       input_schema->'properties'->'method'->'enum' @> '["GET","HEAD","OPTIONS"]'::jsonb,
+		       input_schema->'properties' ? 'origin' AND input_schema->'properties' ? 'access_control_request_method'
 		FROM capabilities WHERE capability_key='web.safe_endpoint_probe'
-	`).Scan(&capabilityEnabled, &methodsEnabled); err != nil {
+	`).Scan(&capabilityEnabled, &methodsEnabled, &corsOptionsEnabled); err != nil {
 		t.Fatalf("read Web endpoint capability contract: %v", err)
 	}
 	if err := pool.QueryRow(ctx, `
@@ -395,8 +397,8 @@ func assertWebSafeEndpointProbeRegistration(t *testing.T, ctx context.Context, p
 	`).Scan(&mappingEnabled); err != nil {
 		t.Fatalf("read Web endpoint tool mapping: %v", err)
 	}
-	if !capabilityEnabled || !methodsEnabled || !profileCapability || !profileSkill || !mappingEnabled {
-		t.Fatalf("Web endpoint probe registration incomplete: capability=%v methods=%v profile_capability=%v profile_skill=%v mapping=%v",
-			capabilityEnabled, methodsEnabled, profileCapability, profileSkill, mappingEnabled)
+	if !capabilityEnabled || !methodsEnabled || !corsOptionsEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("Web endpoint probe registration incomplete: capability=%v methods=%v cors_options=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled, methodsEnabled, corsOptionsEnabled, profileCapability, profileSkill, mappingEnabled)
 	}
 }
