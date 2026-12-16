@@ -125,8 +125,7 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 			       content_schema,content,trust_classification,status,attempts,created_at,expires_at,
 			       (receiver_agent_run_id=$4 AND COALESCE(delegation_id::text,'')=$5
 			        AND message_type=$6 AND content_schema=$7
-			        AND content=$8::jsonb AND trust_classification=$9::jsonb
-			        AND correlation_id=$10) AS same_payload
+			        AND content=$8::jsonb AND trust_classification=$9::jsonb) AS same_payload
 			FROM agent_messages
 			WHERE runtime_run_id=$1 AND sender_agent_run_id=$2 AND idempotency_key=$3
 		`, input.RuntimeRunID, input.SenderAgentRunID, input.IdempotencyKey,
