@@ -657,3 +657,11 @@
 - [x] APK Binary XML Manifest 解码与权限/组件语义检查；新增 Android binary parser 依赖锁定。
 - [ ] 最新 Go、Python、PostgreSQL 18、Web + 真实 API Browser E2E 仍以 Run #49681101191 为准；上一轮 Web 启动失败的 go.sum 缺项已修复，禁止将尚未完成的 Run 标记为通过。
 - [ ] API 动态验证仍限单端点、单次匿名 GET；认证态、授权矩阵、业务流程和参数级验证需独立能力与显式授权设计，不能由本能力冒充完成。
+
+## 2026-12-16 追加研发记录：移动 Manifest 元数据与跨类型 Scope 排除
+
+- [x] Android Binary XML 与普通 XML Manifest 统一提取包名、版本、SDK、组件、导出数量、权限数量和安全开关。
+- [x] API probe 输出对响应体、JSON key、响应头字段做边界限制，明确 public-routable HTTPS 网络边界。
+- [x] Tool Gateway 排除逻辑支持 DOMAIN/SUBDOMAIN ↔ URL/API_ENDPOINT、URL 路径前缀及 IP ↔ CIDR 的重叠判断。
+- [x] 新增跨类型 Scope 排除回归测试。
+- [ ] 等待最新 HEAD GitHub Actions：Go、Python、PostgreSQL 18、Web/真实 API Browser E2E；不以本地未运行的测试作为通过证据。
