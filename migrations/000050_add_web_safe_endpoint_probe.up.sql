@@ -14,7 +14,7 @@ INSERT INTO tool_versions (
 )
 SELECT gen_random_uuid(),tool.id,'1.0.0','builtin://guiche-core',
        'sha256:8d8a8c2e5b1d607ca744d58fce2f6c4e6a9f3dd02b29f4cc35a8c6f7d8e9a0b1',
-       '{"type":"object","additionalProperties":false,"properties":{"method":{"type":"string","enum":["GET","HEAD","OPTIONS"],"default":"GET"}}}'::jsonb,
+       '{"type":"object","additionalProperties":false,"properties":{"method":{"type":"string","enum":["GET","HEAD","OPTIONS"],"default":"GET"},"origin":{"type":"string"},"access_control_request_method":{"type":"string","enum":["GET","HEAD","POST","PUT","PATCH","DELETE"]},"access_control_request_headers":{"type":"string"}}}'::jsonb,
        '{"type":"object","required":["status","target_ref","request","response","web_security_review","limitations"]}'::jsonb,
        'CONTROLLED_ACTIVE','R1',12,262144,
        '{"cpu_millis":500,"memory_bytes":67108864,"concurrency":1,"request_count":1,"redirects":0,"max_response_bytes":262144}'::jsonb,
@@ -33,7 +33,7 @@ VALUES (
     gen_random_uuid(),'web.safe_endpoint_probe','Web Safe Endpoint Probe',
     'One unauthenticated HTTPS GET, HEAD or OPTIONS selected by the AI to one exact WEB_ENDPOINT included in the immutable Task target set and active authorization scope. No credentials, query, body, redirects, crawling or state-changing methods.',
     '1.0.0',
-    '{"type":"object","additionalProperties":false,"properties":{"method":{"type":"string","enum":["GET","HEAD","OPTIONS"],"default":"GET"}}}'::jsonb,
+    '{"type":"object","additionalProperties":false,"properties":{"method":{"type":"string","enum":["GET","HEAD","OPTIONS"],"default":"GET"},"origin":{"type":"string"},"access_control_request_method":{"type":"string","enum":["GET","HEAD","POST","PUT","PATCH","DELETE"]},"access_control_request_headers":{"type":"string"}}}'::jsonb,
     '{"type":"object","required":["status","target_ref","request","response","web_security_review","limitations"]}'::jsonb,
     'CONTROLLED_ACTIVE','R1',TRUE
 )
