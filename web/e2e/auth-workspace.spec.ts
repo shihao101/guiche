@@ -580,4 +580,69 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   await skillRow.getByRole("button", { name: "解除项目绑定" }).click();
   await expect(skillRow.getByRole("button", { name: "绑定到项目" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Skill 已从当前项目解除绑定");
+
+  // Verify the actual PostgreSQL-backed Memory review lifecycle in the same
+  // synthetic Project, including CSRF rejection and both terminal decisions.
+  const workspaceProjects = await page.evaluate(async () => {
+    const workspaceResponse = await fetch("/api/v1/workspaces", { credentials: "same-origin" });
+    const workspacePayload = await workspaceResponse.json() as { data?: { items?: Array<{ id: string }> } };
+    const results: Array<{ id: string; name: string }> = [];
+    for (const workspace of workspacePayload.data?.items ?? []) {
+      const response = await fetch("/api/v1/projects?workspace_id=" + encodeURIComponent(workspace.id), { credentials: "same-origin" });
+      const payload = await response.json() as { data?: { items?: Array<{ id: string; name: string }> } };
+      results.push(...(payload.data?.items ?? []));
+    }
+    return results;
+  });
+  const memoryProject = workspaceProjects.find(item => item.name === "Guiche Project Skill E2E");
+  expect(memoryProject).toBeDefined();
+  const memoryListResponse = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  }, memoryProject!.id);
+  expect(memoryListResponse.status).toBe(200);
+  expect(memoryListResponse.payload.data.pending_candidates.length).toBeGreaterThanOrEqual(2);
+  expect(memoryListResponse.payload.data.pending_candidates.every((item: { memory: { project_id: string; scope_type: string } }) =>
+    item.memory.project_id === memoryProject!.id && item.memory.scope_type === "PROJECT")).toBe(true);
+
+  const memoryReviewCSRFBypass = await page.evaluate(async (projectID, candidateID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) +
+      "/memory/candidates/" + encodeURIComponent(candidateID) + "/review", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "APPROVED", reason: "The request must be rejected without CSRF." })
+    });
+    return response.status;
+  }, memoryProject!.id, memoryListResponse.payload.data.pending_candidates[0].id);
+  expect(memoryReviewCSRFBypass).toBe(403);
+
+  await page.getByRole("button", { name: "记忆管理" }).click();
+  await expect(page.getByRole("heading", { name: "分层记忆管理" })).toBeVisible();
+  const memoryProjectSelect = page.getByLabel("当前项目");
+  await expect(memoryProjectSelect).toContainText("Guiche Project Skill E2E");
+  await memoryProjectSelect.selectOption(memoryProject!.id);
+
+  const approvalCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - approve" });
+  await expect(approvalCard).toBeVisible();
+  await expect(approvalCard).toContainText("T4 · 未验证");
+  await approvalCard.getByLabel("审核备注（可选）").fill("Approved as contextual memory only; not a security finding or Evidence.");
+  await approvalCard.getByRole("button", { name: "批准并启用" }).click();
+  await expect(page.getByRole("status")).toContainText("候选记忆已批准");
+  await expect(page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - approve" }).last()).toContainText("已启用");
+
+  const rejectionCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - reject" });
+  await expect(rejectionCard).toBeVisible();
+  await rejectionCard.getByLabel("审核备注（可选）").fill("Rejected as stale and not suitable for future context.");
+  await rejectionCard.getByRole("button", { name: "拒绝候选" }).click();
+  await expect(page.getByRole("status")).toContainText("候选记忆已拒绝");
+  await expect(page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - reject" }).last()).toContainText("已失效");
+
+  const reviewedMemory = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    const payload = await response.json() as { data?: { items?: Array<{ title: string; status: string }> } };
+    return payload.data?.items ?? [];
+  }, memoryProject!.id);
+  expect(reviewedMemory.find(item => item.title === "E2E seeded project memory - approve")?.status).toBe("ACTIVE");
+  expect(reviewedMemory.find(item => item.title === "E2E seeded project memory - reject")?.status).toBe("INVALIDATED");
+  await expect(page.getByText("当前项目没有待审核记忆")).toBeVisible();
 });

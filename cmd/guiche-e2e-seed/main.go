@@ -8,9 +8,11 @@ import (
  "os"
  "time"
 
+ "github.com/jackc/pgx/v5"
  "github.com/jackc/pgx/v5/pgxpool"
  "github.com/shihao101/guiche/internal/auth"
  "github.com/shihao101/guiche/internal/evidence"
+ "github.com/shihao101/guiche/internal/identity"
  "github.com/shihao101/guiche/internal/modelgateway"
  "github.com/shihao101/guiche/internal/platform/config"
  "github.com/shihao101/guiche/internal/project"
@@ -51,6 +53,106 @@ var openAPIFixture = []byte(`{
   },
   "components": {"securitySchemes": {}}
 }`)
+
+func ensureMemoryReviewCandidate(
+ ctx context.Context,
+ pool *pgxpool.Pool,
+ userID, projectID, title, content, reason, sourceReference string,
+) error {
+ tx, err := pool.Begin(ctx)
+ if err != nil { return fmt.Errorf("begin E2E Memory candidate seed: %w", err) }
+ defer func() { _ = tx.Rollback(context.Background()) }()
+
+ var memoryID, candidateID string
+ var version int
+ var existingContent, sourceType, existingSourceReference, trustLevel string
+ var confidence float64
+ var memoryStatus, reviewStatus string
+ err = tx.QueryRow(ctx, `
+  SELECT memory_record.id::text, candidate.id::text, memory_record.version,
+         memory_record.content, memory_record.source_type, memory_record.source_reference,
+         memory_record.confidence::float8, memory_record.trust_level,
+         memory_record.status, candidate.review_status
+  FROM memory_records memory_record
+  JOIN memory_candidates candidate ON candidate.memory_id=memory_record.id
+  WHERE memory_record.project_id=$1 AND memory_record.title=$2
+  ORDER BY candidate.created_at DESC, candidate.id
+  LIMIT 1
+  FOR UPDATE OF memory_record, candidate
+ `, projectID, title).Scan(
+  &memoryID, &candidateID, &version, &existingContent, &sourceType,
+  &existingSourceReference, &confidence, &trustLevel, &memoryStatus, &reviewStatus,
+ )
+ if errors.Is(err, pgx.ErrNoRows) {
+  memoryID, err = identity.NewUUID()
+  if err != nil { return err }
+  candidateID, err = identity.NewUUID()
+  if err != nil { return err }
+  versionID, idErr := identity.NewUUID()
+  if idErr != nil { return idErr }
+  if _, err := tx.Exec(ctx, `
+   INSERT INTO memory_records (
+    id, scope_type, scope_id, owner_user_id, project_id, memory_type,
+    title, content, source_type, source_reference, confidence, trust_level,
+    status, version, metadata
+   ) VALUES (
+    $1, 'PROJECT', $2, $3, $2, 'E2E_PROJECT_CONTEXT',
+    $4, $5, 'LLM_SUMMARY', $6, 0.82, 'T4',
+    'CANDIDATE', 1, '{}'::jsonb
+   )
+  `, memoryID, projectID, userID, title, content, sourceReference); err != nil {
+   return fmt.Errorf("insert E2E Memory record: %w", err)
+  }
+  if _, err := tx.Exec(ctx, `
+   INSERT INTO memory_versions (
+    id, memory_id, version, content, source_type, source_reference,
+    confidence, trust_level, change_reason, changed_by_type
+   ) VALUES ($1, $2, 1, $3, 'LLM_SUMMARY', $4, 0.82, 'T4', $5, 'SYSTEM')
+  `, versionID, memoryID, content, sourceReference, "Create deterministic browser E2E Memory candidate."); err != nil {
+   return fmt.Errorf("insert E2E Memory version: %w", err)
+  }
+  if _, err := tx.Exec(ctx, `
+   INSERT INTO memory_candidates (id, memory_id, candidate_reason, review_status)
+   VALUES ($1, $2, $3, 'PENDING')
+  `, candidateID, memoryID, reason); err != nil {
+   return fmt.Errorf("insert E2E Memory candidate review: %w", err)
+  }
+ } else if err != nil {
+  return fmt.Errorf("load existing E2E Memory candidate: %w", err)
+ } else if memoryStatus != "CANDIDATE" || reviewStatus != "PENDING" {
+  nextVersion := version + 1
+  versionID, idErr := identity.NewUUID()
+  if idErr != nil { return idErr }
+  if _, err := tx.Exec(ctx, `
+   UPDATE memory_records
+   SET status='CANDIDATE', version=$2, updated_at=NOW()
+   WHERE id=$1
+  `, memoryID, nextVersion); err != nil {
+   return fmt.Errorf("reset E2E Memory candidate state: %w", err)
+  }
+  if _, err := tx.Exec(ctx, `
+   INSERT INTO memory_versions (
+    id, memory_id, version, content, source_type, source_reference,
+    confidence, trust_level, change_reason, changed_by_type
+   ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'SYSTEM')
+  `, versionID, memoryID, nextVersion, existingContent, sourceType,
+   existingSourceReference, confidence, trustLevel,
+   "Reset deterministic browser E2E candidate to pending for a fresh CI run."); err != nil {
+   return fmt.Errorf("record E2E Memory candidate reset version: %w", err)
+  }
+  if _, err := tx.Exec(ctx, `
+   UPDATE memory_candidates
+   SET candidate_reason=$2, review_status='PENDING', reviewer_user_id=NULL, reviewed_at=NULL
+   WHERE id=$1
+  `, candidateID, reason); err != nil {
+   return fmt.Errorf("reset E2E Memory candidate review: %w", err)
+  }
+ }
+ if err := tx.Commit(ctx); err != nil {
+  return fmt.Errorf("commit E2E Memory candidate seed: %w", err)
+ }
+ return nil
+}
 
 func main() {
  if os.Getenv("GQ_ENV") != "test" { panic("E2E seed command requires GQ_ENV=test") }
@@ -104,6 +206,25 @@ func main() {
 
  skillProject := ensureProject(skillProjectName,"Synthetic Project used by the real API project Skill binding browser test.")
  runtimeProject := ensureProject(runtimeProjectName,"Synthetic API assessment Project used by the real Runtime browser E2E.")
+
+ if err := ensureMemoryReviewCandidate(
+  ctx, pool, userID, skillProject.ID,
+  "E2E seeded project memory - approve",
+  "The project uses a documented authentication boundary; this is prior context and not security Evidence.",
+  "Synthetic prior-context candidate used to verify the human approval lifecycle.",
+  "e2e://memory/approve",
+ ); err != nil {
+  panic(fmt.Errorf("seed Memory approval candidate: %w", err))
+ }
+ if err := ensureMemoryReviewCandidate(
+  ctx, pool, userID, skillProject.ID,
+  "E2E seeded project memory - reject",
+  "This stale synthetic observation must be rejected and invalidated.",
+  "Synthetic stale-context candidate used to verify the rejection lifecycle.",
+  "e2e://memory/reject",
+ ); err != nil {
+  panic(fmt.Errorf("seed Memory rejection candidate: %w", err))
+ }
 
  skillAdmin, err := skillruntime.NewAdmin(pool)
  if err != nil { panic(err) }
