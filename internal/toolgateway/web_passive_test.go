@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -177,4 +178,43 @@ func TestWebPassiveMetadataDoesNotFollowCrossTargetRedirect(t *testing.T) {
 	}
 	if destinationHits.Load() != 0 { t.Fatalf("followed cross-target redirect (%d requests)", destinationHits.Load()) }
 	if response["raw_body_excerpt_returned"] != false { t.Fatalf("raw response excerpt unexpectedly returned: %#v", response) }
+}
+
+
+func TestWebPassiveMetadataUsesCallerCancellationWithoutHiddenTimeout(t *testing.T) {
+	entered := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		close(entered)
+		<-request.Context().Done()
+	}))
+	defer server.Close()
+
+	handler := &WebPassiveMetadataHandler{
+		clientFactory: func(string) (*http.Client, error) { return server.Client(), nil },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := handler.Execute(ctx, Request{TargetRefs: []string{"URL:" + server.URL}})
+		result <- err
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("passive request did not reach the test server")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("expected caller cancellation to stop the passive request")
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context cancellation, got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("passive request did not stop after caller cancellation")
+	}
 }
