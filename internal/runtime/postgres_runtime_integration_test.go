@@ -647,6 +647,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		ProposedBudget: map[string]int64{
 			"max_duration_seconds": 1, "max_iterations": 1, "max_tool_calls": 1,
 			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 1,
+			"max_cpu_millis": 1, "max_memory_bytes": 1, "max_disk_bytes": 1,
 		},
 		CompletionCriteria: []string{"Return an independent evidence-linked summary."},
 	})
@@ -723,6 +724,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		ProposedBudget: map[string]int64{
 			"max_duration_seconds": 30, "max_iterations": 1, "max_tool_calls": 1,
 			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 1024,
+			"max_cpu_millis": 10000, "max_memory_bytes": 16777216, "max_disk_bytes": 8388608,
 		},
 		CompletionCriteria: []string{"Return an independent evidence traceability review."},
 	})
@@ -775,6 +777,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 				ProposedBudget: map[string]int64{
 					"max_duration_seconds":30,"max_iterations":1,"max_tool_calls":1,
 					"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":1024,
+				"max_cpu_millis":10000,"max_memory_bytes":16777216,"max_disk_bytes":8388608,
+				"max_cpu_millis":5000,"max_memory_bytes":8388608,"max_disk_bytes":4194304,
 				},
 				CompletionCriteria: []string{"Return a concurrency-bounded independent review."},
 			})
