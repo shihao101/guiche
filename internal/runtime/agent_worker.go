@@ -199,7 +199,7 @@ func (w *AgentTaskWorker) executeWithHeartbeat(parent context.Context, lease Tas
 	var ctx context.Context
 	var cancel context.CancelFunc
 	if lease.AgentBudget.MaxDurationSeconds > 0 {
-		ctx, cancel = context.WithTimeout(parent, runtimeDurationFromSeconds(lease.AgentBudget.MaxDurationSeconds))
+		ctx, cancel = context.WithTimeout(parent, runtimeDurationFromSeconds(int64(lease.AgentBudget.MaxDurationSeconds)))
 	} else {
 		ctx, cancel = context.WithCancel(parent)
 	}
