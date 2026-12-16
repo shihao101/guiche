@@ -267,9 +267,6 @@ func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
 	if len(input.StateSnapshot) == 0 || len(input.StateSnapshot) > maxAgentCheckpointBytes || !json.Valid(input.StateSnapshot) {
 		return "", ErrAgentCheckpointInvalid
 	}
-	if len(input.PendingInvocationRefs) > 64 || len(input.PendingMessageIDs) > 64 {
-		return "", ErrAgentCheckpointInvalid
-	}
 	for _, raw := range []json.RawMessage{input.BudgetSnapshot, input.ContextReference} {
 		if len(raw) > 64*1024 || (len(raw) > 0 && !json.Valid(raw)) {
 			return "", ErrAgentCheckpointInvalid
