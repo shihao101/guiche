@@ -188,3 +188,25 @@ func TestBuiltinToolManifestsRequireTheSeededImmutableDigest(t *testing.T) {
 		}
 	}
 }
+
+
+func TestToolManagerResourceBudgetsAreOperatorConfiguredWithoutCodeCeilings(t *testing.T) {
+	manifest := testToolManifest()
+	manifest.HealthcheckTimeout = 24 * time.Hour
+	manifest.MemoryBytes = 1 << 44
+	manifest.NanoCPUs = 1 << 42
+	manifest.PidsLimit = 1 << 20
+	manifest.OutputLimit = 1 << 40
+	if _, err := NewToolManager(&fakeLifecycleEngine{}, filepath.Join(t.TempDir(), "large-budget"), []ToolManifest{manifest}); err != nil {
+		t.Fatalf("large operator-configured Tool budget was rejected: %v", err)
+	}
+
+	manifest.HealthcheckTimeout = time.Second
+	manifest.MemoryBytes = 0
+	manifest.NanoCPUs = 0
+	manifest.PidsLimit = 0
+	manifest.OutputLimit = 0
+	if _, err := NewToolManager(&fakeLifecycleEngine{}, filepath.Join(t.TempDir(), "unbounded-resources"), []ToolManifest{manifest}); err != nil {
+		t.Fatalf("zero/unbounded optional resource budget was rejected: %v", err)
+	}
+}
