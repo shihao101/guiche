@@ -17,6 +17,23 @@ function timeLabel(value: string): string {
   }).format(date);
 }
 
+const runBudgetLabels:Record<string,string> = {
+  TOTAL_RUNTIME_SECONDS:"运行时长",MODEL_CALLS:"模型调用",MODEL_TOKENS:"模型 Token",
+  TOOL_CALLS:"工具调用",AGENT_COUNT:"Agent 数量",AGENT_DEPTH:"委派深度",
+  REPLAN_COUNT:"重规划",RETRY_COUNT:"重试",CONCURRENCY:"并发",OUTPUT_BYTES:"输出字节",
+};
+function runBudgetSummary(run:RuntimeRun):string[] {
+  const policy=run.budget_policy??{};
+  const usage=run.usage_summary??{};
+  return Object.entries(runBudgetLabels).flatMap(([key,label])=>{
+    const maximum=policy[key];
+    if(typeof maximum!=="number")return [];
+    const used=typeof usage[key]==="number"?usage[key]:0;
+    const unit=key==="TOTAL_RUNTIME_SECONDS"?" 秒":key==="OUTPUT_BYTES"?" B":"";
+    return [`${label} ${used}/${maximum}${unit}`];
+  });
+}
+
 export function RuntimeRunManager({ projectID, engagementID }: { projectID: string; engagementID?: string }) {
   const [items, setItems] = useState<RuntimeRun[]>([]);
   const [objective, setObjective] = useState("");
@@ -183,6 +200,9 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                 <strong>{item.objective}</strong>
                 <span>{item.source_type === "MANUAL_CONSOLE" ? "人工对话控制台" : "自主测试"} · {timeLabel(item.created_at)}</span>
                 <code>{item.id}</code>
+                {runBudgetSummary(item).length>0&&<div className="runtime-run-budget-summary" aria-label="Runtime 预算与使用量">
+                  {runBudgetSummary(item).map(value=><span key={value}>{value}</span>)}
+                </div>}
                 {item.last_error_summary && <small className="runtime-run-error-summary">{item.last_error_code}: {item.last_error_summary}</small>}
               </div>
               <div className="runtime-run-row-actions">
