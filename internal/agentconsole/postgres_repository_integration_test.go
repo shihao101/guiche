@@ -347,6 +347,19 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 	}); !errors.Is(err, ErrTurnActive) {
 		t.Fatalf("second active Turn error = %v, want ErrTurnActive", err)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE control_turns SET status='WAITING_FOR_USER' WHERE id=$1", created.Turn.ID); err != nil {
+		t.Fatalf("set Control Turn to WAITING_FOR_USER: %v", err)
+	}
+	if _, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: conversation.ID,
+		Content: "等待用户补充时也不应启动第二轮。",
+		IdempotencyKey: "console-synthetic-message-waiting-user",
+	}); !errors.Is(err, ErrTurnActive) {
+		t.Fatalf("WAITING_FOR_USER active Turn error = %v, want ErrTurnActive", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE control_turns SET status='PLANNING' WHERE id=$1", created.Turn.ID); err != nil {
+		t.Fatalf("restore Control Turn after WAITING_FOR_USER assertion: %v", err)
+	}
 
 	assistantMessageID, err := identity.NewUUID()
 	if err != nil {
