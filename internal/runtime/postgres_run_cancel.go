@@ -101,10 +101,7 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 	`, auditID, userID, runID, projectID, reason); err != nil {
 		return RuntimeRun{}, fmt.Errorf("audit Runtime Run cancellation: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return RuntimeRun{}, fmt.Errorf("commit Runtime Run cancellation: %w", err)
-	}
-	return scanRuntimeRun(r.pool.QueryRow(ctx, runtimeRunSelect+`
+	cancelledRun, err := scanRuntimeRun(tx.QueryRow(ctx, runtimeRunSelect+`
 		WHERE rr.id=$1 AND rr.project_id=$2
 		  AND (
 			rr.owner_user_id=$3
@@ -126,5 +123,12 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 			)
 		  )
 	`, runID, projectID, userID))
+	if err != nil {
+		return RuntimeRun{}, fmt.Errorf("read cancelled Runtime Run inside transaction: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RuntimeRun{}, fmt.Errorf("commit Runtime Run cancellation: %w", err)
+	}
+	return cancelledRun, nil
 }
 
