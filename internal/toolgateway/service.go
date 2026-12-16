@@ -468,6 +468,16 @@ func (s *Service) reserveToolBudget(ctx context.Context, request Request, toolRu
 		return budgetReservation{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	// Runtime Run budgets are sparse: an omitted or zero Operator ceiling is
+	// materialized as zero/unlimited on first use. ON CONFLICT preserves any
+	// positive ceiling explicitly configured for this Run.
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+		VALUES ($1, $2, 'TOOL_CALLS', 0)
+		ON CONFLICT DO NOTHING
+	`, request.RuntimeRunID, request.ProjectID); err != nil {
+		return budgetReservation{}, fmt.Errorf("initialize unlimited Tool-call counter: %w", err)
+	}
 	command, err := tx.Exec(ctx, `
 		UPDATE task_budgets
 		SET used_tool_calls = used_tool_calls + 1, updated_at = NOW()
