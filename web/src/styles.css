@@ -403,6 +403,23 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
 .runtime-run-budget-summary span{font-size:11px;line-height:1.5;color:var(--muted-text,#6b7280);border:1px solid var(--border-subtle,#d1d5db);border-radius:999px;padding:2px 7px}
 
 
+.app-shell.theme-dark {
+  --bg: #111827;
+  --panel: #182231;
+  --panel-soft: #1d2939;
+  --panel-raised: #243247;
+  --line: #2d3a4d;
+  --line-strong: #40516a;
+  --text: #e6edf5;
+  --muted: #a5b1c2;
+  --faint: #7d8ba0;
+  --accent: #8fb4dc;
+  --accent-strong: #a6c6e8;
+  --accent-ink: #142338;
+  --blue: #8fb4dc;
+  --warning: #d6b477;
+}
+
 /* Enterprise visual baseline: restrained surfaces, consistent controls and readable focus. */
 .app-shell { letter-spacing: 0; }
 .app-shell .brand-mark { border-radius: 8px; box-shadow: none; }
