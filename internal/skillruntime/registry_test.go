@@ -11,8 +11,8 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	if len(registry.Names()) != 11 {
-		t.Fatalf("loaded %d Skills, want 11: %#v", len(registry.Names()), registry.Names())
+	if len(registry.Names()) != 12 {
+		t.Fatalf("loaded %d Skills, want 12: %#v", len(registry.Names()), registry.Names())
 	}
 	context, err := registry.LoadForAgent(
 		[]string{"web-passive-surface-review", "evidence-analysis"},
@@ -191,4 +191,25 @@ func TestAPIOpenAPILiveReviewSkillIsBoundToItsCapability(t *testing.T) {
 	if withoutCapability != "" {
 		t.Fatal("live OpenAPI Skill must not load without its exact capability")
 	}
+}
+
+func TestCloudPublicResourceSkillIsBoundToItsCapability(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil { t.Fatal(err) }
+	guidance, err := registry.LoadForAgent(
+		[]string{"cloud-public-resource-probe"},
+		"CLOUD",
+		[]string{"cloud.public_resource_probe"},
+	)
+	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
+	for _, phrase := range []string{"CLOUD_RESOURCE_ENDPOINT", "Range: bytes=0-0", "No credentials", "not proof of cloud-account compromise"} {
+		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
+			t.Errorf("Cloud Skill missing %q", phrase)
+		}
+	}
+	withoutCapability, err := registry.LoadForAgent(
+		[]string{"cloud-public-resource-probe"}, "CLOUD", []string{"cloud.configuration_review"},
+	)
+	if err != nil { t.Fatal(err) }
+	if withoutCapability != "" { t.Fatal("Cloud live Skill loaded without its exact capability") }
 }
