@@ -80,7 +80,7 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 	}
 
 	for key, requested := range proposal.BudgetDefaults {
-		if !isAgentBudgetKey(key) || requested < 0 {
+		if !isDynamicAgentProfileBudgetKey(key) || requested < 0 {
 			return fmt.Errorf("%w: dynamic profile contains an unknown or negative resource budget", errInvalidAgentCreationProposal)
 		}
 	}
@@ -93,7 +93,7 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 }
 
 
-func isAgentBudgetKey(key string) bool {
+func isDynamicAgentProfileBudgetKey(key string) bool {
 	switch key {
 	case "max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls",
 		"max_retries", "max_concurrency", "max_output_bytes", "max_cpu_millis",
