@@ -118,18 +118,7 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 			return nil
 		}
 		if err := ctx.Err(); err != nil {
-			// Parent cancellation must not orphan accepted/running specialists.
-			// Use a bounded cleanup context because the task context is already done.
-			for _, delegationID := range delegationIDs {
-				cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-				cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID,
-					delegationID, "Parent Agent execution was cancelled before delegated work completed.")
-				cleanupCancel()
-				if cancelErr != nil {
-					w.logger.Error("failed to cancel delegated Agent after parent cancellation",
-						"delegation_id", delegationID, "error", cancelErr)
-				}
-			}
+			w.cancelDelegatedAgentsAfterParentCancellation(repository, task, delegationIDs)
 			return err
 		}
 
@@ -145,8 +134,28 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+			w.cancelDelegatedAgentsAfterParentCancellation(repository, task, delegationIDs)
 			return ctx.Err()
 		case <-timer.C:
+		}
+	}
+}
+
+func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
+	repository agentDelegationRuntimeRepository,
+	task AgentTaskContext,
+	delegationIDs []string,
+) {
+	// The task context is already cancelled; use a bounded independent context
+	// so accepted/running specialists are not orphaned during parent shutdown.
+	for _, delegationID := range delegationIDs {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID,
+			delegationID, "Parent Agent execution was cancelled before delegated work completed.")
+		cleanupCancel()
+		if cancelErr != nil {
+			w.logger.Error("failed to cancel delegated Agent after parent cancellation",
+				"delegation_id", delegationID, "error", cancelErr)
 		}
 	}
 }
