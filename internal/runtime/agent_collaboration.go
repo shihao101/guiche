@@ -227,7 +227,8 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 	if err := validateUniqueValues(input.CompletionCriteria, 1, 12, 240); err != nil {
 		return fmt.Errorf("%w: completion criteria: %v", ErrAgentCollaborationInvalid, err)
 	}
-	requiredBudgetKeys := []string{"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls", "max_retries", "max_concurrency", "max_output_bytes"}
+	requiredBudgetKeys := []string{"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls", "max_retries", "max_concurrency", "max_output_bytes",
+		"max_cpu_millis", "max_memory_bytes", "max_disk_bytes"}
 	if len(input.ContextReferences) > 20 || len(input.ProposedBudget) != len(requiredBudgetKeys) {
 		return ErrAgentCollaborationInvalid
 	}
@@ -238,7 +239,7 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 		_, supported := map[string]struct{}{
 			"max_duration_seconds": {}, "max_iterations": {}, "max_tool_calls": {},
 			"max_model_calls": {}, "max_retries": {}, "max_concurrency": {},
-			"max_output_bytes": {},
+			"max_output_bytes": {}, "max_cpu_millis": {}, "max_memory_bytes": {}, "max_disk_bytes": {},
 		}[key]
 		minimum := int64(1)
 		if key == "max_retries" { minimum = 0 }
