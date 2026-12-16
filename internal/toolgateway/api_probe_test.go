@@ -312,3 +312,45 @@ func TestAPIJSONShapeUsesUnambiguousPathsForSpecialKeys(t *testing.T) {
 		t.Fatal("JSON value was included in structural metadata")
 	}
 }
+
+
+func TestAPISafeEndpointProbeAllowsOnlyAISelectedReadOnlyMethods(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions} {
+		t.Run(method, func(t *testing.T) {
+			calls := 0
+			handler := &APISafeEndpointProbeHandler{
+				clientFactory: func(string) (*http.Client, error) {
+					return &http.Client{Transport: apiProbeRoundTripper(func(request *http.Request) (*http.Response, error) {
+						calls++
+						if request.Method != method || request.Body != nil || request.URL.RawQuery != "" {
+							t.Fatalf("unexpected request method=%s body=%v url=%s", request.Method, request.Body, request.URL)
+						}
+						return &http.Response{StatusCode:http.StatusNoContent, Header:make(http.Header), Body:io.NopCloser(strings.NewReader("")), Request:request}, nil
+					})}, nil
+				},
+			}
+			output, err := handler.Execute(context.Background(), Request{
+				Domain:"API", CapabilityKey:"api.safe_endpoint_probe",
+				TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/v1/resource"},
+				Parameters:map[string]any{"method":method},
+			})
+			if err != nil { t.Fatalf("Execute: %v", err) }
+			if calls != 1 { t.Fatalf("request count=%d, want 1", calls) }
+			var result map[string]any
+			if err := json.Unmarshal(output, &result); err != nil { t.Fatal(err) }
+			request := result["request"].(map[string]any)
+			if request["method"] != method { t.Fatalf("reported method=%v, want %s", request["method"], method) }
+		})
+	}
+}
+
+func TestAPIProbeMethodRejectsMutatingOrUnknownMethods(t *testing.T) {
+	for _, method := range []string{"POST","PUT","PATCH","DELETE","TRACE","CONNECT","", " get "} {
+		if _, err := apiProbeMethod(map[string]any{"method":method}); err == nil {
+			t.Errorf("method %q should be rejected", method)
+		}
+	}
+	if _, err := apiProbeMethod(map[string]any{"method":"GET","body":"payload"}); err == nil {
+		t.Fatal("additional request parameters must be rejected")
+	}
+}
