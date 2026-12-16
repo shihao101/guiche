@@ -1083,10 +1083,10 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		INSERT INTO evidence (
 			id,project_id,engagement_id,task_id,source_type,source_ref,title,summary,
 			file_key,content_hash,content_type,size_bytes,redaction_state,integrity_state,collected_at
-		) VALUES ($1,$2,NULL,$3,'AGENT_TOOL','integration-partial','Partial specialist evidence',
+		) VALUES ($1,$2,$3,$4,'AGENT_TOOL','integration-partial','Partial specialist evidence',
 		          'Evidence persisted before specialist cancellation.','integration/partial-evidence',
 		          repeat('a',64),'application/json',32,'NOT_REQUIRED','VALID',NOW())
-	`, partialEvidenceID, createdProject.ID, childLease.TaskID); err != nil {
+	`, partialEvidenceID, createdProject.ID, readyEngagement.ID, childLease.TaskID); err != nil {
 		t.Fatalf("persist partial child Evidence before cancellation: %v", err)
 	}
 	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
@@ -1580,10 +1580,10 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		INSERT INTO evidence (
 			id,project_id,engagement_id,task_id,source_type,source_ref,title,summary,
 			file_key,content_hash,content_type,size_bytes,redaction_state,integrity_state,collected_at
-		) VALUES ($1,$2,NULL,$3,'AGENT_TOOL','retry-partial','Retry partial evidence',
+		) VALUES ($1,$2,$3,$4,'AGENT_TOOL','retry-partial','Retry partial evidence',
 		          'Evidence collected before parent Runtime abort.','integration/retry-partial-evidence',
 		          repeat('b',64),'application/json',32,'NOT_REQUIRED','VALID',NOW())
-	`, retryPartialEvidenceID, createdProject.ID, retryDelegation.ChildTaskID); err != nil {
+	`, retryPartialEvidenceID, createdProject.ID, readyEngagement.ID, retryDelegation.ChildTaskID); err != nil {
 		t.Fatalf("persist retry-test child partial Evidence: %v", err)
 	}
 	if err := repository.FailTask(ctx, *retryLease1, "AGENT_MODEL_UNAVAILABLE", "temporary model provider connection failure"); err != nil {
