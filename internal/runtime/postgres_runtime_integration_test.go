@@ -1079,7 +1079,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil { t.Fatalf("create pending message for cancellation test: %v",err) }
 	partialEvidence, err := evidenceService.Save(ctx, evidence.SaveInput{
 		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID, TaskID: childLease.TaskID,
-		SourceType: "AGENT_TOOL", SourceRef: "integration://partial-specialist",
+		SourceType: "TOOL_OUTPUT", SourceRef: "integration://partial-specialist",
 		Title: "Partial specialist evidence", Summary: "Evidence persisted before specialist cancellation.",
 		ContentType: "application/json", Content: []byte(`{"partial":true,"source":"child-agent"}`),
 	})
@@ -1574,7 +1574,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	}
 	retryPartialEvidence, err := evidenceService.Save(ctx, evidence.SaveInput{
 		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID, TaskID: retryDelegation.ChildTaskID,
-		SourceType: "AGENT_TOOL", SourceRef: "integration://retry-partial-specialist",
+		SourceType: "TOOL_OUTPUT", SourceRef: "integration://retry-partial-specialist",
 		Title: "Retry partial evidence", Summary: "Evidence collected before parent Runtime abort.",
 		ContentType: "application/json", Content: []byte(`{"partial":true,"source":"retry-child-agent"}`),
 	})
