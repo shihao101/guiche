@@ -171,14 +171,17 @@ func TestHasAgentDelegationResultsRecognizesCompletedAndPartialSpecialists(t *te
 }
 
 func TestAgentDecisionRoundLimitReservesDelegationReviewWhenBudgetAllows(t *testing.T) {
-	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 4, "max_model_calls": 4}); got != 2 {
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 12, "max_model_calls": 4}); got != 2 {
 		t.Fatalf("decision round limit with four model calls = %d, want 2", got)
 	}
-	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 4, "max_model_calls": 2}); got != 1 {
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 12, "max_model_calls": 2}); got != 1 {
 		t.Fatalf("decision round limit with two model calls = %d, want 1", got)
 	}
-	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 4}); got != 4 {
-		t.Fatalf("decision round limit without explicit model-call cap = %d, want 4", got)
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 12}); got != 12 {
+		t.Fatalf("decision round limit without explicit model-call cap = %d, want 12", got)
+	}
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 99}); got != 12 {
+		t.Fatalf("decision round limit above runtime ceiling = %d, want 12", got)
 	}
 }
 
