@@ -423,6 +423,17 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatal("planned task has no explicit resource budget")
 	}
 
+	// Budget exhaustion is expected only when an operator explicitly configures
+	// a ceiling. Unconfigured resources are intentionally unlimited.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+		VALUES ($1, $2, 'MODEL_CALLS', 3)
+		ON CONFLICT (runtime_run_id, resource_type)
+		DO UPDATE SET max_amount = EXCLUDED.max_amount, used_amount = 0, reserved_amount = 0
+	`, run.ID, createdProject.ID); err != nil {
+		t.Fatalf("configure explicit operator model-call budget: %v", err)
+	}
+
 	reservation, err := repository.ReserveBudget(ctx, run.ID, createdProject.ID, "MODEL_CALLS", 2, "runtime-budget-idempotency-001")
 	if err != nil {
 		t.Fatalf("reserve model call budget: %v", err)
