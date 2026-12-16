@@ -251,7 +251,6 @@ func apiJSONChildPath(parent, key string) string {
 	return parent + "[" + strconv.Quote(key) + "]"
 }
 
-
 func apiEndpointURL(reference string) (string, error) {
 	kind, value, ok := strings.Cut(strings.TrimSpace(reference), ":")
 	if !ok || !strings.EqualFold(kind, "API_ENDPOINT") || value == "" {
