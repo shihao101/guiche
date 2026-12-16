@@ -1114,6 +1114,15 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		"RUNTIME_RUN_ABORTED", "Another task failed; remaining Agent work was cancelled."); err != nil {
 		return err
 	}
+	if lease.ControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_TASK_FAILED", map[string]any{
+				"task_id": lease.TaskID, "agent_run_id": lease.AgentRunID,
+				"error_code": errorCode, "summary": safeControlInstruction(errorSummary),
+			}); err != nil {
+			return err
+		}
+	}
 	if err := completeManualConsoleTurnInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID,
 		"FAILED", "人工指令执行失败："+safeControlInstruction(errorSummary)); err != nil {
 		return fmt.Errorf("finalize failed Manual Console Control Turn: %w", err)
