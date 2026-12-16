@@ -172,6 +172,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 		"Every task MUST contain target_refs copied exactly from included_targets.target_ref.",
 		"Every task MUST include the domain's required passive review capability.",
 		"Each task must have completion_criteria and may reference only listed Agent Profiles with matching domains and declared Capability permissions. When dynamic_agent is present, suggested_agent_role is its base_definition.",
+		"Each available capability includes its registered Tool key, Tool category and active Tool version as the executable implementation inventory; select only capabilities that fit the Task domain and objective, and do not mix unrelated domain capabilities merely because they are listed.",
 		"Keep reasoning_summary brief and provide a concise planning rationale, not private chain-of-thought.",
 	}
 	if planning.IsReplan {
