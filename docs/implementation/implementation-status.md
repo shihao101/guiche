@@ -556,3 +556,11 @@
 - 增加 Repository 层列表限制归一化：非正数使用调用方默认值，过大值按对应列表 API 的最大值收敛，避免绕过 HTTP 参数解析直接调用 Repository 时无界读取。
 - Message 与 Turn 查询仍先取最新 N 条，再反转为前端所需的时间正序；不会因分页限制而返回最旧记录。
 - 新增 `normalizeAgentConsoleListLimit` 单元测试，覆盖默认值、负值、正常值、上限和异常参数组合。未执行本地构建或测试。
+
+
+## Agent Console message idempotency and Turn recovery
+
+- Human-message requests now restore the original persisted message and Control Turn when the same non-empty `Idempotency-Key` is retried with identical content. The conversation row lock serializes concurrent requests, and migration `000062` adds a partial unique index as a database-level duplicate guard.
+- Reusing one key with different instruction content returns a dedicated HTTP 409 conflict instead of silently accepting a different command.
+- Idempotent retries preserve the persisted Control Turn status rather than regressing an in-progress or terminal Turn to `PLANNING`. If the original Runtime start failed before a Run existed, the retry returns the durable failed Turn; a new key is required to create a new attempt.
+- Added PostgreSQL integration coverage for same-key/same-content replay, stable Message/Turn/Runtime Run identity, and same-key/different-content rejection. This coverage is committed but has not been executed locally, per the requested workflow.
