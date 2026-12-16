@@ -18,6 +18,7 @@ var (
 	ErrForbidden = errors.New("Agent Console operation is not permitted")
 	ErrInvalidInput = errors.New("Agent Console input is invalid")
 	ErrTurnActive = errors.New("Conversation already has an active Command Turn")
+	ErrIdempotencyConflict = errors.New("Idempotency key was already used with different content")
 )
 
 type PostgresRepository struct {
@@ -199,7 +200,8 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	input SendMessageInput,
 ) (Message, Turn, error) {
 	content := strings.TrimSpace(input.Content)
-	if ownerUserID == "" || input.ConversationID == "" || content == "" {
+	input.IdempotencyKey = strings.TrimSpace(input.IdempotencyKey)
+	if ownerUserID == "" || input.ConversationID == "" || content == "" || len(input.IdempotencyKey) > 200 {
 		return Message{}, Turn{}, ErrInvalidInput
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -225,6 +227,40 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	}
 	if conversationStatus != "ACTIVE" || projectID == "" || engagementID == "" {
 		return Message{}, Turn{}, ErrInvalidInput
+	}
+	// A retried HTTP request resolves to the original human message and Turn.
+	// The conversation row lock serializes this lookup with concurrent sends.
+	if input.IdempotencyKey != "" {
+		existing, lookupErr := scanMessage(tx.QueryRow(ctx, `
+			SELECT id::text, conversation_id::text, role, content,
+			       content_type, metadata, created_at
+			FROM control_messages
+			WHERE conversation_id = $1
+			  AND sender_user_id = $2
+			  AND role = 'USER_MESSAGE'
+			  AND metadata->>'idempotency_key' = $3
+			FOR UPDATE
+		`, input.ConversationID, ownerUserID, input.IdempotencyKey))
+		if lookupErr == nil {
+			if existing.Content != content {
+				return Message{}, Turn{}, ErrIdempotencyConflict
+			}
+			existingTurn, turnErr := scanTurn(tx.QueryRow(ctx, turnSelect+`
+				WHERE turn.source_message_id = $1
+				  AND turn.conversation_id = $2
+				  AND conversation.owner_user_id = $3
+			`, existing.ID, input.ConversationID, ownerUserID))
+			if turnErr != nil {
+				return Message{}, Turn{}, fmt.Errorf("restore idempotent Control Turn: %w", turnErr)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return Message{}, Turn{}, fmt.Errorf("commit idempotent human message lookup: %w", err)
+			}
+			return existing, existingTurn, nil
+		}
+		if !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return Message{}, Turn{}, fmt.Errorf("lookup idempotent human message: %w", lookupErr)
+		}
 	}
 	var active bool
 	if err := tx.QueryRow(ctx, `
