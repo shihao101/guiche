@@ -188,9 +188,6 @@ func summarizeOpenAPIDocument(body []byte) (map[string]any, error) {
 		}
 		return fmt.Sprint(routeMethods[i]["method"]) < fmt.Sprint(routeMethods[j]["method"])
 	})
-	if len(routeMethods) > 200 {
-		routeMethods = routeMethods[:200]
-	}
 	components, _ := document["components"].(map[string]any)
 	securitySchemes := openAPIAsMap(components["securitySchemes"])
 	if len(securitySchemes) == 0 {
