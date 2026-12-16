@@ -1,3 +1,9 @@
+ALTER TABLE tool_versions
+    DROP CONSTRAINT IF EXISTS tool_versions_max_duration_seconds_check;
+ALTER TABLE tool_versions
+    ADD CONSTRAINT tool_versions_max_duration_seconds_check
+    CHECK (max_duration_seconds >= 0);
+
 UPDATE tools
 SET name = 'Kali TCP Service Assessment',
     description = 'AI-directed TCP port and service fingerprint assessment of one explicitly authorized host. The model selects TCP ports and optional service detection parameters; the isolated Executor constructs validated Nmap argv.',
