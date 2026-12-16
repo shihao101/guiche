@@ -318,6 +318,27 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		events[0].Sequence >= events[1].Sequence {
 		t.Fatalf("human-origin event replay was not globally ordered: %+v", events)
 	}
+	var persistedCursor int64
+	if err := pool.QueryRow(ctx, `
+		SELECT conversation_sequence_no
+		FROM control_turn_events
+		WHERE id = $1
+	`, events[1].ID).Scan(&persistedCursor); err != nil {
+		t.Fatalf("read persisted Conversation event cursor: %v", err)
+	}
+	if persistedCursor != events[1].Sequence {
+		t.Fatalf("replayed cursor=%d, persisted cursor=%d", events[1].Sequence, persistedCursor)
+	}
+	var duplicateCursors int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) - COUNT(DISTINCT conversation_sequence_no)
+		FROM control_turn_events WHERE conversation_id = $1
+	`, conversation.ID).Scan(&duplicateCursors); err != nil {
+		t.Fatalf("check Conversation event cursor uniqueness: %v", err)
+	}
+	if duplicateCursors != 0 {
+		t.Fatalf("Conversation has %d duplicate event cursors", duplicateCursors)
+	}
 
 	if _, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
 		ConversationID: conversation.ID,
