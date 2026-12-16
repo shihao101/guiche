@@ -1207,6 +1207,7 @@ func buildAgentAnalysisRequest(
 	payload := map[string]any{
 		"objective": task.Run.Objective,
 		"agent_profile": task.AgentProfileSnapshot,
+		"agent_profile_name": task.AgentProfileName,
 		"skill_guidance": skillContext,
 		"task": map[string]any{
 			"id": task.Task.ID,
