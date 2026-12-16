@@ -594,18 +594,32 @@ func (r *PostgresRepository) CreateRelationship(ctx context.Context, input Relat
 		return Relationship{}, fmt.Errorf("begin Project Memory relationship: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var eligible int
-	err = tx.QueryRow(ctx, `
-		SELECT COUNT(*)
+	endpointRows, err := tx.Query(ctx, `
+		SELECT id::text
 		FROM memory_records
 		WHERE project_id=$1
 		  AND id=ANY($2::uuid[])
 		  AND status='ACTIVE'
+		ORDER BY id
 		FOR UPDATE
-	`, input.ProjectID, []string{input.SourceMemoryID,input.TargetMemoryID}).Scan(&eligible)
+	`, input.ProjectID, []string{input.SourceMemoryID,input.TargetMemoryID})
 	if err != nil {
-		return Relationship{}, fmt.Errorf("validate Project Memory relationship endpoints: %w", err)
+		return Relationship{}, fmt.Errorf("lock Project Memory relationship endpoints: %w", err)
 	}
+	eligible := 0
+	for endpointRows.Next() {
+		var memoryID string
+		if err := endpointRows.Scan(&memoryID); err != nil {
+			endpointRows.Close()
+			return Relationship{}, fmt.Errorf("scan Project Memory relationship endpoint: %w", err)
+		}
+		eligible++
+	}
+	if err := endpointRows.Err(); err != nil {
+		endpointRows.Close()
+		return Relationship{}, fmt.Errorf("iterate Project Memory relationship endpoints: %w", err)
+	}
+	endpointRows.Close()
 	if eligible != 2 {
 		return Relationship{}, ErrNotFound
 	}
@@ -642,10 +656,9 @@ func (r *PostgresRepository) CreateRelationship(ctx context.Context, input Relat
 func (r *PostgresRepository) SetRelationshipStatus(ctx context.Context,userID,projectID,relationshipID,status,reason string) error {
 	command,err:=r.pool.Exec(ctx,`
 		UPDATE memory_relationship_edges
-		SET status=$4,updated_by=$5,change_reason=$6,updated_at=NOW()
+		SET status=$3,updated_by=$4,change_reason=$5,updated_at=NOW()
 		WHERE id=$1 AND project_id=$2
-		  AND ($3::text IS NULL OR project_id=$2)
-	`,relationshipID,projectID,nil,status,userID,reason)
+	`,relationshipID,projectID,status,userID,reason)
 	if err!=nil { return fmt.Errorf("update Project Memory relationship state: %w",err) }
 	if command.RowsAffected()==0 { return ErrNotFound }
 	return nil
