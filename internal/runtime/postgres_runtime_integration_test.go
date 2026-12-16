@@ -302,6 +302,14 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := repository.ValidatePlanProposal(ctx, planning, proposal); err != nil {
 		t.Fatalf("validate in-scope plan proposal: %v", err)
 	}
+	// The Planner may select an active, read-only API probe directly. Plan
+	// validation must not force the domain's passive schema-review baseline.
+	aiDirectedActiveOnly := proposal
+	aiDirectedActiveOnly.Tasks = append([]TaskProposal(nil), proposal.Tasks...)
+	aiDirectedActiveOnly.Tasks[0].RequiredCapabilities = []string{"api.safe_endpoint_probe"}
+	if err := repository.ValidatePlanProposal(ctx, planning, aiDirectedActiveOnly); err != nil {
+		t.Fatalf("validate AI-directed active-only capability selection: %v", err)
+	}
 	outOfScope := proposal
 	outOfScope.Tasks = append([]TaskProposal(nil), proposal.Tasks...)
 	outOfScope.Tasks[0].TargetRefs = []string{"SUBDOMAIN:blocked.example.com"}
