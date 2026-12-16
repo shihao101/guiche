@@ -44,12 +44,18 @@ function answer(system, user) {
     const completed = (payload.prior_tool_results ?? []).some(
       item => item.status === "COMPLETED" && item.evidence_id
     );
-    // Exercise the collaboration path based on the eligible capability set,
-    // not a hard-coded parent profile name. The production Planner may choose
-    // any registered API Agent that is authorized for this schema capability.
-    if (payload.task.domain === "API" &&
-        payload.task.agent_role !== "API_EVIDENCE_REVIEWER" &&
-        payload.decision_round === 1) {
+    const taskDomain = String(payload.task.domain ?? "").toUpperCase();
+    const taskRole = String(
+      payload.task.agent_role ??
+      payload.agent_profile?.proposed_role ??
+      payload.agent_profile?.base_definition ??
+      ""
+    ).toUpperCase();
+    const decisionRound = Number(payload.decision_round ?? payload.decisionRound ?? 1);
+    const isAPIEvidenceReviewer = taskRole === "API_EVIDENCE_REVIEWER";
+    // Exercise collaboration based on the eligible capability set, not a
+    // hard-coded parent profile name or capitalization of domain metadata.
+    if (taskDomain === "API" && !isAPIEvidenceReviewer && decisionRound <= 1) {
       const eligible = (payload.available_agent_roles ?? []).some(role => role.name === "API_EVIDENCE_REVIEWER");
       if (!eligible) throw new Error("API_EVIDENCE_REVIEWER is not available to this authorized API Agent: role=" + payload.task.agent_role + "; allowed=" + JSON.stringify(payload.allowed_capabilities) + "; available=" + JSON.stringify(payload.available_agent_roles));
       return {
@@ -81,7 +87,7 @@ function answer(system, user) {
         blocked_reasons: []
       };
     }
-    if (payload.task.agent_role === "API_EVIDENCE_REVIEWER") {
+    if (isAPIEvidenceReviewer) {
       if (completed) {
         const parent = (payload.related_agent_runs ?? []).find(item => item.agent_run_id);
         if (!parent) throw new Error("Delegated API reviewer cannot discover its related parent Agent");
