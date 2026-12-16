@@ -18,6 +18,9 @@ func TestLoadFromLookupDefaults(t *testing.T) {
 	if cfg.ShutdownTimeout != 20*time.Second {
 		t.Fatalf("ShutdownTimeout = %s, want 20s", cfg.ShutdownTimeout)
 	}
+	if cfg.AgentBudgetDefaults["max_iterations"] != 4 || cfg.AgentBudgetDefaults["max_tool_calls"] != 12 {
+		t.Fatalf("AgentBudgetDefaults = %#v, want shipped defaults", cfg.AgentBudgetDefaults)
+	}
 }
 
 func TestLoadFromLookupRejectsInvalidEnvironment(t *testing.T) {
@@ -51,5 +54,30 @@ func mapLookup(values map[string]string) lookupEnv {
 	return func(key string) (string, bool) {
 		value, ok := values[key]
 		return value, ok
+	}
+}
+
+func TestLoadFromLookupAllowsAgentBudgetOverrides(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"GQ_AGENT_MAX_ITERATIONS": "24",
+		"GQ_AGENT_MAX_TOOL_CALLS": "80",
+		"GQ_AGENT_MAX_MODEL_CALLS": "40",
+	}))
+	if err != nil {
+		t.Fatalf("LoadFromLookup() error = %v", err)
+	}
+	if cfg.AgentBudgetDefaults["max_iterations"] != 24 ||
+		cfg.AgentBudgetDefaults["max_tool_calls"] != 80 ||
+		cfg.AgentBudgetDefaults["max_model_calls"] != 40 {
+		t.Fatalf("Agent budget overrides not applied: %#v", cfg.AgentBudgetDefaults)
+	}
+}
+
+func TestLoadFromLookupRejectsInvalidAgentBudget(t *testing.T) {
+	t.Parallel()
+	_, err := LoadFromLookup(mapLookup(map[string]string{"GQ_AGENT_MAX_ITERATIONS": "many"}))
+	if err == nil || !strings.Contains(err.Error(), "GQ_AGENT_MAX_ITERATIONS") {
+		t.Fatalf("expected Agent budget validation error, got %v", err)
 	}
 }
