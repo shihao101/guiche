@@ -4,14 +4,21 @@
 ALTER TABLE control_turn_events
     ADD COLUMN IF NOT EXISTS conversation_sequence_no BIGINT;
 
-WITH ordered_events AS (
-    SELECT id,
-           ROW_NUMBER() OVER (
-               PARTITION BY conversation_id
-               ORDER BY occurred_at, persisted_at, id
-           ) AS conversation_sequence
+WITH existing_max AS (
+    SELECT conversation_id, COALESCE(MAX(conversation_sequence_no), 0) AS max_sequence
     FROM control_turn_events
-    WHERE conversation_sequence_no IS NULL
+    GROUP BY conversation_id
+),
+ordered_events AS (
+    SELECT event.id,
+           COALESCE(existing_max.max_sequence, 0) +
+           ROW_NUMBER() OVER (
+               PARTITION BY event.conversation_id
+               ORDER BY event.occurred_at, event.persisted_at, event.id
+           ) AS conversation_sequence
+    FROM control_turn_events event
+    LEFT JOIN existing_max USING (conversation_id)
+    WHERE event.conversation_sequence_no IS NULL
 )
 UPDATE control_turn_events event
 SET conversation_sequence_no = ordered_events.conversation_sequence
