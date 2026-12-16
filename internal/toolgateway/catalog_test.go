@@ -51,6 +51,8 @@ func TestCapabilityExecutionModeDoesNotOverstateStaticDomains(t *testing.T) {
 func TestLiveDomainCapabilitiesDeclareTheirActualExecutionModes(t *testing.T) {
 	tests := map[string]string{
 		"web.passive_surface_review": "PASSIVE_LIVE_READ_ONLY",
+		"web.well_known_resource_review": "PASSIVE_LIVE_READ_ONLY",
+		"web.tcp_service_fingerprint": "CONTROLLED_ACTIVE_READ_ONLY",
 		"api.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 	}
 	for key, want := range tests {
@@ -96,5 +98,17 @@ func TestBuildAgentGuidanceMarksUnavailableImplementations(t *testing.T) {
 				t.Fatalf("guidance %q does not contain %q", got, tt.want)
 			}
 		})
+	}
+}
+
+
+func TestLiveWebCapabilitiesDeclareActualExecutionModes(t *testing.T) {
+	for key, want := range map[string]string{
+		"web.well_known_resource_review": "PASSIVE_LIVE_READ_ONLY",
+		"web.tcp_service_fingerprint": "CONTROLLED_ACTIVE_READ_ONLY",
+	} {
+		if got := capabilityExecutionMode(key); got != want {
+			t.Errorf("capabilityExecutionMode(%q) = %q, want %q", key, got, want)
+		}
 	}
 }
