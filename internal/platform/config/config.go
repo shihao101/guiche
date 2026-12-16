@@ -83,8 +83,10 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 	for key, envName := range budgetSettings {
 		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
 			value, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-			if parseErr != nil || value < 0 {
-				return Config{}, fmt.Errorf("%s must be a non-negative integer", envName)
+			minimum := int64(1)
+			if key == "max_retries" { minimum = 0 }
+			if parseErr != nil || value < minimum {
+				return Config{}, fmt.Errorf("%s must be an integer greater than or equal to %d", envName, minimum)
 			}
 			cfg.AgentBudgetDefaults[key] = value
 		}
