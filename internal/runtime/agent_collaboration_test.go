@@ -31,7 +31,8 @@ func TestValidateAgentDelegationProposalEnforcesBoundedInputs(t *testing.T) {
 		"unbounded role": func(p *AgentDelegationProposal) { p.ChildRole = strings.Repeat("A", 81) },
 		"empty objective": func(p *AgentDelegationProposal) { p.Objective = "short" },
 		"parent dependency": func(p *AgentDelegationProposal) { p.DependencyTaskIDs = []string{p.ParentTaskID} },
-		"budget escalation": func(p *AgentDelegationProposal) { p.ProposedBudget["max_tool_calls"] = 13 },
+		"tool budget escalation": func(p *AgentDelegationProposal) { p.ProposedBudget["max_tool_calls"] = 13 },
+		"decision budget escalation": func(p *AgentDelegationProposal) { p.ProposedBudget["max_iterations"] = 13 },
 		"unsupported budget": func(p *AgentDelegationProposal) { p.ProposedBudget["docker_privileges"] = 1 },
 		"duplicate target": func(p *AgentDelegationProposal) { p.TargetRefs = append(p.TargetRefs, p.TargetRefs[0]) },
 	}
