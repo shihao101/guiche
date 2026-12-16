@@ -122,6 +122,34 @@ func cancelRuntimeAgentTasksInTx(
 		return fmt.Errorf("expire Agent messages during Runtime cancellation: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
+		UPDATE tool_runs
+		SET status='CANCELLED',completed_at=COALESCE(completed_at,NOW())
+		WHERE project_id=$2
+		  AND task_id IN (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2)
+		  AND status IN ('REQUESTED','POLICY_CHECKING','WAITING_APPROVAL','QUEUED','RUNNING')
+	`, runID, projectID); err != nil {
+		return fmt.Errorf("cancel active Tool Runs during Runtime cancellation: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE llm_invocations
+		SET invocation_status='CANCELLED',finished_at=COALESCE(finished_at,NOW()),
+		    error_code=$3,error_summary=$4
+		WHERE run_id=$1 AND project_id=$2
+		  AND invocation_status IN ('CREATED','RESERVED','SENT','STREAMING')
+	`, runID, projectID, causeCode, causeSummary); err != nil {
+		return fmt.Errorf("mark active Model invocations cancelled: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE agent_execution_steps
+		SET status=CASE WHEN status='RUNNING' THEN 'FAILED' ELSE 'SKIPPED' END,
+		    completed_at=COALESCE(completed_at,NOW()),error_code=$3
+		WHERE project_id=$2
+		  AND agent_run_id IN (SELECT id FROM agent_runs WHERE runtime_run_id=$1 AND project_id=$2)
+		  AND status IN ('PENDING','RUNNING')
+	`, runID, projectID, causeCode); err != nil {
+		return fmt.Errorf("close unfinished Agent execution steps: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
 		DELETE FROM task_leases
 		WHERE task_id IN (
 			SELECT id FROM tasks WHERE runtime_run_id = $1 AND project_id = $2
