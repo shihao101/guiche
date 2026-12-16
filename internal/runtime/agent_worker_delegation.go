@@ -507,42 +507,43 @@ func hasUsableAgentDelegationResults(results []agentToolResult) bool {
 }
 
 func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, item AgentDelegation) {
-	for _, existing := range *toolResults {
-		if existing.DelegationID == item.ID { return }
-	}
-	output, _ := json.Marshal(item.ResultSummary)
-	if item.Status == "COMPLETED" {
-		*toolResults = append(*toolResults, agentToolResult{
-			CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
-			ParentDelegationID: item.ParentDelegationID,
-			ParentAgentRunID: item.ParentAgentRunID,
-			ChildAgentRunID: item.ChildAgentRunID,
-			ChildTaskID: item.ChildTaskID,
-			AgentRole: item.ChildRole,
-			TargetRefs: item.TargetRefs, Status: "COMPLETED", Output: output,
-			EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
-		})
+	if item.ID == "" {
 		return
 	}
-	reason := fmt.Sprintf("Delegated Agent %s finished with status %s.", item.ChildRole, item.Status)
-	if item.ResultSummary != nil {
-		if summary, ok := item.ResultSummary["summary"].(string); ok && summary != "" {
-			reason += " " + safeSummary(summary)
+	output, _ := json.Marshal(item.ResultSummary)
+	result := agentToolResult{
+		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
+		ParentDelegationID: item.ParentDelegationID,
+		ParentAgentRunID: item.ParentAgentRunID,
+		ChildAgentRunID: item.ChildAgentRunID,
+		ChildTaskID: item.ChildTaskID,
+		AgentRole: item.ChildRole,
+		TargetRefs: append([]string(nil), item.TargetRefs...),
+		Status: item.Status, Output: output,
+		EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
+	}
+	if item.Status != "COMPLETED" {
+		reason := fmt.Sprintf("Delegated Agent %s finished with status %s.", item.ChildRole, item.Status)
+		if item.ResultSummary != nil {
+			if summary, ok := item.ResultSummary["summary"].(string); ok && summary != "" {
+				reason += " " + safeSummary(summary)
+			}
+		}
+		// Keep failure context structured so the parent AI can decide whether
+		// partial Evidence is sufficient instead of forcing a PARTIAL outcome.
+		result.BlockedReason = reason
+	}
+	// A checkpoint may contain an earlier non-terminal/failed snapshot for
+	// this delegation. Replace it with the authoritative latest database
+	// result; otherwise a resumed child that later succeeds remains invisible
+	// to the parent planner. Replaying the same terminal row is idempotent.
+	for index := range *toolResults {
+		if (*toolResults)[index].DelegationID == item.ID {
+			(*toolResults)[index] = result
+			return
 		}
 	}
-	// Preserve the specialist's failure reason in its structured result, but
-	// let the parent AI decide whether the remaining Evidence still satisfies
-	// the Task instead of forcing every non-success child to make it PARTIAL.
-	*toolResults = append(*toolResults, agentToolResult{
-		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
-			ParentDelegationID: item.ParentDelegationID,
-			ParentAgentRunID: item.ParentAgentRunID,
-			ChildAgentRunID: item.ChildAgentRunID,
-			ChildTaskID: item.ChildTaskID,
-			AgentRole: item.ChildRole,
-		TargetRefs: item.TargetRefs, Status: item.Status, BlockedReason: reason, Output: output,
-		EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
-	})
+	*toolResults = append(*toolResults, result)
 }
 
 
