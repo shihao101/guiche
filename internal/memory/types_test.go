@@ -179,3 +179,84 @@ func TestUpdateStatusRequiresManageAuthorizationAndValidReason(t *testing.T) {
 		t.Fatalf("empty Memory status reason error = %v, want ErrInvalidInput", err)
 	}
 }
+
+
+type memoryRelationshipServiceRepositoryStub struct {
+	Repository
+	created RelationshipInput
+	updatedRelationshipID string
+	updatedStatus string
+	updatedReason string
+	items []Relationship
+}
+
+func (r *memoryRelationshipServiceRepositoryStub) ListRelationships(_ context.Context, projectID, memoryID string) ([]Relationship, error) {
+	return r.items, nil
+}
+
+func (r *memoryRelationshipServiceRepositoryStub) CreateRelationship(_ context.Context, input RelationshipInput) (Relationship, error) {
+	r.created = input
+	return Relationship{
+		ID:"relationship-1",ProjectID:input.ProjectID,
+		SourceMemoryID:input.SourceMemoryID,TargetMemoryID:input.TargetMemoryID,
+		RelationshipType:input.RelationshipType,Reason:input.Reason,Status:"ACTIVE",
+	},nil
+}
+
+func (r *memoryRelationshipServiceRepositoryStub) SetRelationshipStatus(_ context.Context,userID,projectID,relationshipID,status,reason string) error {
+	r.updatedRelationshipID=relationshipID
+	r.updatedStatus=status
+	r.updatedReason=reason
+	return nil
+}
+
+func TestMemoryRelationshipServiceCreatesProjectScopedRelationship(t *testing.T) {
+	repository:=&memoryRelationshipServiceRepositoryStub{}
+	authorizer:=&memoryProjectAuthorizerStub{}
+	service,err:=NewService(repository,authorizer)
+	if err!=nil { t.Fatalf("NewService: %v",err) }
+	item,err:=service.CreateRelationship(context.Background(),RelationshipInput{
+		UserID:"user-1",ProjectID:"project-1",SourceMemoryID:"memory-1",
+		TargetMemoryID:"memory-2",RelationshipType:"related_to",Reason:"Both memories describe the same authentication boundary.",
+	})
+	if err!=nil { t.Fatalf("CreateRelationship: %v",err) }
+	if item.Status!="ACTIVE" || item.RelationshipType!="RELATED_TO" {
+		t.Fatalf("created relationship = %+v",item)
+	}
+	if repository.created.UserID!="user-1" || repository.created.ProjectID!="project-1" ||
+		repository.created.Reason!="Both memories describe the same authentication boundary." {
+		t.Fatalf("relationship repository input = %+v",repository.created)
+	}
+}
+
+func TestMemoryRelationshipServiceRejectsInvalidEdgesAndRequiresReasons(t *testing.T) {
+	repository:=&memoryRelationshipServiceRepositoryStub{}
+	service,err:=NewService(repository,&memoryProjectAuthorizerStub{})
+	if err!=nil { t.Fatal(err) }
+	cases:=[]RelationshipInput{
+		{UserID:"user-1",ProjectID:"project-1",SourceMemoryID:"same",TargetMemoryID:"same",RelationshipType:"RELATED_TO",Reason:"Self edge"},
+		{UserID:"user-1",ProjectID:"project-1",SourceMemoryID:"memory-1",TargetMemoryID:"memory-2",RelationshipType:"UNKNOWN",Reason:"Unknown type"},
+		{UserID:"user-1",ProjectID:"project-1",SourceMemoryID:"memory-1",TargetMemoryID:"memory-2",RelationshipType:"RELATED_TO"},
+	}
+	for i,input:=range cases {
+		if _,err:=service.CreateRelationship(context.Background(),input);!errors.Is(err,ErrInvalidInput) {
+			t.Fatalf("invalid relationship case %d error=%v, want ErrInvalidInput",i,err)
+		}
+	}
+	if err:=service.SetRelationshipStatus(context.Background(),"user-1","project-1","relationship-1","REMOVED"," ");!errors.Is(err,ErrInvalidInput) {
+		t.Fatalf("empty relationship removal reason error=%v, want ErrInvalidInput",err)
+	}
+}
+
+func TestMemoryRelationshipServiceRemovesRelationshipWithAuditableReason(t *testing.T) {
+	repository:=&memoryRelationshipServiceRepositoryStub{}
+	service,err:=NewService(repository,&memoryProjectAuthorizerStub{})
+	if err!=nil { t.Fatal(err) }
+	if err:=service.SetRelationshipStatus(context.Background(),"user-1","project-1","relationship-1","REMOVED","The target memory was found to be stale.");err!=nil {
+		t.Fatalf("SetRelationshipStatus: %v",err)
+	}
+	if repository.updatedRelationshipID!="relationship-1" || repository.updatedStatus!="REMOVED" ||
+		repository.updatedReason!="The target memory was found to be stale." {
+		t.Fatalf("relationship state update = %+v",repository)
+	}
+}
