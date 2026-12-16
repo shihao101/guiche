@@ -883,3 +883,9 @@
 - [x] 将消息租约续租周期调整为 10 秒，并继续使用 owner + generation fencing；正常长时间 Planner/Tool 工作由独立续租协程维持租约。
 - [x] 静态回读确认 Receive 与 Extend 使用一致的 30 秒期限，续租周期小于租约期限，任务退出时仍有独立 NACK 清理。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：专家终态与任务输出质量分离
+
+- [x] 委派终态 COMPLETED 只表示专家执行已结束；在 result_summary 中另存 task_output_status，保留子 Task 的 COMPLETED/PARTIAL/BLOCKED 质量状态。
+- [x] Planner 指令明确区分 delegation status 与 task_output_status，允许父 AI 在专家执行结束但输出 PARTIAL/BLOCKED 时继续判断补充工作。
+- [x] 新增单元测试验证 COMPLETED 委派仍保留 PARTIAL 子任务输出状态。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
