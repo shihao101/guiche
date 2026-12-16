@@ -180,8 +180,8 @@ func TestAgentDecisionRoundLimitReservesDelegationReviewWhenBudgetAllows(t *test
 	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 12}); got != 12 {
 		t.Fatalf("decision round limit without explicit model-call cap = %d, want 12", got)
 	}
-	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 99}); got != 12 {
-		t.Fatalf("decision round limit above runtime ceiling = %d, want 12", got)
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 99}); got != 99 {
+		t.Fatalf("decision round limit must follow configured budget = %d, want 99", got)
 	}
 }
 
@@ -308,5 +308,11 @@ func TestRetainFirstAgentCapabilityCallPreservesSingleOrEmptyPlan(t *testing.T) 
 		if len(plan.CapabilityCalls) != len(calls) {
 			t.Fatalf("capability call count changed from %d to %d", len(calls), len(plan.CapabilityCalls))
 		}
+	}
+}
+
+func TestAgentToolCallLimitUsesConfiguredBudgetWithoutCodeCeiling(t *testing.T) {
+	if got := agentToolCallLimit(map[string]int64{"max_tool_calls": 75}); got != 75 {
+		t.Fatalf("tool-call limit = %d, want configured value 75", got)
 	}
 }
