@@ -248,6 +248,9 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 			return AgentDelegation{}, fmt.Errorf("%w: parent Task has no remaining %s budget", ErrAgentDelegationBudget, key)
 		}
 		if requested <= 0 {
+			if available == 0 {
+				return AgentDelegation{}, fmt.Errorf("%w: parent Task has exhausted its %s budget", ErrAgentDelegationBudget, key)
+			}
 			if available < unlimitedBudget {
 				input.ProposedBudget[key] = available
 			}
