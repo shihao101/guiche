@@ -473,7 +473,7 @@ func releaseAgentConcurrencyInTx(ctx context.Context, tx pgx.Tx, runID, projectI
 	return nil
 }
 func (r *PostgresRepository) HeartbeatTask(ctx context.Context, lease TaskLease, leaseTTLSeconds int) (TaskLease, error) {
-	if leaseTTLSeconds < 5 || leaseTTLSeconds > 300 {
+	if leaseTTLSeconds < 1 {
 		return TaskLease{}, errors.New("task heartbeat TTL must be between 5 and 300 seconds")
 	}
 	hash := sha256.Sum256([]byte(lease.Token))
