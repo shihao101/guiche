@@ -212,7 +212,7 @@ func (e *HTTPDockerEngine) CreateContainer(ctx context.Context,input ContainerCr
 			"AutoRemove":false,"ReadonlyRootfs":true,"NetworkMode":input.Network,
 			"CapDrop":[]string{"ALL"},"SecurityOpt":[]string{"no-new-privileges:true"},
 			"Memory":input.MemoryBytes,"NanoCpus":input.NanoCPUs,"PidsLimit":input.PidsLimit,
-			"Tmpfs":map[string]string{"/tmp":"rw,nosuid,nodev,noexec,size=64m"},
+			"Tmpfs":map[string]string{"/tmp":"rw,nosuid,nodev,noexec"},
 			"Binds":[]string{input.InputPath+":/input:ro",input.OutputPath+":/output:rw"},
 			"Init":true,"PublishAllPorts":false,
 		},
@@ -240,10 +240,14 @@ func (e *HTTPDockerEngine) ContainerLogs(ctx context.Context,id string,maxBytes 
 	if err!=nil{return nil,nil,err}
 	defer response.Body.Close()
 	if response.StatusCode<200||response.StatusCode>=300{return nil,nil,decodeAPIError(response)}
-	if maxBytes<1{return nil,nil,ErrOutputLimit}
-	raw,err:=io.ReadAll(io.LimitReader(response.Body,maxBytes+16*1024+1))
-	if err!=nil{return nil,nil,fmt.Errorf("read Docker container logs: %w",err)}
-	if int64(len(raw))>maxBytes+16*1024{return nil,nil,ErrOutputLimit}
+	var raw []byte
+	if maxBytes <= 0 {
+		raw, err = io.ReadAll(response.Body)
+	} else {
+		raw, err = io.ReadAll(io.LimitReader(response.Body,maxBytes+16*1024+1))
+	}
+	if err != nil { return nil,nil,fmt.Errorf("read Docker container logs: %w",err) }
+	if maxBytes > 0 && int64(len(raw)) > maxBytes+16*1024 { return nil,nil,ErrOutputLimit }
 	stdout,stderr,err:=decodeDockerMultiplex(raw,maxBytes)
 	return stdout,stderr,err
 }
@@ -258,7 +262,7 @@ func decodeDockerMultiplex(raw []byte,maxBytes int64)([]byte,[]byte,error){
 		length:=int64(binary.BigEndian.Uint32(raw[4:8]))
 		if length<0||length>int64(len(raw)-8){return nil,nil,errors.New("Docker log stream contains an invalid frame length")}
 		total+=length
-		if total>maxBytes{return nil,nil,ErrOutputLimit}
+		if maxBytes > 0 && total > maxBytes{return nil,nil,ErrOutputLimit}
 		chunk:=raw[8:8+int(length)]
 		if stream==1{stdout=append(stdout,chunk...)}else{stderr=append(stderr,chunk...)}
 		raw=raw[8+int(length):]
