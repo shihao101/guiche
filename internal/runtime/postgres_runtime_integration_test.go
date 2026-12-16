@@ -614,10 +614,10 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		agentContext.AgentProfileSnapshot.DefinitionVersion == "" ||
 		!containsString(agentContext.AgentAllowedCapabilities, "api.schema_review") ||
 		len(agentContext.AllowedSkills) == 0 ||
-		agentContext.AgentBudget.MaxModelCalls < 6 ||
-		agentContext.AgentBudget.MaxIterations < 4 ||
+		agentContext.AgentBudget.MaxModelCalls != 0 ||
+		agentContext.AgentBudget.MaxIterations != 0 ||
 		len(agentContext.AuthorizationScopes) != 1 || len(agentContext.ExcludedScopes) != 1 {
-		t.Fatalf("Agent Task context lost dynamic Profile snapshot, decision budget, Skills, Turn or authorization scopes: %+v", agentContext)
+		t.Fatalf("Agent Task context lost dynamic Profile snapshot, unlimited Operator-unconfigured budget, Skills, Turn or authorization scopes: %+v", agentContext)
 	}
 
 
