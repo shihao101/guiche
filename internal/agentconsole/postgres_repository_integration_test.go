@@ -169,6 +169,28 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		t.Fatalf("unexpected human message / Control Turn / Runtime result: %+v", created)
 	}
 
+	// A transport retry with the same key and payload must recover the original
+	// message, Control Turn and Runtime Run instead of creating a second Turn.
+	retried, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: conversation.ID,
+		Content: instruction,
+		IdempotencyKey: "console-synthetic-message-001",
+	})
+	if err != nil {
+		t.Fatalf("retry idempotent human message: %v", err)
+	}
+	if retried.Message.ID != created.Message.ID || retried.Turn.ID != created.Turn.ID ||
+		retried.RuntimeRunID != created.RuntimeRunID {
+		t.Fatalf("idempotent retry created a different lifecycle: first=%+v retry=%+v", created, retried)
+	}
+	if _, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: conversation.ID,
+		Content: "不同的指令内容",
+		IdempotencyKey: "console-synthetic-message-001",
+	}); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("reused idempotency key error = %v, want ErrIdempotencyConflict", err)
+	}
+
 	var turnSource, turnStatus, turnOwner string
 	if err := pool.QueryRow(ctx, `
 		SELECT source_type, status, initiating_user_id::text
