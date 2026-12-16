@@ -423,17 +423,6 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatal("planned task has no explicit resource budget")
 	}
 
-	// This end-to-end Agent scenario intentionally exercises multiple model
-	// decisions and Tool calls; its Task budget must not inherit a small seed
-	// Profile default unrelated to the scenario under test.
-	if _, err := pool.Exec(ctx, `
-		UPDATE task_budgets
-		SET max_model_calls=1000,max_tool_calls=1000,max_iterations=1000
-		WHERE task_id=$1 AND project_id=$2
-	`, tasks[0].ID, createdProject.ID); err != nil {
-		t.Fatalf("configure explicit Agent execution test budget: %v", err)
-	}
-
 	// Budget exhaustion is expected only when an operator explicitly configures
 	// a ceiling. Unconfigured resources are intentionally unlimited.
 	if _, err := pool.Exec(ctx, `
@@ -458,6 +447,15 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	if _, err := repository.ReserveBudget(ctx, run.ID, createdProject.ID, "MODEL_CALLS", 10000000, "runtime-budget-overflow"); !errors.Is(err, ErrBudgetExhausted) {
 		t.Fatalf("budget overflow error = %v, want ErrBudgetExhausted", err)
+	}
+
+	// The preceding assertion verifies explicit ceilings. All subsequent
+	// integration workflow phases run without an implicit Runtime model-call cap.
+	if _, err := pool.Exec(ctx, `
+		UPDATE runtime_budget_counters SET max_amount=0,updated_at=NOW()
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='MODEL_CALLS'
+	`, run.ID, createdProject.ID); err != nil {
+		t.Fatalf("restore unlimited Runtime model-call budget after boundary assertion: %v", err)
 	}
 
 	evidenceRepository, err := evidence.NewPostgresRepository(pool)
@@ -1348,15 +1346,22 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		t.Fatalf("load built-in Agent Skills: %v", err)
 	}
 	agentWorker.SetSkillRegistry(skillRegistry)
-	// This delegated Agent is the final end-to-end execution fixture. Its
-	// execution headroom is configured explicitly here rather than inherited
-	// from any built-in or AI-proposed default ceiling.
+	// The peer concurrency assertion is complete. Leave the rest of the
+	// end-to-end Agent execution scenario unlimited at Run and Task scope.
+	if _, err := pool.Exec(ctx, `
+		UPDATE runtime_budget_counters SET max_amount=0,updated_at=NOW()
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='CONCURRENCY'
+	`, run.ID, createdProject.ID); err != nil {
+		t.Fatalf("restore unlimited Runtime concurrency after peer assertion: %v", err)
+	}
 	if _, err := pool.Exec(ctx, `
 		UPDATE task_budgets
-		SET max_model_calls=1000,max_tool_calls=1000,max_iterations=1000
+		SET max_duration_seconds=0,max_iterations=0,max_tool_calls=0,max_model_calls=0,
+		    max_retries=0,max_concurrency=0,max_output_bytes=0,max_cpu_millis=0,
+		    max_memory_bytes=0,max_disk_bytes=0
 		WHERE task_id=$1 AND project_id=$2
 	`, secondAgentLease.TaskID, createdProject.ID); err != nil {
-		t.Fatalf("configure delegated Agent execution test budget: %v", err)
+		t.Fatalf("configure unlimited delegated Agent test budget: %v", err)
 	}
 	if err := agentWorker.executeWithHeartbeat(ctx, *secondAgentLease); err != nil {
 		var runBudgetState, taskBudgetState string
