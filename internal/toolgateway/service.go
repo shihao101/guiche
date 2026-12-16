@@ -58,6 +58,15 @@ func NewService(pool *pgxpool.Pool, evidenceStore *evidence.Service, engine *pol
 	return &Service{pool: pool, evidence: evidenceStore, policy: engine, registry: registry}, nil
 }
 
+func (s *Service) SetExecutionBudgetDefaults(defaults map[string]int64) {
+	s.executionBudgetDefaults = make(map[string]int64, len(defaults))
+	for key, value := range defaults {
+		if value >= 0 {
+			s.executionBudgetDefaults[key] = value
+		}
+	}
+}
+
 func (s *Service) Execute(ctx context.Context, request Request) (Result, error) {
 	if err := validateRequest(request); err != nil {
 		return Result{}, err
@@ -153,6 +162,12 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 
 	maxDuration := definition.MaxDuration
 	maxOutput := definition.MaxOutput
+	if value, ok := s.executionBudgetDefaults["max_duration_seconds"]; ok {
+		maxDuration = value
+	}
+	if value, ok := s.executionBudgetDefaults["max_output_bytes"]; ok {
+		maxOutput = value
+	}
 	request.MaxDuration = time.Duration(maxDuration) * time.Second
 	request.MaxOutputBytes = maxOutput
 	runCtx := ctx
