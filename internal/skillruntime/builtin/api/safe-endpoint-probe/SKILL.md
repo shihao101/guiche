@@ -32,4 +32,4 @@ Collect limited runtime metadata from one exact API endpoint without credentials
 - A response hash and JSON key names do not reveal response values and are not proof of sensitive-data exposure.
 
 ## Safety limits
-One HTTPS GET only. No credentials, tokens, cookies, query strings, request body, custom headers, alternate HTTP methods, redirect following, route discovery, parameter fuzzing, replay, brute force, state changes, exploit payloads or target expansion. No raw response body or response values are retained.
+One HTTPS GET only. No credentials, tokens, cookies, query strings, request body, custom headers, alternate HTTP methods, redirect following, route discovery, parameter fuzzing, replay, brute force, state changes, exploit payloads or target expansion. No raw response body or response values are retained. The current shared outbound HTTP transport permits public-routable HTTPS hosts only; private, loopback and link-local targets require a future scope-aware isolated executor and are not probed by this handler.
