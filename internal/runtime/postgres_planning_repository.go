@@ -779,13 +779,17 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if marshalErr != nil {
 			return PlanRevision{}, nil, fmt.Errorf("encode Manual Console plan summary: %w", marshalErr)
 		}
-		if _, err := tx.Exec(ctx, `
+		command, updateErr := tx.Exec(ctx, `
 			UPDATE control_turns
 			SET plan_summary = $2::jsonb
 			WHERE id = $1 AND project_id = $3
 			  AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
-		`, sourceControlTurnID, planSummary, lease.Run.ProjectID); err != nil {
-			return PlanRevision{}, nil, fmt.Errorf("persist Manual Console AI plan summary: %w", err)
+		`, sourceControlTurnID, planSummary, lease.Run.ProjectID)
+		if updateErr != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist Manual Console AI plan summary: %w", updateErr)
+		}
+		if command.RowsAffected() != 1 {
+			return PlanRevision{}, nil, fmt.Errorf("%w: Manual Console Control Turn is no longer active", ErrAuthorizationLost)
 		}
 		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
 			"PLAN_REVISION_CREATED", planEventPayload); err != nil {
