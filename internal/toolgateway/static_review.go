@@ -603,7 +603,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 		"metadata_bytes_read": metadataBytesRead,
 		"security_observations": securityObservations,
 		"limitations": []string{
-			"Only Android XML manifest/network metadata and iOS Info.plist/Entitlements property-list metadata are inspected.",
+			"Only Android XML manifest/network metadata and iOS Info.plist, Entitlements and PrivacyInfo.xcprivacy property-list metadata are inspected.",
 			"No device/emulator execution, dynamic instrumentation, certificate pinning bypass or runtime network testing was performed.",
 		},
 	}, nil
