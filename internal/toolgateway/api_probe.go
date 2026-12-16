@@ -120,7 +120,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 			"body_bytes": len(body),
 			"body_truncated": truncated,
 			"body_hash_scope": map[bool]string{true: "captured_prefix", false: "complete_response"}[truncated],
-			"json_top_level_keys": topLevelKeys[:min(len(topLevelKeys), 100)],
+			"json_top_level_keys": topLevelKeys,
 			"json_shape_status": jsonShapeStatus,
 			"json_shape": jsonShape,
 		},
