@@ -670,3 +670,5 @@
 - Runtime 活跃判定按明确终态集合取反，而不是依赖固定活动状态 allowlist；新增但尚未分类的 Runtime 状态在 Console 中保守视为 RUNNING/活动，避免未来扩展状态时意外允许并行指令。
 
 - Agent Console 事件时间线现在对计划修订、Evidence/Finding 持久化、Task Retry、Agent Attempt 恢复和专家委派失败显示结构化摘要（修订/任务数、证据/漏洞/覆盖数量、尝试次数、恢复来源和错误信息），不再只有事件名称与时间。
+
+- 顶层 Agent 的不可重试失败现在也会在同一事务先写入 `AGENT_TASK_FAILED`（Task、Agent Run、错误码和摘要），再完成 Control Turn 的 `TURN_FAILED` 终态；不再只显示整轮失败而缺少具体失败 Agent 线索。
