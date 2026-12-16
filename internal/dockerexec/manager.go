@@ -110,8 +110,8 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	started := time.Now().UTC()
 	runCtx := ctx
 	cancel := func() {}
-	if m.config.ExecutionTimeout > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, m.config.ExecutionTimeout)
+	if timeout := effectiveExecutionTimeout(m.config.ExecutionTimeout, input.MaxDurationSeconds); timeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, timeout)
 	}
 	defer cancel()
 	if err := m.ensureRuntime(runCtx); err != nil { return ExecutionResult{}, err }
@@ -163,9 +163,10 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 		stopCancel()
 		return result, fmt.Errorf("wait for Kali tool process: %w", err)
 	}
-	stdout, stderr, err := m.engine.ContainerLogs(runCtx, containerID, m.config.OutputLimit)
+	outputLimit := effectiveOutputLimit(m.config.OutputLimit, input.MaxOutputBytes)
+	stdout, stderr, err := m.engine.ContainerLogs(runCtx, containerID, outputLimit)
 	if err != nil { return result, err }
-	if m.config.OutputLimit > 0 && int64(len(stdout)+len(stderr)) > m.config.OutputLimit { return result, ErrOutputLimit }
+	if outputLimit > 0 && int64(len(stdout)+len(stderr)) > outputLimit { return result, ErrOutputLimit }
 	result.ExitCode = exitCode
 	result.Stdout = string(stdout)
 	result.Stderr = string(stderr)
@@ -219,7 +220,7 @@ func validateExecutionRequest(input ExecutionInput) error {
 	if input.MaxRetries != nil && *input.MaxRetries < 0 {
 		return ErrInvalidExecution
 	}
-	if input.HostTimeoutSeconds < 0 {
+	if input.HostTimeoutSeconds < 0 || input.MaxDurationSeconds < 0 || input.MaxOutputBytes < 0 {
 		return ErrInvalidExecution
 	}
 	if _, _, err := parseAuthorizedTargetRef(input.TargetRef, input.Target); err != nil {
@@ -311,3 +312,19 @@ func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
 	return command, normalized, nil
 }
 
+
+func effectiveExecutionTimeout(configured time.Duration, requestedSeconds int64) time.Duration {
+	requested := time.Duration(0)
+	if requestedSeconds > 0 {
+		requested = time.Duration(requestedSeconds) * time.Second
+	}
+	if configured <= 0 { return requested }
+	if requested <= 0 || configured < requested { return configured }
+	return requested
+}
+
+func effectiveOutputLimit(configured, requested int64) int64 {
+	if configured <= 0 { return requested }
+	if requested <= 0 || configured < requested { return configured }
+	return requested
+}
