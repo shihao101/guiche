@@ -77,6 +77,10 @@ func persistTaskAgentResults(
 		if len(candidate.EvidenceIDs) == 0 {
 			return findingCount, 0, errors.New("candidate finding must cite at least one Evidence record")
 		}
+		candidate.EvidenceIDs, err = normalizeEvidenceReferences(candidate.EvidenceIDs)
+		if err != nil {
+			return findingCount, 0, fmt.Errorf("candidate finding Evidence references: %w", err)
+		}
 		for _, id := range candidate.EvidenceIDs {
 			if _, exists := validEvidence[id]; !exists {
 				return findingCount, 0, fmt.Errorf("candidate finding references Evidence %s outside the validated Task context", id)
@@ -109,9 +113,12 @@ func persistTaskAgentResults(
 			if len(judgment.EvidenceIDs) == 0 {
 				return findingCount, 0, errors.New("Finding Judge must cite supporting or contradictory Evidence")
 			}
+			judgment.EvidenceIDs, err = normalizeEvidenceReferences(judgment.EvidenceIDs)
+			if err != nil {
+				return findingCount, 0, fmt.Errorf("Finding Judge Evidence references: %w", err)
+			}
 			seenJudgmentEvidence := make(map[string]struct{}, len(judgment.EvidenceIDs))
 			for _, id := range judgment.EvidenceIDs {
-				id = strings.TrimSpace(id)
 				if _, duplicate := seenJudgmentEvidence[id]; duplicate {
 					return findingCount, 0, fmt.Errorf("Finding Judge duplicated Evidence %s", id)
 				}
@@ -286,6 +293,24 @@ func persistTaskAgentResults(
 		return findingCount, coverageCount, err
 	}
 	return findingCount, coverageCount, nil
+}
+
+
+func normalizeEvidenceReferences(references []string) ([]string, error) {
+	normalized := make([]string, 0, len(references))
+	seen := make(map[string]struct{}, len(references))
+	for _, reference := range references {
+		id := strings.TrimSpace(reference)
+		if id == "" {
+			return nil, errors.New("Evidence IDs must be non-empty")
+		}
+		if _, duplicate := seen[id]; duplicate {
+			return nil, fmt.Errorf("duplicate Evidence ID %s", id)
+		}
+		seen[id] = struct{}{}
+		normalized = append(normalized, id)
+	}
+	return normalized, nil
 }
 
 func validCoverageResultStatus(status string) bool {
