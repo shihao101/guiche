@@ -270,9 +270,13 @@ func normalizeAgentDelegationBudget(requested, parentMaximum, remaining map[stri
 		if value > 0 && value > available {
 			return nil, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, value, available)
 		}
-		// A child inherits the full remaining Operator allowance. Model
-		// proposals may not impose a smaller, implicit resource ceiling.
-		normalized[key] = available
+		// Under an explicit Operator ceiling, AI may allocate a smaller
+		// specialist share. Omitted/zero inherits the full remaining allowance.
+		if value > 0 {
+			normalized[key] = value
+		} else {
+			normalized[key] = available
+		}
 	}
 	return normalized, nil
 }
