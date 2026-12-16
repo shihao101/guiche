@@ -521,7 +521,6 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 		if errors.Is(err, pgx.ErrNoRows) { return ErrTaskNotFound }
 		return fmt.Errorf("lock Agent delegation for cancellation: %w", err)
 	}
-	if rootStatus == "CANCELLED" { return tx.Commit(ctx) }
 	if rootStatus == "COMPLETED" || rootStatus == "FAILED" || rootStatus == "BLOCKED" || rootStatus == "REJECTED" {
 		return ErrAgentMessageUnavailable
 	}
@@ -558,6 +557,9 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	}
 	if err := rows.Err(); err != nil { rows.Close(); return err }
 	rows.Close()
+	if rootStatus == "CANCELLED" && len(activeTaskIDs) == 0 && len(activeDelegationIDs) == 0 {
+		return tx.Commit(ctx)
+	}
 
 	var engagementID string
 	if len(activeTaskIDs)>0 {

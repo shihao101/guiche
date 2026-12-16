@@ -153,9 +153,7 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 }
 
 func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
-	repository interface {
-		CancelAgentDelegation(context.Context, string, string, string, string) error
-},
+	repository agentDelegationRuntimeRepository,
 	task AgentTaskContext,
 	delegationIDs []string,
 ) {
@@ -164,17 +162,48 @@ func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
 	// number of delegated specialists.
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cleanupCancel()
-	for _, delegationID := range appendUnique(nil, delegationIDs...) {
+	cancelReason := "Parent Agent execution was cancelled before delegated work completed."
+	cancelOne := func(delegationID string) {
 		if err := cleanupCtx.Err(); err != nil {
-			w.logger.Warn("stopped delegated Agent cancellation after cleanup deadline",
-				"remaining_delegations", len(delegationIDs), "error", err)
 			return
 		}
-		cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID,
-			delegationID, "Parent Agent execution was cancelled before delegated work completed.")
-		if cancelErr != nil && !errors.Is(cancelErr, ErrAgentMessageUnavailable) {
+		if cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID, delegationID, cancelReason);
+			cancelErr != nil && !errors.Is(cancelErr, ErrAgentMessageUnavailable) {
 			w.logger.Error("failed to cancel delegated Agent after parent cancellation",
 				"delegation_id", delegationID, "error", cancelErr)
+		}
+	}
+	for _, delegationID := range appendUnique(nil, delegationIDs...) {
+		cancelOne(delegationID)
+	}
+	// A nested proposal may have been committing while the first cancellation
+	// sweep was collecting descendants. Re-read the authoritative recursive
+	// tree after the parent Agent is stopped and cancel any late descendants.
+	for sweep := 0; sweep <= maxAgentDelegationDepth; sweep++ {
+		if err := cleanupCtx.Err(); err != nil {
+			w.logger.Warn("stopped delegated Agent cancellation after cleanup deadline",
+				"sweep", sweep, "error", err)
+			return
+		}
+		items, err := repository.ListAgentDelegationsForParent(cleanupCtx, task.Run.ProjectID, task.Run.ID, task.AgentRunID)
+		if err != nil {
+			w.logger.Error("failed to re-read delegated Agent tree after cancellation",
+				"parent_agent_run_id", task.AgentRunID, "error", err)
+			return
+		}
+		activeIDs := make([]string, 0)
+		for _, item := range items {
+			switch item.Status {
+			case "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "REJECTED":
+			default:
+				activeIDs = appendUnique(activeIDs, item.ID)
+			}
+		}
+		if len(activeIDs) == 0 {
+			return
+		}
+		for _, delegationID := range activeIDs {
+			cancelOne(delegationID)
 		}
 	}
 }
