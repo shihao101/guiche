@@ -47,3 +47,26 @@ func TestPlannerAllowsMultipleSpecialistsThroughAgentDelegation(t *testing.T) {
 		}
 	}
 }
+
+func TestPlannerAllowsNonDestructiveExploitValidationWithinAuthorization(t *testing.T) {
+	request, err := buildPlanningModelRequest(PlanningContext{}, ModelReference{}, "exploit-validation-guidance-test")
+	if err != nil {
+		t.Fatalf("buildPlanningModelRequest: %v", err)
+	}
+	constraints := request.Messages[1].Content
+	for _, want := range []string{
+		"Non-destructive exploit validation is permitted",
+		"exact included authorization target",
+		"fresh Policy Engine approval",
+		"declared risk tier",
+		"stop when sufficient evidence is obtained",
+	} {
+		if !strings.Contains(constraints, want) {
+			t.Errorf("Planner guidance is missing authorized exploit-validation rule %q", want)
+		}
+	}
+	if strings.Contains(constraints, "Do not plan destructive, exploit") ||
+		strings.Contains(constraints, "registered R0/R1 capabilities") {
+		t.Fatal("Planner guidance still bans all exploit validation or hard-codes risk tiers")
+	}
+}
