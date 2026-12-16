@@ -297,6 +297,9 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await expect(page.locator(".login-shell")).toHaveClass(/theme-dark/);
+  const loginBackground = await page.locator(".login-shell").evaluate(element => getComputedStyle(element).backgroundColor);
+  expect(loginBackground).toBe("rgb(17, 24, 39)");
 });
 
 test("Skill ZIP upload stores inert resources and exposes version inventory", async ({ page }) => {
