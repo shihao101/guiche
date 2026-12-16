@@ -74,7 +74,7 @@ func TestAPISafeEndpointProbeSkillDefinesAISelectedReadOnlyMethods(t *testing.T)
 	if withoutCapability != "" { t.Fatal("API probe Skill must not load without its capability") }
 }
 
-func TestWebTCPFingerprintSkillProvidesOnlyReviewedProfileGuidance(t *testing.T) {
+func TestWebTCPFingerprintSkillProvidesAISelectedParameterGuidance(t *testing.T) {
 	registry, err := NewBuiltinRegistry()
 	if err != nil { t.Fatal(err) }
 	guidance, err := registry.LoadForAgent(
@@ -83,7 +83,7 @@ func TestWebTCPFingerprintSkillProvidesOnlyReviewedProfileGuidance(t *testing.T)
 		[]string{"web.tcp_service_fingerprint"},
 	)
 	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
-	for _, phrase := range []string{"tcp-top100", "tcp-top1000", "No UDP scanning", "cannot grant authorization"} {
+	for _, phrase := range []string{"ports", "service_detection", "timing_template", "No UDP", "cannot grant authorization"} {
 		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
 			t.Errorf("TCP fingerprint Skill guidance missing %q", phrase)
 		}
@@ -93,6 +93,9 @@ func TestWebTCPFingerprintSkillProvidesOnlyReviewedProfileGuidance(t *testing.T)
 	)
 	if err != nil { t.Fatal(err) }
 	if withoutCapability != "" { t.Fatal("TCP Skill must not be injected when its Capability is not allowed") }
+	if strings.Contains(guidance, "tcp-top100") || strings.Contains(guidance, "tcp-top1000") {
+		t.Fatal("TCP Skill must not prescribe fixed scan profiles")
+	}
 }
 
 func TestSkillRegistryRejectsUnknownOrMismatchedAllowlist(t *testing.T) {
