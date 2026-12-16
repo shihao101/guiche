@@ -515,6 +515,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	signals := map[string]bool{}
 	securityObservations := make([]map[string]string, 0)
 	manifestFormat, iosPlistFormat, networkConfigFormat := "NOT_FOUND", "NOT_FOUND", "NOT_FOUND"
+	manifestMetadata := map[string]any{}
 	entitlementFilesRead := 0
 	metadataEntriesRead, metadataEntriesSkipped := 0, 0
 	metadataBytesRead := int64(0)
@@ -546,6 +547,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 			raw, readErr := readMetadata(file)
 			if readErr == nil {
 				if base == "androidmanifest.xml" {
+					manifestMetadata = extractAndroidManifestMetadata(raw)
 					manifestFormat = "BINARY_OR_UNSUPPORTED"
 					if observations, ok := inspectAndroidManifestXML(raw); ok {
 						manifestFormat = "XML"
@@ -589,7 +591,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	return map[string]any{
 		"status": "PACKAGE_INDEXED", "entry_count": len(archive.File),
 		"static_markers": signals, "entry_names": entries,
-		"manifest_format": manifestFormat, "ios_plist_format": iosPlistFormat, "network_security_config_format": networkConfigFormat,
+		"manifest_format": manifestFormat, "manifest_metadata": manifestMetadata, "ios_plist_format": iosPlistFormat, "network_security_config_format": networkConfigFormat,
 		"entitlement_files_read": entitlementFilesRead,
 		"metadata_entries_read": metadataEntriesRead, "metadata_entries_skipped": metadataEntriesSkipped,
 		"metadata_bytes_read": metadataBytesRead,
@@ -653,12 +655,12 @@ func inspectAndroidManifestXML(raw []byte) ([]map[string]string, bool) {
 	return observations, parsedRoot
 }
 
-func inspectAndroidBinaryManifest(raw []byte) (observations []map[string]string, ok bool) {
-	// The third-party binary XML parser consumes attacker-controlled archive
-	// bytes. Recover any parser panic and fail closed as an unsupported format.
+func decodeAndroidBinaryManifest(raw []byte) (decoded []byte, ok bool) {
+	// The third-party parser consumes attacker-controlled archive bytes.
+	// Recover parser panics and fail closed as an unsupported format.
 	defer func() {
 		if recover() != nil {
-			observations = nil
+			decoded = nil
 			ok = false
 		}
 	}()
@@ -669,11 +671,82 @@ func inspectAndroidBinaryManifest(raw []byte) (observations []map[string]string,
 	if err != nil || file == nil {
 		return nil, false
 	}
-	decoded, err := io.ReadAll(io.LimitReader(file.Reader(), (1<<20)+1))
+	decoded, err = io.ReadAll(io.LimitReader(file.Reader(), (1<<20)+1))
 	if err != nil || len(decoded) == 0 || len(decoded) > 1<<20 {
 		return nil, false
 	}
+	return decoded, true
+}
+
+func inspectAndroidBinaryManifest(raw []byte) ([]map[string]string, bool) {
+	decoded, ok := decodeAndroidBinaryManifest(raw)
+	if !ok {
+		return nil, false
+	}
 	return inspectAndroidManifestXML(decoded)
+}
+
+func extractAndroidManifestMetadata(raw []byte) map[string]any {
+	xmlBytes := raw
+	if _, ok := inspectAndroidManifestXML(xmlBytes); !ok {
+		decoded, decodedOK := decodeAndroidBinaryManifest(raw)
+		if !decodedOK {
+			return map[string]any{"status": "UNSUPPORTED"}
+		}
+		xmlBytes = decoded
+	}
+	metadata := map[string]any{
+		"status": "PARSED",
+		"package": "",
+		"version_code": "",
+		"version_name": "",
+		"min_sdk_version": "",
+		"target_sdk_version": "",
+		"application_debuggable": false,
+		"uses_cleartext_traffic": false,
+		"component_counts": map[string]int{},
+		"exported_component_count": 0,
+		"permission_declaration_count": 0,
+	}
+	componentCounts := metadata["component_counts"].(map[string]int)
+	decoder := xml.NewDecoder(bytes.NewReader(xmlBytes))
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return map[string]any{"status": "MALFORMED"}
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		attributes := make(map[string]string, len(start.Attr))
+		for _, attribute := range start.Attr {
+			attributes[attribute.Name.Local] = attribute.Value
+		}
+		switch start.Name.Local {
+		case "manifest":
+			metadata["package"] = safeExcerpt(attributes["package"], 255)
+			metadata["version_code"] = safeExcerpt(attributes["versionCode"], 64)
+			metadata["version_name"] = safeExcerpt(attributes["versionName"], 128)
+		case "uses-sdk":
+			metadata["min_sdk_version"] = safeExcerpt(attributes["minSdkVersion"], 64)
+			metadata["target_sdk_version"] = safeExcerpt(attributes["targetSdkVersion"], 64)
+		case "application":
+			metadata["application_debuggable"] = strings.EqualFold(attributes["debuggable"], "true")
+			metadata["uses_cleartext_traffic"] = strings.EqualFold(attributes["usesCleartextTraffic"], "true")
+		case "activity", "activity-alias", "service", "receiver", "provider":
+			componentCounts[start.Name.Local]++
+			if strings.EqualFold(attributes["exported"], "true") {
+				metadata["exported_component_count"] = metadata["exported_component_count"].(int) + 1
+			}
+		case "uses-permission", "uses-permission-sdk-23":
+			metadata["permission_declaration_count"] = metadata["permission_declaration_count"].(int) + 1
+		}
+	}
+	return metadata
 }
 
 func inspectAndroidNetworkSecurityConfigXML(raw []byte) ([]map[string]string, bool) {
