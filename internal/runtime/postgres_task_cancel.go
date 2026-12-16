@@ -13,6 +13,8 @@ func cancelRuntimeAgentTasksInTx(
 	runID string,
 	projectID string,
 	failedTaskID string,
+	causeCode string,
+	causeSummary string,
 ) error {
 	var lockedRunID string
 	if err := tx.QueryRow(ctx, `
@@ -53,15 +55,15 @@ func cancelRuntimeAgentTasksInTx(
 	_, err = tx.Exec(ctx, `
 		UPDATE agent_runs
 		SET status = 'CANCELLED',
-		    error_code = 'RUNTIME_RUN_ABORTED',
-		    error_summary = 'Another task failed; remaining Agent work was cancelled.',
+		    error_code = $3,
+		    error_summary = $4,
 		    completed_at = NOW()
 		WHERE runtime_run_id = $1 AND project_id = $2
 		  AND status IN ('PROPOSED', 'VALIDATING', 'CREATED', 'QUEUED',
 		                 'INITIALIZING', 'RUNNING', 'WAITING_MODEL', 'WAITING_TOOL',
 		                 'WAITING_APPROVAL', 'WAITING_PARENT', 'PAUSED', 'COMPLETING',
 		                 'CANCEL_REQUESTED')
-	`, runID, projectID)
+	`, runID, projectID, causeCode, causeSummary)
 	if err != nil {
 		return fmt.Errorf("cancel Agent Runs after Runtime failure: %w", err)
 	}
@@ -69,14 +71,14 @@ func cancelRuntimeAgentTasksInTx(
 		UPDATE tasks
 		SET status = 'CANCELLED',
 		    result_summary = jsonb_build_object(
-		        'error_code', 'RUNTIME_RUN_ABORTED',
-		        'summary', 'Another task failed; remaining tasks were cancelled.'
+		        'error_code', $4::text,
+		        'summary', $5::text
 		    ),
 		    completed_at = NOW(), updated_at = NOW()
 		WHERE runtime_run_id = $1 AND project_id = $2
 		  AND id <> $3
 		  AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
-	`, runID, projectID, failedTaskID)
+	`, runID, projectID, failedTaskID, causeCode, causeSummary)
 	if err != nil {
 		return fmt.Errorf("cancel remaining Runtime Tasks: %w", err)
 	}
@@ -85,7 +87,7 @@ func cancelRuntimeAgentTasksInTx(
 		SET status='CANCELLED',
 		    result_summary=jsonb_build_object(
 		        'status','CANCELLED',
-		        'summary','Runtime Run failed; remaining delegated work was cancelled.',
+		        'summary',$4::text,
 		        'evidence_ids',COALESCE((
 		            SELECT jsonb_agg(child_evidence.id)
 		            FROM (
@@ -98,21 +100,21 @@ func cancelRuntimeAgentTasksInTx(
 		            ) child_evidence
 		        ),'[]'::jsonb)
 		    ),
-		    error_code='RUNTIME_RUN_ABORTED',
-		    error_summary='Runtime Run failed; remaining delegated work was cancelled.',
+		    error_code=$3,
+		    error_summary=$4,
 		    completed_at=NOW(),reserved_budget='{}'::jsonb
 		WHERE delegation.runtime_run_id=$1 AND delegation.project_id=$2
 		  AND delegation.status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
-	`, runID, projectID); err != nil {
+	`, runID, projectID, causeCode, causeSummary); err != nil {
 		return fmt.Errorf("cancel active Agent delegations after Runtime failure: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE agent_messages
 		SET status='EXPIRED',lease_owner=NULL,lease_until=NULL,
-		    last_error_code='RUNTIME_RUN_ABORTED',
-		    last_error_summary='Runtime Run failed; remaining Agent messages were expired.'
+		    last_error_code=$3,
+		    last_error_summary=$4
 		WHERE runtime_run_id=$1 AND project_id=$2 AND status IN ('PENDING','PROCESSING')
-	`, runID, projectID); err != nil {
+	`, runID, projectID, causeCode, causeSummary); err != nil {
 		return fmt.Errorf("expire Agent messages after Runtime failure: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
