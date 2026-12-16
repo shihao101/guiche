@@ -1246,8 +1246,8 @@ func decodeAgentPlan(raw string) (agentPlan, error) {
 	if err := decodeStrictJSON(raw, &plan, 1<<20); err != nil {
 		return agentPlan{}, err
 	}
-	if len(plan.CapabilityCalls) > 12 || len(plan.DelegationRequests) > 3 || len(plan.MessagesToSend) > 8 || len(plan.BlockedReasons) > 40 {
-		return agentPlan{}, errors.New("Agent plan exceeds call or blocker limits")
+	if len(plan.BlockedReasons) > 40 {
+		return agentPlan{}, errors.New("Agent plan contains too many blocker explanations")
 	}
 	return plan, nil
 }
