@@ -639,6 +639,18 @@ func (r *PostgresRepository) CreateRelationship(ctx context.Context, input Relat
 	if err != nil {
 		return Relationship{}, fmt.Errorf("persist Project Memory relationship: %w", err)
 	}
+	for _, memoryID := range []string{input.SourceMemoryID, input.TargetMemoryID} {
+		auditID, auditErr := identity.NewUUID()
+		if auditErr != nil {
+			return Relationship{}, auditErr
+		}
+		if _, auditErr = tx.Exec(ctx, `
+			INSERT INTO memory_access_logs(id,memory_id,actor_type,actor_id,action,project_id)
+			VALUES($1,$2,'USER',$3,'WRITE',$4)
+		`, auditID, memoryID, input.UserID, input.ProjectID); auditErr != nil {
+			return Relationship{}, fmt.Errorf("audit Project Memory relationship creation: %w", auditErr)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Relationship{}, fmt.Errorf("commit Project Memory relationship: %w", err)
 	}
@@ -653,14 +665,42 @@ func (r *PostgresRepository) CreateRelationship(ctx context.Context, input Relat
 	return Relationship{}, ErrNotFound
 }
 
-func (r *PostgresRepository) SetRelationshipStatus(ctx context.Context,userID,projectID,relationshipID,status,reason string) error {
-	command,err:=r.pool.Exec(ctx,`
+func (r *PostgresRepository) SetRelationshipStatus(
+	ctx context.Context, userID, projectID, relationshipID, status, reason string,
+) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Project Memory relationship update: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var sourceMemoryID, targetMemoryID string
+	err = tx.QueryRow(ctx, `
 		UPDATE memory_relationship_edges
 		SET status=$3,updated_by=$4,change_reason=$5,updated_at=NOW()
 		WHERE id=$1 AND project_id=$2
-	`,relationshipID,projectID,status,userID,reason)
-	if err!=nil { return fmt.Errorf("update Project Memory relationship state: %w",err) }
-	if command.RowsAffected()==0 { return ErrNotFound }
+		RETURNING source_memory_id::text,target_memory_id::text
+	`, relationshipID, projectID, status, userID, reason).Scan(&sourceMemoryID, &targetMemoryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("update Project Memory relationship state: %w", err)
+	}
+	for _, memoryID := range []string{sourceMemoryID, targetMemoryID} {
+		auditID, auditErr := identity.NewUUID()
+		if auditErr != nil {
+			return auditErr
+		}
+		if _, auditErr = tx.Exec(ctx, `
+			INSERT INTO memory_access_logs(id,memory_id,actor_type,actor_id,action,project_id)
+			VALUES($1,$2,'USER',$3,'UPDATE',$4)
+		`, auditID, memoryID, userID, projectID); auditErr != nil {
+			return fmt.Errorf("audit Project Memory relationship update: %w", auditErr)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Project Memory relationship update: %w", err)
+	}
 	return nil
 }
 
