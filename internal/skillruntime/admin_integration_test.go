@@ -133,8 +133,8 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if err:=admin.SetProjectBinding(ctx,projectID,archiveItem.ID,userID,true);err!=nil { t.Fatalf("bind ZIP Skill to E2E Project: %v",err) }
 	if err:=admin.SetAgentProfileSkills(ctx,profileID,allowedSkills);err!=nil { t.Fatalf("allow ZIP Skill on Web Agent Profile: %v",err) }
 
-	registry,err:=NewBuiltinRegistry()
-	if err!=nil { t.Fatalf("create Skill Registry for lazy resource test: %v",err) }
+	registry,registryErr:=NewBuiltinRegistry()
+	if registryErr!=nil { t.Fatalf("create Skill Registry for lazy resource test: %v",registryErr) }
 	registry.pool=pool
 	lazyCatalog,err:=registry.ListProjectAgentResources(ctx,projectID,profileID,"WEB",[]string{"web.passive_surface_review"})
 	if err!=nil { t.Fatalf("list project-bound lazy Skill resource catalog: %v",err) }
