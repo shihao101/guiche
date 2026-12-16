@@ -33,6 +33,7 @@ type Service struct {
 	evidence *evidence.Service
 	policy   *policy.Engine
 	registry *Registry
+	executionBudgetDefaults map[string]int64
 }
 
 type toolDefinition struct {
