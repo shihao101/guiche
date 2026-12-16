@@ -514,6 +514,7 @@ func (r *PostgresRepository) ListAgentDispatches(
 		       dispatch.agent_name, dispatch.assigned_objective,
 		       CASE agent.status
 		           WHEN 'TIMED_OUT' THEN 'TIMED_OUT'
+		           WHEN 'INITIALIZING' THEN 'INITIALIZING'
 		           WHEN 'WAITING_APPROVAL' THEN 'WAITING_FOR_APPROVAL'
 		           WHEN 'WAITING_MODEL' THEN 'WAITING_MODEL'
 		           WHEN 'WAITING_TOOL' THEN 'WAITING_TOOL'
