@@ -104,26 +104,28 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	var parentDepth int
 	var roleCycle bool
 	err = tx.QueryRow(ctx, `
-		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,depth) AS (
-			SELECT id,resumes_agent_run_id,0
+		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,path) AS (
+			SELECT id,resumes_agent_run_id,ARRAY[id]
 			FROM agent_runs
 			WHERE id=$1 AND runtime_run_id=$2 AND project_id=$3
 			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.depth+1
+			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.path || previous.id
 			FROM agent_runs previous
 			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
-			WHERE previous.runtime_run_id=$2 AND previous.project_id=$3 AND parent_lineage.depth<$5
+			WHERE previous.runtime_run_id=$2 AND previous.project_id=$3
+			  AND NOT previous.id=ANY(parent_lineage.path)
 		),
-		ancestry AS (
-			SELECT id,parent_delegation_id,depth,child_role
+		ancestry(id,parent_delegation_id,depth,child_role,path) AS (
+			SELECT id,parent_delegation_id,depth,child_role,ARRAY[id]
 			FROM agent_delegations
 			WHERE child_agent_run_id IN (SELECT id FROM parent_lineage)
 			  AND runtime_run_id=$2 AND project_id=$3
 			UNION ALL
-			SELECT parent.id,parent.parent_delegation_id,parent.depth,parent.child_role
+			SELECT parent.id,parent.parent_delegation_id,parent.depth,parent.child_role,child.path || parent.id
 			FROM agent_delegations parent
 			JOIN ancestry child ON parent.id=child.parent_delegation_id
 			WHERE parent.runtime_run_id=$2 AND parent.project_id=$3
+			  AND NOT parent.id=ANY(child.path)
 		)
 		SELECT COALESCE((SELECT id::text FROM agent_delegations
 			WHERE child_agent_run_id IN (SELECT id FROM parent_lineage)
@@ -359,20 +361,21 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		FROM tasks task
 		JOIN agent_delegations delegation ON delegation.id=$1 AND delegation.project_id=task.project_id
 		JOIN agent_runs agent ON agent.id=COALESCE((
-			WITH RECURSIVE parent_lineage(id,depth) AS (
-				SELECT delegation.parent_agent_run_id,0
+			WITH RECURSIVE parent_lineage(id,path) AS (
+				SELECT delegation.parent_agent_run_id,ARRAY[delegation.parent_agent_run_id]
 				UNION ALL
-				SELECT resumed.id,parent_lineage.depth+1
+				SELECT resumed.id,parent_lineage.path || resumed.id
 				FROM agent_runs resumed
 				JOIN parent_lineage ON resumed.resumes_agent_run_id=parent_lineage.id
 				WHERE resumed.task_id=task.id AND resumed.project_id=task.project_id
-				  AND resumed.runtime_run_id=task.runtime_run_id AND parent_lineage.depth<8
+				  AND resumed.runtime_run_id=task.runtime_run_id
+				  AND NOT resumed.id=ANY(parent_lineage.path)
 			)
 			SELECT candidate.id
 			FROM parent_lineage
 			JOIN agent_runs candidate ON candidate.id=parent_lineage.id
 			WHERE candidate.status='RUNNING'
-			ORDER BY parent_lineage.depth DESC,candidate.created_at DESC
+			ORDER BY candidate.created_at DESC
 			LIMIT 1
 		),delegation.parent_agent_run_id) AND agent.task_id=task.id AND agent.project_id=task.project_id
 		JOIN runtime_runs run ON run.id=task.runtime_run_id AND run.project_id=task.project_id
