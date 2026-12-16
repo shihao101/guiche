@@ -83,13 +83,15 @@ func TestKaliFingerprintPassesAISelectedTCPParameters(t *testing.T) {
 	handler, _ := NewKaliTCPFingerprintHandler(executor)
 	request := fingerprintRequest()
 	request.Parameters = map[string]any{"ports":"22,80,443","service_detection":true,"timing_template":4,"max_retries":2,"host_timeout_seconds":180}
+	request.MaxDuration = 45 * time.Second
+	request.MaxOutputBytes = 4096
 	if _, err := handler.Execute(context.Background(), request); err != nil {
 		t.Fatalf("valid AI-selected parameters rejected: %v", err)
 	}
 	if executor.input.Ports != "22,80,443" || !executor.input.ServiceDetection ||
 		executor.input.TimingTemplate == nil || *executor.input.TimingTemplate != 4 ||
 		executor.input.MaxRetries == nil || *executor.input.MaxRetries != 2 ||
-		executor.input.HostTimeoutSeconds != 180 {
+		executor.input.HostTimeoutSeconds != 180 || executor.input.MaxDurationSeconds != 45 || executor.input.MaxOutputBytes != 4096 {
 		t.Fatalf("executor parameters mismatch: %#v", executor.input)
 	}
 	request.Parameters = map[string]any{"ports":"80;id"}
