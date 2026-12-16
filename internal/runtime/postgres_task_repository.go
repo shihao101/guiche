@@ -684,6 +684,31 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
 		return err
 	}
+	var unresolvedDelegations int
+	err = tx.QueryRow(ctx, `
+		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,depth) AS (
+			SELECT id,resumes_agent_run_id,0
+			FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.depth+1
+			FROM agent_runs previous
+			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND parent_lineage.depth<8
+		)
+		SELECT COUNT(*)
+		FROM agent_delegations delegation
+		WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
+		  AND delegation.parent_agent_run_id IN (SELECT id FROM parent_lineage)
+		  AND delegation.status NOT IN ('COMPLETED','FAILED','BLOCKED','CANCELLED','REJECTED')
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID).Scan(&unresolvedDelegations)
+	if err != nil {
+		return fmt.Errorf("verify child Agent delegations before Task completion: %w", err)
+	}
+	if unresolvedDelegations > 0 {
+		return fmt.Errorf("%w: %d child delegation(s) remain non-terminal",
+			ErrAgentDelegationPending, unresolvedDelegations)
+	}
 	resultJSON, err := json.Marshal(output)
 	if err != nil {
 		return fmt.Errorf("encode Agent Task output: %w", err)

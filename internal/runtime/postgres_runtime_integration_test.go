@@ -656,6 +656,16 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if acceptedDelegation.Status != "ACCEPTED" || acceptedDelegation.ChildTaskID == "" {
 		t.Fatalf("delegation was not materialized as a child Task: %+v", acceptedDelegation)
 	}
+	if completionErr := repository.CompleteTask(ctx, *secondAgentLease, TaskExecutionOutput{}); !errors.Is(completionErr, ErrAgentDelegationPending) {
+		t.Fatalf("parent Task completion with an accepted child delegation = %v, want ErrAgentDelegationPending", completionErr)
+	}
+	var parentTaskStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM tasks WHERE id=$1 AND project_id=$2", secondAgentLease.TaskID, createdProject.ID).Scan(&parentTaskStatus); err != nil {
+		t.Fatal(err)
+	}
+	if parentTaskStatus != "RUNNING" {
+		t.Fatalf("parent Task status after rejected premature completion = %s, want RUNNING", parentTaskStatus)
+	}
 	var childParentTaskID, childSuggestedRole string
 	var childTargetRefs []byte
 	if err := pool.QueryRow(ctx, `

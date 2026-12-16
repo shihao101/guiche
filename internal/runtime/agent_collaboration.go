@@ -16,6 +16,7 @@ var (
 	ErrAgentDelegationBudget = errors.New("Agent delegation budget exceeded")
 	ErrAgentMessageUnavailable = errors.New("Agent message is unavailable")
 	ErrAgentCheckpointInvalid = errors.New("Agent checkpoint is invalid")
+	ErrAgentDelegationPending = errors.New("Agent has non-terminal child delegations")
 )
 
 const (
