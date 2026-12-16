@@ -169,11 +169,13 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 		      (capability.effect_class = 'READ_ONLY' AND capability.risk_class = 'R0')
 		      OR
 		      (capability.effect_class = 'CONTROLLED_ACTIVE' AND capability.risk_class = 'R1')
+		      OR
+		      (capability.effect_class = 'STATE_CHANGE' AND capability.risk_class = 'R2')
 		  )
 		ORDER BY capability.capability_key
 	`)
 	if err != nil {
-		return PlanningContext{}, fmt.Errorf("load registered R0/R1 Capability definitions: %w", err)
+		return PlanningContext{}, fmt.Errorf("load registered executable Capability definitions (R0/R1/R2): %w", err)
 	}
 	for capabilityRows.Next() {
 		var capability PlanningCapabilityDefinition
@@ -191,7 +193,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 	capabilityRows.Close()
 	if len(result.AvailableCapabilities) == 0 {
-		return PlanningContext{}, fmt.Errorf("%w: no supported R0/R1 Capability implementation is registered", ErrPlanInvalid)
+		return PlanningContext{}, fmt.Errorf("%w: no supported executable Capability implementation is registered", ErrPlanInvalid)
 	}
 	if err := r.populatePlanningHistory(ctx, &result); err != nil {
 		return PlanningContext{}, fmt.Errorf("load prior execution state for adaptive planning: %w", err)
@@ -297,6 +299,8 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 					      (effect_class = 'READ_ONLY' AND risk_class = 'R0')
 					      OR
 					      (effect_class = 'CONTROLLED_ACTIVE' AND risk_class = 'R1')
+					      OR
+					      (effect_class = 'STATE_CHANGE' AND risk_class = 'R2')
 					  )
 				)
 			`, key).Scan(&registered)
@@ -304,7 +308,7 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 				return fmt.Errorf("validate capability %s: %w", key, err)
 			}
 			if !registered {
-				return fmt.Errorf("%w: capability %s is not enabled for the supported R0/R1 planning scope", ErrPlanInvalid, key)
+				return fmt.Errorf("%w: capability %s is not enabled for the supported V1.0 execution risk envelope", ErrPlanInvalid, key)
 			}
 		}
 		dependencies[tempID] = append([]string(nil), task.Dependencies...)
