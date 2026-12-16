@@ -223,7 +223,12 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 	seen := make(map[string]struct{})
 	for _, receiverAgentRunID := range lineage {
 		items, receiveErr := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, 20)
-		if receiveErr != nil { return nil, receiveErr }
+		if receiveErr != nil {
+			// Earlier lineage inboxes may already have been leased. Release those
+			// claims before returning so a partial read does not delay redelivery.
+			w.nackAgentMessages(ctx, lease, task, messages, "AGENT_INBOX_PARTIAL_READ_FAILED", receiveErr.Error())
+			return nil, receiveErr
+		}
 		for _, message := range items {
 			if _, exists := seen[message.ID]; exists { continue }
 			seen[message.ID]=struct{}{}
