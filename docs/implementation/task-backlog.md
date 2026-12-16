@@ -871,3 +871,9 @@
 - [x] 与 Task 退出 defer 的有界 NACK 清理保持一致，避免消息存储短暂不可用时阻塞 Agent Worker 关闭或重试。
 - [x] 静态回读确认所有显式 NACK 调用均走有界 helper，helper 只在独立用户操作之外执行消息租约释放。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：动态重规划结果上下文完整性
+
+- [x] Planner 输入拆分为有界通用 prior_tool_results 与完整 delegation_outcomes；不再因通用结果截断到最近 12 条而丢失较早专家的 FAILED/COMPLETED 终态、层级和部分 Evidence 引用。
+- [x] 对每轮 specialist delegation fan-out 设置明确上限 8，避免单轮无限创建专家任务；后续仍由 AI 在下一轮依据新证据动态决定是否继续委派。
+- [x] 新增测试覆盖 14 条专家结果在通用结果截断时仍全部保留，以及单轮超额委派被拒绝。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
