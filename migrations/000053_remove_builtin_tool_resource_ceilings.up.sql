@@ -12,4 +12,4 @@ SET max_duration_seconds = 0,
         jsonb_build_object('cpu_millis', 0, 'memory_bytes', 0, 'concurrency', 0)
 FROM tools tool
 WHERE tool.id = version.tool_id
-  AND tool.source_type = 'BUILTIN';
+  AND tool.tool_key LIKE 'builtin.%';
