@@ -22,7 +22,7 @@ func TestEffectiveControlTurnStatusUsesRuntimeLifecycle(t *testing.T) {
 		{name: "failed run is terminal", turnStatus: "RUNNING", runtimeStatus: "FAILED", want: "FAILED"},
 		{name: "budget exhausted run is terminal", turnStatus: "RUNNING", runtimeStatus: "BUDGET_EXHAUSTED", want: "FAILED"},
 		{name: "cancelled run is terminal", turnStatus: "RUNNING", runtimeStatus: "CANCELLED", want: "CANCELLED"},
-		{name: "unknown runtime state preserves control state", turnStatus: "WAITING_FOR_USER", runtimeStatus: "FUTURE_STATE", want: "WAITING_FOR_USER"},
+		{name: "unknown runtime state is conservatively active", turnStatus: "FAILED", runtimeStatus: "FUTURE_STATE", want: "RUNNING"},
 		{name: "missing runtime preserves control state", turnStatus: "RECEIVED", runtimeStatus: "", want: "RECEIVED"},
 	}
 	for _, test := range tests {
