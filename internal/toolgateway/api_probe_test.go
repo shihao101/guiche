@@ -226,7 +226,7 @@ func TestBuiltinRegistryRegistersAPISafeEndpointProbe(t *testing.T) {
 func TestAPIJSONShapeReportsAllTypesWithoutValues(t *testing.T) {
 	body := []byte(`{"profile":{"email":"private@example.test","token":"supersecret"},"items":[{"id":1},{"id":2},{"id":3},{"id":4}]}`)
 	shape := apiJSONShape(body)
-	if len(shape) != 10 {
+	if len(shape) != 13 {
 		t.Fatalf("unexpected JSON shape node count: %d", len(shape))
 	}
 	encoded, err := json.Marshal(shape)
