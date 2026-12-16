@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 type memoryManagementRepositoryStub struct {
@@ -126,6 +127,14 @@ type memoryLifecycleRepositoryStub struct {
 	updatedMemory string
 	updatedStatus string
 	updatedReason string
+	expiration *time.Time
+	expirationReason string
+}
+
+func (r *memoryLifecycleRepositoryStub) SetMemoryExpiration(_ context.Context, userID, projectID, memoryID string, validUntil *time.Time, reason string) error {
+	r.updatedUser, r.updatedProject, r.updatedMemory = userID, projectID, memoryID
+	r.expiration, r.expirationReason = validUntil, reason
+	return nil
 }
 
 func (r *memoryLifecycleRepositoryStub) ListMemoryVersions(_ context.Context, projectID, memoryID string) ([]MemoryVersion, error) {
@@ -181,7 +190,30 @@ func TestUpdateStatusRequiresManageAuthorizationAndValidReason(t *testing.T) {
 }
 
 
-type memoryRelationshipServiceRepositoryStub struct {
+func TestSetExpirationRequiresManagePermissionAndFutureDate(t *testing.T) {
+	base := &memoryManagementRepositoryStub{}
+	repository := &memoryLifecycleRepositoryStub{memoryManagementRepositoryStub: base}
+	service, err := NewService(repository, &memoryProjectAuthorizerStub{})
+	if err != nil { t.Fatal(err) }
+	expiry := time.Now().Add(24*time.Hour).UTC()
+	if err := service.SetExpiration(context.Background(), "user-1", "project-1", "memory-1", &expiry, "Retention review"); err != nil {
+		t.Fatalf("SetExpiration: %v", err)
+	}
+	if repository.updatedUser != "user-1" || repository.updatedProject != "project-1" ||
+		repository.updatedMemory != "memory-1" || repository.expiration == nil ||
+		!repository.expiration.Equal(expiry) || repository.expirationReason != "Retention review" {
+		t.Fatalf("expiration update mismatch: %+v", repository)
+	}
+	past := time.Now().Add(-time.Minute)
+	if err := service.SetExpiration(context.Background(), "user-1", "project-1", "memory-1", &past, "Past date"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("past expiry error=%v, want ErrInvalidInput", err)
+	}
+	if err := service.SetExpiration(context.Background(), "user-1", "project-1", "memory-1", nil, "Clear expiry"); err != nil {
+		t.Fatalf("clear expiry: %v", err)
+	}
+}
+
+type memoryRelationshipServiceRepositoryStub {
 	*memoryManagementRepositoryStub
 	created RelationshipInput
 	updatedRelationshipID string

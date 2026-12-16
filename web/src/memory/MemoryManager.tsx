@@ -24,6 +24,7 @@ interface MemoryRecord {
   version: number;
   created_at: string;
   updated_at: string;
+  valid_until?: string | null;
 }
 interface MemoryVersion {
   id: string;
@@ -36,6 +37,7 @@ interface MemoryVersion {
   change_reason: string;
   changed_by_type: string;
   created_at: string;
+  valid_until?: string | null;
 }
 interface MemoryCandidate {
   id: string;
@@ -133,6 +135,8 @@ export function MemoryManager() {
   const [relationshipsLoading,setRelationshipsLoading]=useState(false);
   const [relationshipSaving,setRelationshipSaving]=useState(false);
   const [statusReasons, setStatusReasons] = useState<Record<string, string>>({});
+  const [expirationValues, setExpirationValues] = useState<Record<string, string>>({});
+  const [expirationReasons, setExpirationReasons] = useState<Record<string, string>>({});
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingMemory, setLoadingMemory] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -278,6 +282,31 @@ export function MemoryManager() {
     } finally {
       setBusyMemoryID(null);
     }
+  };
+
+  const updateMemoryExpiration = async (item: MemoryRecord) => {
+    if (busyMemoryID) return;
+    const reason = (expirationReasons[item.id] ?? "").trim();
+    if (!reason) { setError("调整记忆有效期必须填写原因。"); return; }
+    const localValue = expirationValues[item.id] ?? "";
+    const parsedDate = localValue ? new Date(localValue) : null;
+    if (parsedDate && Number.isNaN(parsedDate.getTime())) { setError("有效期时间格式无效。"); return; }
+    const validUntil = parsedDate ? parsedDate.toISOString() : null;
+    setBusyMemoryID(item.id); setError(null); setNotice(null);
+    try {
+      const response = await apiRequest(
+        "/api/v1/projects/" + encodeURIComponent(projectID) + "/memory/" +
+          encodeURIComponent(item.id) + "/expiration",
+        { method: "PATCH", body: JSON.stringify({ valid_until: validUntil, reason }) }
+      );
+      const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+      if (!response.ok) throw new Error(payload?.error?.message ?? "调整记忆有效期失败");
+      setNotice(validUntil ? "记忆有效期已更新；到期后将自动退出 Agent 检索结果。" : "记忆有效期已清除。");
+      setExpirationReasons(current => ({ ...current, [item.id]: "" }));
+      await loadMemory(projectID);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "调整记忆有效期失败");
+    } finally { setBusyMemoryID(null); }
   };
 
   const loadRelationships = async (sourceMemoryID:string) => {
@@ -440,6 +469,9 @@ export function MemoryManager() {
                   <span>置信度 <strong>{confidenceLabel(item.confidence)}</strong></span>
                   <span>版本 <strong>v{item.version}</strong></span>
                 </div>
+                <div className="capability-meta">
+                  <span>有效期至 <strong>{item.valid_until ? timeLabel(item.valid_until) : "长期有效"}</strong></span>
+                </div>
                 <div className="model-form-footer">
                   <span>更新于 {timeLabel(item.updated_at)}{item.source_reference ? " · 来源引用 " + item.source_reference : ""}</span>
                   <button className="secondary-button" type="button" onClick={() => void loadVersions(item)}>
@@ -447,6 +479,22 @@ export function MemoryManager() {
                   </button>
                 </div>
                 {item.status === "ACTIVE" && <>
+                  <label className="capability-search-label" htmlFor={"memory-expiration-" + item.id}>有效期（留空表示长期有效）</label>
+                  <input id={"memory-expiration-" + item.id} className="capability-search-input" type="datetime-local"
+                    value={expirationValues[item.id] ?? (item.valid_until ? new Date(item.valid_until).toISOString().slice(0,16) : "")}
+                    onChange={event => setExpirationValues(current => ({ ...current, [item.id]: event.target.value }))} />
+                  <label className="capability-search-label" htmlFor={"memory-expiration-reason-" + item.id}>有效期调整原因</label>
+                  <textarea id={"memory-expiration-reason-" + item.id} className="skill-document-editor" rows={2}
+                    value={expirationReasons[item.id] ?? ""}
+                    onChange={event => setExpirationReasons(current => ({ ...current, [item.id]: event.target.value }))}
+                    placeholder="说明设置或清除有效期的原因。" />
+                  <div className="model-form-footer">
+                    <span>有效期变更会追加不可变版本并写入审计记录。</span>
+                    <button className="secondary-button" type="button" onClick={() => void updateMemoryExpiration(item)}
+                      disabled={busyMemoryID !== null || !(expirationReasons[item.id] ?? "").trim()}>
+                      {busyMemoryID === item.id ? "提交中…" : "保存有效期"}
+                    </button>
+                  </div>
                   <label className="capability-search-label" htmlFor={"memory-status-reason-" + item.id}>记忆状态变更原因</label>
                   <textarea id={"memory-status-reason-" + item.id} className="skill-document-editor" rows={2}
                     value={statusReasons[item.id] ?? ""}
