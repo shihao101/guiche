@@ -231,12 +231,14 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 			return fmt.Errorf("%w: task domain is not included in this Engagement", ErrPlanInvalid)
 		}
 		if len(strings.TrimSpace(task.Title)) == 0 || len(task.Title) > 160 ||
-			len(task.Description) > 5000 || len(task.CompletionCriteria) == 0 ||
-			len(task.RequiredCapabilities) == 0 {
+			len(task.Description) > 5000 || len(task.CompletionCriteria) == 0 {
 			return fmt.Errorf("%w: task fields, capabilities or completion criteria are invalid", ErrPlanInvalid)
 		}
 		if len(task.TargetRefs) == 0 {
 			return fmt.Errorf("%w: every task must include at least one authorized target", ErrPlanInvalid)
+		}
+		if err := validateAISelectedCapabilities(task.RequiredCapabilities); err != nil {
+			return fmt.Errorf("%w: task capability selection is invalid: %v", ErrPlanInvalid, err)
 		}
 		seenTargets := make(map[string]struct{}, len(task.TargetRefs))
 		for _, targetRef := range task.TargetRefs {
@@ -327,6 +329,23 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 
 func authorizationTargetReference(scope AuthorizationTarget) string {
 	return strings.ToUpper(strings.TrimSpace(scope.TargetType)) + ":" + strings.TrimSpace(scope.NormalizedValue)
+}
+
+func validateAISelectedCapabilities(capabilities []string) error {
+	if len(capabilities) == 0 {
+		return errors.New("at least one registered capability must be selected")
+	}
+	seen := make(map[string]struct{}, len(capabilities))
+	for _, capability := range capabilities {
+		if capability == "" || strings.TrimSpace(capability) != capability {
+			return errors.New("capability keys must be non-empty canonical values")
+		}
+		if _, duplicate := seen[capability]; duplicate {
+			return fmt.Errorf("capability %q is duplicated", capability)
+		}
+		seen[capability] = struct{}{}
+	}
+	return nil
 }
 
 func supportedDomain(domain string) bool {
