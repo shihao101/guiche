@@ -1,6 +1,9 @@
 package toolgateway
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestTargetScopesOverlapAcrossEquivalentAuthorizationTypes(t *testing.T) {
 	cases := []struct {
@@ -66,5 +69,18 @@ func TestFilteredAuthorizedRefsRemovesAPIEndpointInsideExcludedDomain(t *testing
 	}}
 	if refs := filteredAuthorizedRefs(included, excluded); len(refs) != 0 {
 		t.Fatalf("excluded API endpoint remained authorized: %#v", refs)
+	}
+}
+
+func TestToolDurationBudgetConversionHasNoHiddenCeilingOrOverflow(t *testing.T) {
+	if got := durationFromSeconds(0); got != 0 {
+		t.Fatalf("zero duration budget = %v, want unlimited zero", got)
+	}
+	if got := durationFromSeconds(3600); got != time.Hour {
+		t.Fatalf("one-hour duration budget = %v", got)
+	}
+	maxSeconds := int64((1<<63 - 1) / int64(time.Second))
+	if got := durationFromSeconds(maxSeconds + 1); got != time.Duration(1<<63-1) {
+		t.Fatalf("large configured duration overflowed: %v", got)
 	}
 }
