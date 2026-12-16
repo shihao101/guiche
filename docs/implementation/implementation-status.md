@@ -684,3 +684,10 @@
 - 000063 up 现使用 `ADD COLUMN IF NOT EXISTS`，仅为缺失游标补值并避开已有序号，约束与唯一索引均检测现存对象后再创建。
 - 000063 down 不再删除由 000023 创建并被运行时代码依赖的列，只回滚本迁移增加的约束/索引，避免降级破坏旧版 Conversation cursor。
 - 已从 Actions 日志确认 Go checks 与 Python protocol tests 通过；PostgreSQL migration 和依赖真实数据库迁移的 Web E2E 失败根因均为上述重复列，修复已推送，等待新一轮 Actions 验证。
+
+
+## Agent Console 取消执行的可审计工作摘要
+
+- 人工控制台发起 Runtime Run 取消时，在取消事务中先统计正在运行/待处理的 Agent Run、Task、Delegation、Agent Message、Tool Run 和 Approval，再级联停止工作。
+- 同一事务向 Control Turn 时间线写入 `AGENT_WORK_CANCELLED`，携带各类取消数量和原因，随后才写入最终 `TURN_CANCELLED`；普通非 Console Runtime Run 不增加 Control Turn 事件。
+- 更新 PostgreSQL 集成回归：将活动 Runtime Run 关联到真实 Control Turn，触发取消后验证 Agent Dispatch/Task/Agent 状态、租约清理、工作摘要事件和最终 Turn 事件。
