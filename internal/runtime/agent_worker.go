@@ -512,7 +512,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			return err
 		}
 		planPhase := fmt.Sprintf("agent-plan-round-%d", decisionRound)
-		planReservation, err := w.reserveModelBudget(ctx, lease, planPhase, 1, 8000)
+		planReservation, err := w.reserveModelBudget(ctx, lease, planPhase, 1, taskContext.AgentBudget.MaxModelTokensPerCall)
 		if err != nil {
 			_ = w.repository.FailTask(context.Background(), lease, "AGENT_MODEL_BUDGET_EXHAUSTED", err.Error())
 			return err
@@ -749,7 +749,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	if err != nil {
 		return err
 	}
-	analysisReservation, err := w.reserveModelBudget(ctx, lease, "agent-analysis", 1, 12000)
+	analysisReservation, err := w.reserveModelBudget(ctx, lease, "agent-analysis", 1, taskContext.AgentBudget.MaxModelTokensPerCall)
 	if err != nil {
 		_ = w.repository.FailTask(ctx, lease, "AGENT_ANALYSIS_BUDGET_EXHAUSTED", err.Error())
 		return err
@@ -880,8 +880,9 @@ type taskModelBudgetReserver interface {
 }
 
 type modelBudgetReservation struct {
-	CallID  string
+	CallID string
 	TokenID string
+	MaxTokens int64
 }
 
 func (w *AgentTaskWorker) reserveModelBudget(ctx context.Context, lease TaskLease, phase string, calls, tokens int64) (modelBudgetReservation, error) {
@@ -902,7 +903,7 @@ func (w *AgentTaskWorker) reserveModelBudget(ctx context.Context, lease TaskLeas
 		_ = w.repository.ReleaseBudget(ctx, call.ID)
 		return modelBudgetReservation{}, err
 	}
-	return modelBudgetReservation{CallID: call.ID, TokenID: token.ID}, nil
+	return modelBudgetReservation{CallID: call.ID, TokenID: token.ID, MaxTokens: tokens}, nil
 }
 
 func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation modelBudgetReservation, response ModelResponse) error {
@@ -911,7 +912,7 @@ func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation mod
 		return fmt.Errorf("settle Agent model call budget: %w", err)
 	}
 	actual := response.InputTokens + response.OutputTokens
-	if actual < 0 || actual > 12000 {
+	if actual < 0 || actual > reservation.MaxTokens {
 		_ = w.repository.ReleaseBudget(ctx, reservation.TokenID)
 		return ErrBudgetExhausted
 	}
@@ -1130,7 +1131,7 @@ func buildAgentPlanRequest(
 			{Role: "system", Content: system},
 			{Role: "user", Content: string(content)},
 		},
-		MaxOutputTokens: 4000,
+		MaxOutputTokens: int(task.AgentBudget.MaxPlanOutputTokens),
 		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
 	}, nil
 }
@@ -1222,7 +1223,7 @@ func buildAgentAnalysisRequest(
 			{Role: "system", Content: system},
 			{Role: "user", Content: string(content)},
 		},
-		MaxOutputTokens: 6000,
+		MaxOutputTokens: int(task.AgentBudget.MaxAnalysisOutputTokens),
 		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
 	}, nil
 }
