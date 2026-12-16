@@ -443,14 +443,36 @@ func (r *PostgresRepository) ListAgentDispatches(
 		SELECT dispatch.id::text, dispatch.command_turn_id::text,
 		       dispatch.agent_execution_id::text, dispatch.agent_type,
 		       dispatch.agent_name, dispatch.assigned_objective, dispatch.status,
-		       dispatch.started_at, dispatch.completed_at
+		       dispatch.started_at, dispatch.completed_at,
+		       NULL::text AS parent_agent_execution_id, NULL::text AS delegation_id,
+		       0::integer AS depth, dispatch.created_at
 		FROM control_agent_dispatches dispatch
 		JOIN control_turns turn ON turn.id = dispatch.command_turn_id
 		JOIN control_conversations conversation ON conversation.id = turn.conversation_id
 		WHERE dispatch.command_turn_id = $1
 		  AND turn.conversation_id = $2
 		  AND conversation.owner_user_id = $3
-		ORDER BY dispatch.created_at, dispatch.id
+		UNION ALL
+		SELECT delegation.id::text, turn.id::text,
+		       COALESCE(delegation.child_agent_run_id::text, ''),
+		       'SPECIALIST', delegation.child_role, delegation.objective, delegation.status,
+		       COALESCE(delegation.accepted_at, delegation.created_at), delegation.completed_at,
+		       delegation.parent_agent_run_id::text, delegation.id::text,
+		       delegation.depth, delegation.created_at
+		FROM agent_delegations delegation
+		JOIN runtime_runs run
+		  ON run.id = delegation.runtime_run_id AND run.project_id = delegation.project_id
+		JOIN control_turns turn ON turn.id = run.source_control_turn_id
+		JOIN control_conversations conversation ON conversation.id = turn.conversation_id
+		WHERE turn.id = $1
+		  AND turn.conversation_id = $2
+		  AND conversation.owner_user_id = $3
+		  AND NOT EXISTS (
+		      SELECT 1 FROM control_agent_dispatches existing
+		      WHERE existing.command_turn_id = turn.id
+		        AND existing.agent_execution_id = delegation.child_agent_run_id
+		  )
+		ORDER BY created_at, id
 	`, turnID, conversationID, ownerUserID)
 	if err != nil {
 		return nil, fmt.Errorf("list Control Agent Dispatches: %w", err)
@@ -459,9 +481,11 @@ func (r *PostgresRepository) ListAgentDispatches(
 	items := make([]AgentDispatch, 0)
 	for rows.Next() {
 		var item AgentDispatch
+		var createdAt time.Time
 		if err := rows.Scan(&item.ID, &item.CommandTurnID, &item.AgentExecutionID,
 			&item.AgentType, &item.AgentName, &item.AssignedObjective,
-			&item.Status, &item.StartedAt, &item.CompletedAt); err != nil {
+			&item.Status, &item.StartedAt, &item.CompletedAt,
+			&item.ParentAgentExecutionID, &item.DelegationID, &item.Depth, &createdAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
