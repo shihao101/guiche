@@ -199,7 +199,7 @@ func summarizeWellKnownResource(resource string, body []byte) map[string]any {
 		sortStrings(fields)
 		return map[string]any{
 			"parser": "SECURITY_TXT",
-			"field_names": fields[:min(len(fields), 50)],
+			"field_names": fields,
 			"contact_values_returned": false,
 			"contact_field_count": fieldCounts["contact"],
 			"expires_field_count": fieldCounts["expires"],
