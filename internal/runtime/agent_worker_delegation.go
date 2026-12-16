@@ -275,7 +275,7 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 	messages := make([]AgentMessage,0)
 	seen := make(map[string]struct{})
 	for _, receiverAgentRunID := range lineage {
-		items, receiveErr := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, 20)
+		items, receiveErr := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, w.inboxMessageLimit)
 		if receiveErr != nil {
 			// Earlier lineage inboxes may already have been leased. Release those
 			// claims before returning so a partial read does not delay redelivery.
