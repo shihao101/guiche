@@ -10,9 +10,9 @@
 
 | 阶段 | 内容 | 当前状态 | 已验证边界 |
 |---|---|---|---|
-| P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #978） |
+| P0 | 工程基线与 CI | IN_PROGRESS | 当前研发 HEAD `870a7fa` 的 GitHub Actions Run #49792341940 已触发，尚待 Job 启动与结果；本轮未执行本地构建/测试 |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 58 组版本化 Migration；Migration Runner 与 PostgreSQL 18 完整性测试需以最新 HEAD Actions 验证 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 61 组版本化 Migration；Migration Runner 与 PostgreSQL 18 完整性测试需以最新 HEAD Actions 验证 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
