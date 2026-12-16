@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-当前核对 HEAD：9f6c71aba0c41b26a37057a00c2b5d8631acb40e。
-最近一次 Actions 状态：Run #49758588149 对应当前核对 HEAD，Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web checks and real API browser E2E 四个 Job 全部成功。此结果仅证明该 SHA 对应自动化检查通过，不代表真实 Docker/Kali、六领域实战、外部模型或生产部署已验收。
+当前最新代码 HEAD：75846074fd286ae2d8bcb176c4333a21ea2f6872。
+最近一次完整 Actions 成功基线：父提交 `9f6c71aba0c41b26a37057a00c2b5d8631acb40e` 的 Run #49758588149，Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web checks and real API browser E2E 四个 Job 全部成功。新提交 `75846074fd286ae2d8bcb176c4333a21ea2f6872` 尚待下一轮 Actions 验证；上述成功结果不能移用于新 SHA，也不代表真实 Docker/Kali、六领域实战、外部模型或生产部署已验收。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
