@@ -3,7 +3,7 @@ name: api-safe-endpoint-probe
 description: Make one bounded unauthenticated HTTPS GET to an exact API endpoint already authorized for the current Task.
 domain: API
 capability: api.safe_endpoint_probe
-version: 1.1.0
+version: 1.2.0
 ---
 
 # API Safe Endpoint Probe
@@ -21,7 +21,7 @@ Collect limited runtime metadata from one exact API endpoint without credentials
 1. Prefer static `api.schema_review` first to understand the declared operation and its expected method/security contract.
 2. Select one exact API endpoint from Task targets; do not derive sibling paths, enumerate routes or expand to the API host.
 3. Invoke `api.safe_endpoint_probe` once for that exact API_ENDPOINT. The handler sends only one GET with no credentials, cookies, query parameters or request body.
-4. Record status code, selected response headers, bounded response-body hash, JSON top-level key names and the handler's bounded JSON structure metadata. The structure metadata contains field paths, JSON types, object key names and array sampling counts only.
+4. Record status code, selected response headers, bounded response-body hash, JSON top-level key names and the handler's bounded JSON structure metadata. The structure metadata contains field paths, JSON types, object key names and array sampling counts only. Simple identifier keys use dot paths (for example `$.account.id`); keys containing punctuation or spaces use quoted bracket paths (for example `$["profile.name"]["access/token"]`). Top-level key inventory is sorted and limited to the first 100 keys.
 5. Correlate unauthenticated 401/403/2xx behavior with the static schema and other evidence. A 2xx response alone does not prove broken authorization.
 6. Return coverage only for the exact endpoint and unauthenticated GET behavior observed.
 
