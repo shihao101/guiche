@@ -2191,7 +2191,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		t.Fatalf("create active Control Agent Dispatch fixture: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
-		UPDATE runtime_runs SET source_type='MANUAL_CONSOLE',source_control_turn_id=$2
+		UPDATE runtime_runs SET source_type='MANUAL_CONSOLE',source_command_id=NULL,source_control_turn_id=$2
 		WHERE id=$1 AND project_id=$3
 	`, activeCancelCandidate.ID, dispatchTurnID, createdProject.ID); err != nil {
 		t.Fatalf("link active Runtime Run to Manual Console Turn: %v", err)
