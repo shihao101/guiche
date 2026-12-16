@@ -391,7 +391,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		startDecisionRound = state.DecisionRound + 1
 		if state.DecisionRound >= maxIterations {
 			iterationLimitReached = true
-			postDelegationReviewRequired = hasAgentDelegationResults(toolResults)
+			postDelegationReviewRequired = hasAgentDelegationOutcome(toolResults)
 		}
 	}
 
@@ -440,7 +440,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			return err
 		}
 	}
-	if startDecisionRound > maxIterations && hasAgentDelegationResults(toolResults) {
+	if startDecisionRound > maxIterations && hasAgentDelegationOutcome(toolResults) {
 		postDelegationReviewRequired = true
 	}
 	if taskContext.ResumeCheckpoint != nil || len(pendingDelegationIDs) > 0 {
@@ -676,7 +676,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
 	}
 
-	if toolCallCount == 0 && !hasAgentDelegationResults(toolResults) {
+	if toolCallCount == 0 && !hasUsableAgentDelegationResults(toolResults) {
 		blocked = appendUnique(blocked, "The Agent did not execute an approved Capability invocation or receive a usable specialist result.")
 	}
 	if iterationLimitReached {

@@ -92,6 +92,18 @@ func TestAgentMessageIdempotencyKeyIncludesDelegationScope(t *testing.T) {
 	}
 }
 
+func TestHasAgentDelegationOutcomeRecognizesEveryTerminalSpecialist(t *testing.T) {
+	results := []agentToolResult{
+		{CapabilityKey: "AGENT_DELEGATION", DelegationID: "delegation-1", Status: "FAILED"},
+	}
+	if !hasAgentDelegationOutcome(results) {
+		t.Fatal("a failed terminal specialist is still an outcome for AI replanning")
+	}
+	if hasUsableAgentDelegationResults(results) {
+		t.Fatal("a failed specialist without Evidence is not a usable work result")
+	}
+}
+
 func TestHasAgentDelegationResultsRecognizesCompletedAndPartialSpecialists(t *testing.T) {
 	cases := []struct {
 		name string
@@ -105,7 +117,7 @@ func TestHasAgentDelegationResultsRecognizesCompletedAndPartialSpecialists(t *te
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := hasAgentDelegationResults(tc.results); got != tc.want {
+			if got := hasUsableAgentDelegationResults(tc.results); got != tc.want {
 				t.Fatalf("hasAgentDelegationResults() = %v, want %v", got, tc.want)
 			}
 		})
@@ -148,7 +160,10 @@ func TestAppendDelegationResultPreservesFailureStateAndPartialEvidence(t *testin
 	if !reflect.DeepEqual(results[0].EvidenceIDs, wantEvidence) {
 		t.Fatalf("delegation Evidence IDs = %#v, want %#v", results[0].EvidenceIDs, wantEvidence)
 	}
-	if len(blocked) != 1 {
-		t.Fatalf("blocked reason count = %d, want 1", len(blocked))
+	if len(blocked) != 0 {
+		t.Fatalf("parent-level blocked reason count = %d, want 0 so the parent AI can assess the child failure", len(blocked))
+	}
+	if results[0].BlockedReason == "" {
+		t.Fatal("child failure reason must remain available in the structured delegation result")
 	}
 }

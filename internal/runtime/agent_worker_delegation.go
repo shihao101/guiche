@@ -351,7 +351,16 @@ func validAgentUUID(value string) bool {
 	return err == nil
 }
 
-func hasAgentDelegationResults(results []agentToolResult) bool {
+func hasAgentDelegationOutcome(results []agentToolResult) bool {
+	for _, result := range results {
+		if result.CapabilityKey == "AGENT_DELEGATION" && result.DelegationID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasUsableAgentDelegationResults(results []agentToolResult) bool {
 	for _, result := range results {
 		if result.CapabilityKey == "AGENT_DELEGATION" &&
 			(result.Status == "COMPLETED" || len(result.EvidenceIDs) > 0) {
@@ -380,7 +389,9 @@ func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, i
 			reason += " " + safeSummary(summary)
 		}
 	}
-	*blocked = appendUnique(*blocked, reason)
+	// Preserve the specialist's failure reason in its structured result, but
+	// let the parent AI decide whether the remaining Evidence still satisfies
+	// the Task instead of forcing every non-success child to make it PARTIAL.
 	*toolResults = append(*toolResults, agentToolResult{
 		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
 		TargetRefs: item.TargetRefs, Status: item.Status, BlockedReason: reason, Output: output,
