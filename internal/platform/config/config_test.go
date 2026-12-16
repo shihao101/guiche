@@ -103,7 +103,7 @@ func TestLoadFromLookupAllowsZeroToDisableResourceBudgets(t *testing.T) {
 	if cfg.AgentBudgetDefaults["max_iterations"] != 0 || cfg.AgentBudgetDefaults["max_tool_calls"] != 0 ||
 		cfg.RuntimeBudgetDefaults["AGENT_DEPTH"] != 0 || cfg.RuntimeBudgetDefaults["CONCURRENCY"] != 0 ||
 		cfg.ToolBudgetDefaults["max_duration_seconds"] != 0 || cfg.ToolBudgetDefaults["max_output_bytes"] != 0 {
-		t.Fatalf("zero budget values were not preserved: agent=%#v runtime=%#v", cfg.AgentBudgetDefaults, cfg.RuntimeBudgetDefaults)
+		t.Fatalf("zero budget values were not preserved: agent=%#v runtime=%#v tool=%#v", cfg.AgentBudgetDefaults, cfg.RuntimeBudgetDefaults, cfg.ToolBudgetDefaults)
 	}
 }
 
