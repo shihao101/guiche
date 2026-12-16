@@ -280,8 +280,11 @@ export function AgentConsole() {
         "Operator requested cancellation from the AI Agent Console.",
       );
       if (selectedConversationRef.current !== targetConversationID) return;
+      const turnStatus = run.status === "SUCCEEDED" ? "COMPLETED"
+        : run.status === "FAILED" || run.status === "BUDGET_EXHAUSTED" ? "FAILED"
+        : run.status === "CANCELLED" ? "CANCELLED" : "CANCELLING";
       setTurns((current) => current.map((item) => item.id === targetTurn.id
-        ? { ...item, status: run.status === "CANCELLED" ? "CANCELLED" : "CANCELLING", runtime_status: run.status }
+        ? { ...item, status: turnStatus, runtime_status: run.status }
         : item));
       await loadConversationData(targetConversationID);
     } catch (reason) {
