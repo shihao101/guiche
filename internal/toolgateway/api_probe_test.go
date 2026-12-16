@@ -137,6 +137,41 @@ func TestAPISafeEndpointProbeReturnsRedirectWithoutFollowing(t *testing.T) {
 	}
 }
 
+
+func TestAPISafeEndpointProbeBoundsResponseAndJSONKeyMetadata(t *testing.T) {
+	body := `{"` + strings.Repeat("K", 300) + `":"` + strings.Repeat("S", maxAPIProbeResponseBytes) + `"}`
+	handler := &APISafeEndpointProbeHandler{
+		clientFactory: func(_ string) (*http.Client, error) {
+			return &http.Client{Transport: apiProbeRoundTripper(func(request *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header: make(http.Header),
+					Body: io.NopCloser(strings.NewReader(body)),
+					Request: request,
+				}, nil
+			})}, nil
+		},
+	}
+	output, err := handler.Execute(context.Background(), Request{
+		Domain: "API", CapabilityKey: "api.safe_endpoint_probe",
+		TargetRefs: []string{"API_ENDPOINT:https://api.example.test/v1/large"},
+	})
+	if err != nil { t.Fatalf("Execute: %v", err) }
+	var result map[string]any
+	if err := json.Unmarshal(output, &result); err != nil { t.Fatal(err) }
+	response := result["response"].(map[string]any)
+	if response["body_truncated"] != true || response["body_bytes"] != float64(maxAPIProbeResponseBytes) {
+		t.Fatalf("response body was not bounded: %#v", response)
+	}
+	keys := response["json_top_level_keys"].([]any)
+	if len(keys) != 1 || len(keys[0].(string)) > 128 {
+		t.Fatalf("JSON key metadata was not bounded: %#v", keys)
+	}
+	if strings.Contains(string(output), strings.Repeat("S", 256)) {
+		t.Fatal("large response value leaked into metadata output")
+	}
+}
+
 type apiProbeEvidenceReader struct{}
 
 func (apiProbeEvidenceReader) Read(context.Context, string, string) (evidence.Record, []byte, error) {
