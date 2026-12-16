@@ -562,8 +562,12 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 						securityObservations = append(securityObservations, observations...)
 					}
 				case "privacyinfo.xcprivacy":
-					privacyManifestMetadata, observations, ok := inspectIOSPrivacyManifest(raw)
-					if ok { securityObservations = append(securityObservations, observations...) }
+					var privacyObservations []map[string]string
+					var parsedPrivacyManifest bool
+					privacyManifestMetadata, privacyObservations, parsedPrivacyManifest = inspectIOSPrivacyManifest(raw)
+					if parsedPrivacyManifest {
+						securityObservations = append(securityObservations, privacyObservations...)
+					}
 				}
 			}
 		}
