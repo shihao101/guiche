@@ -188,21 +188,39 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	if _, err := tx.Exec(ctx, `
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
+			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+		)
 		UPDATE agent_messages SET status='EXPIRED',lease_owner=NULL,lease_until=NULL
-		WHERE project_id=$1 AND runtime_run_id=$2 AND receiver_agent_run_id=$3
+		WHERE project_id=$1 AND runtime_run_id=$2
+		  AND receiver_agent_run_id IN (SELECT id FROM lineage)
 		  AND status IN ('PENDING','PROCESSING') AND expires_at <= NOW()
 	`, projectID, runtimeRunID, receiverAgentRunID); err != nil {
 		return nil, fmt.Errorf("expire Agent mailbox messages: %w", err)
 	}
 
 	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
+			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+		)
 		SELECT id::text,project_id::text,runtime_run_id::text,
 		       sender_agent_run_id::text,receiver_agent_run_id::text,
 		       COALESCE(delegation_id::text,''),message_type,correlation_id::text,
 		       content_schema,content,trust_classification,attempts,lease_generation,
 		       created_at,expires_at
 		FROM agent_messages
-		WHERE project_id=$1 AND runtime_run_id=$2 AND receiver_agent_run_id=$3
+		WHERE project_id=$1 AND runtime_run_id=$2
+		  AND receiver_agent_run_id IN (SELECT id FROM lineage)
 		  AND expires_at > NOW() AND attempts < max_attempts
 		  AND (status='PENDING' OR (status='PROCESSING' AND lease_until <= NOW()))
 		ORDER BY created_at,id
@@ -255,10 +273,19 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		item.LeaseExpiresAt = leaseExpiresAt.UTC().Format(time.RFC3339Nano)
 	}
 	if _, err := tx.Exec(ctx, `
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
+			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+		)
 		UPDATE agent_messages SET status='FAILED',lease_owner=NULL,lease_until=NULL,
 			last_error_code='DELIVERY_ATTEMPTS_EXHAUSTED',
 			last_error_summary='Message exceeded its delivery attempt limit.'
-		WHERE project_id=$1 AND runtime_run_id=$2 AND receiver_agent_run_id=$3
+		WHERE project_id=$1 AND runtime_run_id=$2
+		  AND receiver_agent_run_id IN (SELECT id FROM lineage)
 		  AND status IN ('PENDING','PROCESSING') AND attempts >= max_attempts
 		  AND expires_at > NOW()
 		  AND (status='PENDING' OR lease_until <= NOW())
