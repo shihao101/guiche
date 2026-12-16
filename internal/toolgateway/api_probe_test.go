@@ -150,8 +150,9 @@ func TestAPISafeEndpointProbeReturnsRedirectWithoutFollowing(t *testing.T) {
 }
 
 
-func TestAPISafeEndpointProbeBoundsResponseAndJSONKeyMetadata(t *testing.T) {
-	body := `{"payload":"` + strings.Repeat("S", maxAPIProbeResponseBytes) + `"}`
+func TestAPISafeEndpointProbeUsesConfiguredResponseBudgetAndCompleteJSONMetadata(t *testing.T) {
+	const configuredMaxBytes = 128
+	body := `{"payload":"` + strings.Repeat("S", 512) + `"}`
 	handler := &APISafeEndpointProbeHandler{
 		clientFactory: func(_ string) (*http.Client, error) {
 			return &http.Client{Transport: apiProbeRoundTripper(func(request *http.Request) (*http.Response, error) {
@@ -167,13 +168,14 @@ func TestAPISafeEndpointProbeBoundsResponseAndJSONKeyMetadata(t *testing.T) {
 	output, err := handler.Execute(context.Background(), Request{
 		Domain: "API", CapabilityKey: "api.safe_endpoint_probe",
 		TargetRefs: []string{"API_ENDPOINT:https://api.example.test/v1/large"},
+		MaxOutputBytes: configuredMaxBytes,
 	})
 	if err != nil { t.Fatalf("Execute: %v", err) }
 	var result map[string]any
 	if err := json.Unmarshal(output, &result); err != nil { t.Fatal(err) }
 	response := result["response"].(map[string]any)
-	if response["body_truncated"] != true || response["body_bytes"] != float64(maxAPIProbeResponseBytes) {
-		t.Fatalf("response body was not bounded: %#v", response)
+	if response["body_truncated"] != true || response["body_bytes"] != float64(configuredMaxBytes) {
+		t.Fatalf("configured response budget was not applied: %#v", response)
 	}
 	if strings.Contains(string(output), strings.Repeat("S", 256)) {
 		t.Fatal("large response value leaked into metadata output")
