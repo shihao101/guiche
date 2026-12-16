@@ -35,4 +35,16 @@ func TestBuildAgentPlanRequestIncludesExecutingProfileIdentity(t *testing.T) {
 	if got := payload["agent_profile_name"]; got != "API_EVIDENCE_REVIEWER" {
 		t.Fatalf("agent_profile_name=%v, want actual executing profile name", got)
 	}
+
+	analysisRequest, err := buildAgentAnalysisRequest(task, ModelReference{}, "analysis-1", nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("build Agent Evidence analysis request: %v", err)
+	}
+	var analysisPayload map[string]any
+	if err := json.Unmarshal([]byte(analysisRequest.Messages[len(analysisRequest.Messages)-1].Content), &analysisPayload); err != nil {
+		t.Fatalf("decode Agent Evidence analysis payload: %v", err)
+	}
+	if got := analysisPayload["agent_profile_name"]; got != "API_EVIDENCE_REVIEWER" {
+		t.Fatalf("Evidence analysis agent_profile_name=%v, want actual executing profile name", got)
+	}
 }
