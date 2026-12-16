@@ -21,6 +21,8 @@ func TestWebEndpointURLRequiresExactHTTPSReference(t *testing.T) {
 	if err != nil || valid != "https://www.example.test/account/profile" {
 		t.Fatalf("valid Web endpoint rejected: value=%q err=%v", valid, err)
 	}
+	urlReference, err := webEndpointURL("URL:https://www.example.test/account/profile")
+	if err != nil || urlReference != valid { t.Fatalf("exact URL target reference rejected: %q err=%v", urlReference, err) }
 	for _, reference := range []string{
 		"DOMAIN:example.test", "WEB_ENDPOINT:http://www.example.test/",
 		"WEB_ENDPOINT:https://user:secret@www.example.test/",
