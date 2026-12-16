@@ -11,6 +11,29 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 )
 
+func controlTurnStatusForRunStatus(status RunStatus) string {
+	switch status {
+	case RunCreated, RunQueued:
+		return "QUEUED"
+	case RunInitializing:
+		return "DISPATCHING"
+	case RunPlanning:
+		return "PLANNING"
+	case RunRunning:
+		return "RUNNING"
+	case RunWaitingApproval:
+		return "WAITING_FOR_APPROVAL"
+	case RunWaitingUser:
+		return "WAITING_FOR_USER"
+	case RunPaused:
+		return "PAUSED"
+	case RunCancelling:
+		return "CANCELLING"
+	default:
+		return ""
+	}
+}
+
 func appendControlTurnEventInTx(
 	ctx context.Context,
 	tx pgx.Tx,
