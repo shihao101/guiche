@@ -145,7 +145,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		return AgentDelegation{}, ErrAgentDelegationCycle
 	}
 	depth := parentDepth + 1
-	if depth > maxAgentDelegationDepth {
+	if depth > int(r.defaultRunBudget["AGENT_DEPTH"]) {
 		return AgentDelegation{}, ErrAgentDelegationDepth
 	}
 	if input.ParentDelegationID == "" && parentDelegationID != "" {
@@ -554,7 +554,7 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 		JOIN descendants ON descendants.id=delegation.id
 		ORDER BY descendants.depth DESC,delegation.id
 		FOR UPDATE OF delegation
-	`, delegationID, projectID, runtimeRunID, maxAgentDelegationDepth)
+	`, delegationID, projectID, runtimeRunID, r.defaultRunBudget["AGENT_DEPTH"])
 	if err != nil { return fmt.Errorf("lock descendant Agent delegations: %w",err) }
 	activeTaskIDs := make([]string,0)
 	activeDelegationIDs := make([]string,0)
