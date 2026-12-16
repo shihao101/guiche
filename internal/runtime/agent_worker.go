@@ -995,6 +995,12 @@ func agentContextCompactionLimits(limits map[string]int64) (maxResults, maxOutpu
 	}
 	if value := limits["max_output_bytes"]; value > 0 {
 		maxOutputBytes = int(value)
+		if maxResults > 0 {
+			// Share the configured output allowance across the retained results
+			// instead of silently multiplying it by the number of results.
+			maxOutputBytes /= maxResults
+			if maxOutputBytes < 1 { maxOutputBytes = 1 }
+		}
 	}
 	return maxResults, maxOutputBytes
 }
