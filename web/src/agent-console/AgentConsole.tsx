@@ -63,6 +63,8 @@ function eventLabel(value: string): string {
     AGENT_MESSAGE_SENT: "Agent 发送协作消息",
     AGENT_DELEGATION_PROPOSED: "提出专家 Agent 委派",
     AGENT_DELEGATION_ACCEPTED: "专家 Agent 委派已接受",
+    AGENT_DELEGATION_REJECTED: "专家 Agent 委派已拒绝",
+    AGENT_DELEGATION_COMPLETED: "专家 Agent 委派已完成",
     AGENT_DELEGATION_CANCELLED: "专家 Agent 委派树已取消",
     AGENT_WORK_CANCELLED: "Runtime 已取消未完成的 Agent 工作",
     AGENT_CHECKPOINT_SAVED: "Agent 恢复检查点已保存",
@@ -90,6 +92,12 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
       return `${stringValue("message_type") || "协作消息"} · ${stringValue("sender_agent_run_id")} → ${stringValue("receiver_agent_run_id")}`;
     case "AGENT_RUN_COMPLETED":
       return `Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
+    case "AGENT_DELEGATION_PROPOSED":
+      return `${stringValue("child_role") || "专家 Agent"} · 深度 ${countValue("depth")} · ${stringValue("delegation_id")}`;
+    case "AGENT_DELEGATION_ACCEPTED":
+      return `${stringValue("child_role") || "专家 Agent"} · 子 Task ${stringValue("child_task_id")}`;
+    case "AGENT_DELEGATION_REJECTED":
+      return `${stringValue("child_role") || "专家 Agent"} · ${stringValue("reason")}`;
     case "AGENT_DELEGATION_CANCELLED":
       return `取消 ${countValue("cancelled_delegation_count")} 个委派 · ${countValue("cancelled_task_count")} 个 Task`;
     case "AGENT_WORK_CANCELLED":
