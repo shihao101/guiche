@@ -68,8 +68,8 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 49 {
-		t.Fatalf("applied migrations = %d, want 49", count)
+	if count != 50 {
+		t.Fatalf("applied migrations = %d, want 50", count)
 	}
 
 	var pinnedBindingColumns int
@@ -114,6 +114,7 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	assertFindingDeduplicationSchema(t, ctx, pool)
 	assertAPISafeEndpointProbeRegistration(t, ctx, pool)
 	assertWebWellKnownResourceRegistration(t, ctx, pool)
+	assertWebSafeEndpointProbeRegistration(t, ctx, pool)
 	assertCloudPublicResourceRegistration(t, ctx, pool)
 	insertFixtureRows(t, ctx, pool)
 	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
@@ -363,5 +364,39 @@ func assertWebWellKnownResourceRegistration(t *testing.T, ctx context.Context, p
 	if !capabilityEnabled || !profileCapability || !profileSkill || !mappingEnabled {
 		t.Fatalf("Web well-known resource registration incomplete: capability=%v profile_capability=%v profile_skill=%v mapping=%v",
 			capabilityEnabled, profileCapability, profileSkill, mappingEnabled)
+	}
+}
+
+func assertWebSafeEndpointProbeRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var capabilityEnabled, methodsEnabled, profileCapability, profileSkill, mappingEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT enabled, input_schema->'properties'->'method'->'enum' @> '["GET","HEAD","OPTIONS"]'::jsonb
+		FROM capabilities WHERE capability_key='web.safe_endpoint_probe'
+	`).Scan(&capabilityEnabled, &methodsEnabled); err != nil {
+		t.Fatalf("read Web endpoint capability contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'web.safe_endpoint_probe',
+		       allowed_skills ? 'web-safe-endpoint-probe'
+		FROM agent_profiles WHERE name='WEB_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&profileCapability, &profileSkill); err != nil {
+		t.Fatalf("read Web specialist endpoint probe contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM capability_tools mapping
+			JOIN capabilities capability ON capability.id=mapping.capability_id
+			JOIN tool_versions version ON version.id=mapping.tool_version_id AND version.status='ACTIVE'
+			JOIN tools tool ON tool.id=version.tool_id AND tool.enabled=TRUE
+			WHERE capability.capability_key='web.safe_endpoint_probe'
+			  AND tool.tool_key='builtin.web.safe_endpoint_probe'
+		)
+	`).Scan(&mappingEnabled); err != nil {
+		t.Fatalf("read Web endpoint tool mapping: %v", err)
+	}
+	if !capabilityEnabled || !methodsEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("Web endpoint probe registration incomplete: capability=%v methods=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled, methodsEnabled, profileCapability, profileSkill, mappingEnabled)
 	}
 }
