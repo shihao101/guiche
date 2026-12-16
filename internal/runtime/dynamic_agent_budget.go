@@ -11,7 +11,7 @@ func applyDynamicAgentBudgetOverrides(baseDefaults, operatorDefaults, requested 
 		result[key] = value
 	}
 	for key, value := range requested {
-		if !isAgentBudgetKey(key) || value < 0 {
+		if !isDynamicAgentProfileBudgetKey(key) || value < 0 {
 			return nil, fmt.Errorf("unknown or negative resource budget %q", key)
 		}
 		if ceiling, configured := operatorDefaults[key]; configured && ceiling > 0 && value > ceiling {
