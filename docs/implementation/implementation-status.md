@@ -715,3 +715,5 @@
 - Agent 恢复检查点保存后同时写入 Control Turn 时间线，展示检查点编号、类型、Agent Run 和状态哈希引用。
 - 专家委派拒绝现在以事务方式更新状态并发布 `AGENT_DELEGATION_REJECTED`；显式委派终态接口以事务方式发布 Completed/Failed/Cancelled 结果；子 Agent Task 正常完成时也会在完成事务内追加 `AGENT_DELEGATION_COMPLETED`，包含父子 Task、角色、Finding/Coverage 数量和摘要。
 - Console 时间线增加协作消息、检查点和委派提议/接受/拒绝/完成的结构化详情。
+
+- 下一轮浏览器 E2E 继续暴露同一 Memory 关系测试的第二个非精确文本定位：`已移除` 同时匹配状态提示和关系记录。现改为精确断言 `SUPERSEDES · 已移除`，避免 strict mode 歧义。
