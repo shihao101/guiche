@@ -53,7 +53,7 @@ func TestWebWellKnownResourceSkillIsBoundToItsCapability(t *testing.T) {
 	if withoutCapability!=""{t.Fatal("well-known resource Skill loaded without its exact capability")}
 }
 
-func TestAPISafeEndpointProbeSkillDefinesSingleAuthorizedGET(t *testing.T) {
+func TestAPISafeEndpointProbeSkillDefinesAISelectedReadOnlyMethods(t *testing.T) {
 	registry, err := NewBuiltinRegistry()
 	if err != nil { t.Fatal(err) }
 	guidance, err := registry.LoadForAgent(
