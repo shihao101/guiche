@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -19,7 +18,6 @@ import (
 )
 
 const (
-	maxAPIProbeResponseBytes = 256 << 10
 	maxAPIJSONShapeNodes = 128
 	maxAPIJSONShapeDepth = 5
 	maxAPIJSONShapeKeys = 32
@@ -82,13 +80,9 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		return nil, fmt.Errorf("single API endpoint GET failed: %w", err)
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxAPIProbeResponseBytes+1))
+	body, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
 	if err != nil {
-		return nil, errors.New("could not read bounded API endpoint response")
-	}
-	truncated := len(body) > maxAPIProbeResponseBytes
-	if truncated {
-		body = body[:maxAPIProbeResponseBytes]
+		return nil, errors.New("could not read API endpoint response")
 	}
 	hash := sha256.Sum256(body)
 	jsonShape := make([]map[string]any, 0)
