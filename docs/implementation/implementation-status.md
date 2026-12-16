@@ -655,3 +655,6 @@
 - CancelRun 在锁定并授权检查后，若 Run 已由先前请求成功取消，则直接返回原始 CANCELLED Runtime Run，不再重复取消 Agent/Task、写入第二条取消事件或追加重复审计记录。
 - 更新 PostgreSQL 集成回归：模拟客户端重复提交取消请求，验证第二次返回原始 USER_CANCELLED 终态，且取消审计记录仍严格只有一条。
 - 本轮仅进行源码静态检查；未在本地构建或执行测试。
+
+- 活动 Turn 防重入判定现在以关联 Runtime Run 为优先事实源：Runtime 活跃时即使 Turn 行错误显示终态也必须阻止新指令；Runtime 已终态时，即使 Turn 行滞后显示 RUNNING 也不应永久阻塞下一轮。若 Turn 尚未创建 Runtime Run，则仍按 Control Turn 自身非终态判断。
+- PostgreSQL 18 集成回归同时覆盖两种反向状态不一致：active Runtime + stale terminal Turn 被阻止；terminal Runtime + stale active Turn 允许创建新的人工指令和 Runtime Run。
