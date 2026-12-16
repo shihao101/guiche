@@ -666,3 +666,5 @@
 
 - 新增 Migration 000065，为 `runtime_runs.source_control_turn_id` 建立部分索引，覆盖 Turn 状态投影、GetTurn/ListTurns 联表和新消息活动 Run 防重入检查。
 - 索引仅包含 Manual Console 来源关联记录，不改变普通 Runtime Run 数据模型；提供对应 down migration。
+
+- Runtime 活跃判定按明确终态集合取反，而不是依赖固定活动状态 allowlist；新增但尚未分类的 Runtime 状态在 Console 中保守视为 RUNNING/活动，避免未来扩展状态时意外允许并行指令。
