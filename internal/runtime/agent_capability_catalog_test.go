@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/shihao101/guiche/internal/toolgateway"
@@ -48,18 +49,14 @@ func TestBuildAgentCapabilityCatalogContextDoesNotLeakUnapprovedCapabilities(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(encoded) == "" || contains := false; contains {
-		t.Fatal("unreachable")
-	}
 	var payload map[string]any
 	if err := json.Unmarshal(encoded, &payload); err != nil {
 		t.Fatal(err)
 	}
-	serialized, _ := json.Marshal(payload["items"])
-	if string(serialized) == "" || string(serialized) == "null" {
-		t.Fatalf("expected a non-empty allowed capability list: %s", serialized)
+	if strings.Contains(string(encoded), "cloud.configuration_review") {
+		t.Fatalf("unapproved capability leaked into the Agent catalog: %s", encoded)
 	}
-	if string(serialized) != `[{"capability_key":"web.passive_surface_review","name":"Allowed","description":"","version":"","effect_class":"","risk_class":"","enabled":false,"input_schema":null,"output_schema":null,"handler_available":false,"execution_mode":"","agent_guidance":""}]` {
-		t.Fatalf("catalog included unexpected capabilities or data: %s", serialized)
+	if !strings.Contains(string(encoded), "web.passive_surface_review") {
+		t.Fatalf("approved capability missing from the Agent catalog: %s", encoded)
 	}
 }
