@@ -841,10 +841,11 @@
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试，仅进行源码静态检查。
 ## 2026-12-16 追加研发记录：委派子 Agent 恢复身份指针（最终语义）
 
-- [x] 核对 agent_delegations.child_agent_run_id 的 immutable ancestry trigger：该字段保留首次 child Agent Run 身份，不应在恢复时改写。
-- [x] 当前 resumed execution 通过 agent_runs.resumes_agent_run_id lineage 表达；ProposeAgentDelegation 沿完整 resume lineage 反查父委派，ListRelatedAgentRuns 也展开子 Agent 的后续执行身份。
-- [x] ClaimNextTask 恢复时只校验并推进原委派状态，不重写 child_agent_run_id；Task ID 和 Runtime/Project scope 保持不变。
-- [ ] 本次语义修正后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+- [x] child_agent_run_id 作为委派当前执行指针，在 Task 重试时只允许沿同一 child Task 的直接 resumes_agent_run_id 链向前推进；Project、Runtime、Task 和父委派关系不可改变。
+- [x] 新增迁移 `000046_allow_agent_delegation_resume_pointer`：放宽原 immutable ancestry trigger 的唯一例外为直接恢复关系，任意无关 Agent Run 重挂仍被数据库拒绝。
+- [x] related_agent_runs 保留历史执行链；Planner 同时读取当前 child_agent_run_id 和历史 resume lineage。
+- [x] PostgreSQL 集成测试验证子 Agent Inbox 重试后委派指针指向新 Agent Run，并拒绝指向无关 Agent Run。
+- [ ] 新迁移及当前提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
 ## 2026-12-16 追加研发记录：委派取消树的递归边界
 
 - [x] 为取消委派子树的递归查询增加最大委派深度边界，并使用去重 UNION，避免异常层级/循环数据导致取消事务无限递归。

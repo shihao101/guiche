@@ -1719,6 +1719,9 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if currentChildAgentRunID != retryChildLease2.AgentRunID {
 		t.Fatalf("delegation child Agent identity = %s, want latest resumed Agent Run %s", currentChildAgentRunID, retryChildLease2.AgentRunID)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE agent_delegations SET child_agent_run_id=$1 WHERE id=$2", retryLease2.AgentRunID, retryDelegation.ID); err == nil {
+		t.Fatal("delegation accepted an unrelated Agent Run as its child execution pointer")
+	}
 	if err := repository.FailTask(ctx, *retryLease2, "AGENT_PLAN_MODEL_FAILED", "temporary Planner model transport failure"); err != nil {
 		t.Fatalf("schedule second transient model retry: %v",err)
 	}
