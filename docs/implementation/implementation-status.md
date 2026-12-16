@@ -674,3 +674,5 @@
 - 顶层 Agent 的不可重试失败现在也会在同一事务先写入 `AGENT_TASK_FAILED`（Task、Agent Run、错误码和摘要），再完成 Control Turn 的 `TURN_FAILED` 终态；不再只显示整轮失败而缺少具体失败 Agent 线索。
 
 - 事件摘要进一步覆盖 AI 动态重规划次数与剩余 Coverage、Agent 分派角色/领域、Agent 启动与完成统计、委派树取消范围，便于从统一时间线还原一次 Turn 的实际执行过程。
+
+- GitHub Actions Go 全量测试首次暴露 Migration Runner 测试仍硬编码 61 条迁移；当前分支已包含 000062–000065，实际嵌入迁移数为 65。已同步更新 `TestLoadEmbeddedMigrations` 期望值为 65；其余 Go 包在该次运行中通过。
