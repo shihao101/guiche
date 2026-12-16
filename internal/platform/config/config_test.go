@@ -66,6 +66,9 @@ func TestLoadFromLookupAllowsAgentBudgetOverrides(t *testing.T) {
 		"GQ_AGENT_MAX_CPU_MILLIS": "500000",
 		"GQ_AGENT_MAX_MEMORY_BYTES": "1073741824",
 		"GQ_AGENT_MAX_DISK_BYTES": "2147483648",
+		"GQ_AGENT_MAX_MODEL_TOKENS_PER_CALL": "24000",
+		"GQ_AGENT_MAX_PLAN_OUTPUT_TOKENS": "8000",
+		"GQ_AGENT_MAX_ANALYSIS_OUTPUT_TOKENS": "10000",
 	}))
 	if err != nil {
 		t.Fatalf("LoadFromLookup() error = %v", err)
@@ -75,7 +78,10 @@ func TestLoadFromLookupAllowsAgentBudgetOverrides(t *testing.T) {
 		cfg.AgentBudgetDefaults["max_model_calls"] != 40 ||
 		cfg.AgentBudgetDefaults["max_cpu_millis"] != 500000 ||
 		cfg.AgentBudgetDefaults["max_memory_bytes"] != 1073741824 ||
-		cfg.AgentBudgetDefaults["max_disk_bytes"] != 2147483648 {
+		cfg.AgentBudgetDefaults["max_disk_bytes"] != 2147483648 ||
+		cfg.AgentBudgetDefaults["max_model_tokens_per_call"] != 24000 ||
+		cfg.AgentBudgetDefaults["max_plan_output_tokens"] != 8000 ||
+		cfg.AgentBudgetDefaults["max_analysis_output_tokens"] != 10000 {
 		t.Fatalf("Agent budget overrides not applied: %#v", cfg.AgentBudgetDefaults)
 	}
 }
