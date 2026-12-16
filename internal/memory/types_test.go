@@ -182,7 +182,6 @@ func TestUpdateStatusRequiresManageAuthorizationAndValidReason(t *testing.T) {
 
 
 type memoryRelationshipServiceRepositoryStub struct {
-	Repository
 	*memoryManagementRepositoryStub
 	created RelationshipInput
 	updatedRelationshipID string
