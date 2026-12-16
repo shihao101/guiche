@@ -95,6 +95,9 @@
 }
 .agent-console-turn-status.active { border-color:var(--accent); color:var(--accent); }
 .agent-console-turn-status.terminal { color:var(--faint); }
+.agent-console-turn-controls { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.agent-console-cancel-button { border:1px solid var(--danger, #b94b4b); border-radius:7px; padding:6px 10px; background:transparent; color:var(--danger, #b94b4b); font:inherit; font-size:9px; cursor:pointer; }
+.agent-console-cancel-button:disabled { opacity:.5; cursor:wait; }
 .agent-console-messages {
   display:flex; min-height:220px; flex:1; flex-direction:column; gap:13px;
   overflow:auto; padding:15px;
