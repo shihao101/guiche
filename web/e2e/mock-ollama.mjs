@@ -46,9 +46,14 @@ function answer(system, user) {
         payload.existing_evidence.length === 0 || !Number.isFinite(decisionRound) || decisionRound < 0) {
       throw new Error("Agent context lacks the assigned Task, Evidence or valid decision round");
     }
-    const completed = (payload.prior_tool_results ?? []).some(
-      item => item.status === "COMPLETED" && item.evidence_id
+    const priorToolResults = payload.prior_tool_results ?? [];
+    const completedResult = priorToolResults.find(item => item.status === "COMPLETED" && item.evidence_id);
+    const completed = Boolean(completedResult);
+    const blockedResult = priorToolResults.find(item =>
+      ["BLOCKED", "FAILED", "CANCELLED"].includes(String(item.status ?? "").toUpperCase()) ||
+      item.error_code || item.blocked_reason
     );
+
     const taskDomain = String(payload.task.domain ?? "").toUpperCase();
     const taskRole = String(
       payload.agent_profile_name ||
@@ -58,6 +63,18 @@ function answer(system, user) {
       ""
     ).toUpperCase();
     const isAPIEvidenceReviewer = taskRole === "API_EVIDENCE_REVIEWER";
+    console.log(JSON.stringify({
+      event: "agent_decision",
+      task_id: payload.task.id,
+      profile_name: payload.agent_profile_name ?? taskRole,
+      decision_round: decisionRound,
+      prior_tool_results: priorToolResults.map(item => ({
+        status: item.status, capability_key: item.capability_key,
+        evidence_id: item.evidence_id, error_code: item.error_code,
+        blocked_reason: item.blocked_reason
+      })),
+      allowed_capabilities: payload.allowed_capabilities ?? []
+    }));
     // Exercise collaboration based on the eligible capability set, not a
     // hard-coded parent profile name or capitalization of domain metadata.
     if (taskDomain === "API" && !isAPIEvidenceReviewer && decisionRound <= 1) {
@@ -93,18 +110,26 @@ function answer(system, user) {
       };
     }
     if (isAPIEvidenceReviewer) {
-      if (completed) {
+      if (completed || blockedResult) {
         const parent = (payload.related_agent_runs ?? []).find(item => item.agent_run_id);
         if (!parent) throw new Error("Delegated API reviewer cannot discover its related parent Agent");
-        const result = (payload.prior_tool_results ?? []).find(item => item.status === "COMPLETED" && item.evidence_id);
+        const summary = completed
+          ? "Independent API schema review completed."
+          : "The independent API schema Tool call was blocked; the reviewer examined the supplied existing Evidence and returned the blocker for parent replanning.";
         return {
-          reasoning_summary: "The independent schema review is complete; send its Evidence reference to the parent for correlation.",
+          reasoning_summary: completed
+            ? "The independent schema review is complete; send its Evidence reference to the parent for correlation."
+            : "The attempted schema review was blocked; report the blocker and let the parent Agent replan instead of repeating it.",
           capability_calls: [],
           messages_to_send: [{
             receiver_agent_run_id: parent.agent_run_id,
             message_type: "RESULT_READY",
             content_schema: "agent_message_v1",
-            content: { summary: "Independent API schema review completed.", evidence_refs: [result.evidence_id] },
+            content: {
+              summary,
+              evidence_refs: completed ? [completedResult.evidence_id] : (payload.existing_evidence ?? []).map(item => item.evidence_id).filter(Boolean),
+              blocked_reason: blockedResult?.blocked_reason ?? blockedResult?.error_code ?? ""
+            },
             trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" },
             idempotency_key: "e2e-api-review-result-" + payload.task.id,
             expires_in_seconds: 3600
@@ -151,18 +176,26 @@ function answer(system, user) {
       throw new Error("Evidence Analyst context lacks Task or Coverage cases");
     }
     const toolResults = payload.tool_results ?? [];
-    if (!toolResults.length) throw new Error("Evidence Analyst context lacks completed Tool Evidence");
     const completed = toolResults.find(item => item.status === "COMPLETED" && item.evidence_id);
-    if (!completed) {
-      throw new Error("Evidence Analyst has no completed Tool Evidence: task=" +
-        JSON.stringify(payload.task) + "; tool_results=" +
-        JSON.stringify(toolResults.map(item => ({status:item.status,capability_key:item.capability_key,evidence_id:item.evidence_id,blocked_reason:item.blocked_reason}))) +
-        "; blocked_reasons=" + JSON.stringify(payload.blocked_reasons ?? []));
-    }
-    const evidenceID = completed.evidence_id;
+    const availableEvidence = payload.available_evidence ?? [];
+    const evidenceID = completed?.evidence_id ?? availableEvidence[0]?.evidence_id;
+    console.log(JSON.stringify({
+      event: "evidence_analysis",
+      task_id: payload.task.id,
+      profile_name: payload.agent_profile_name ?? "",
+      tool_results: toolResults.map(item => ({
+        status: item.status, capability_key: item.capability_key,
+        evidence_id: item.evidence_id, error_code: item.error_code,
+        blocked_reason: item.blocked_reason
+      })),
+      available_evidence_ids: availableEvidence.map(item => item.evidence_id).filter(Boolean)
+    }));
+    if (!evidenceID) throw new Error("Evidence Analyst context lacks any usable Evidence");
     return {
       status: "COMPLETED",
-      summary: "The supplied OpenAPI fixture was parsed and a candidate observation was recorded for independent review.",
+      summary: completed
+        ? "The supplied OpenAPI fixture was parsed and a candidate observation was recorded for independent review."
+        : "The Agent analyzed existing Evidence after its attempted Tool call was blocked; the result remains evidence-constrained.",
       facts: [{
         statement: "The OpenAPI document declares GET /profile but does not declare an operation-level or global security requirement.",
         evidence_ids: [evidenceID],
@@ -197,7 +230,10 @@ function answer(system, user) {
           evidence_id: ""
         }
       ],
-      limitations: ["This CI test analyzed a synthetic OpenAPI file and did not contact an API endpoint."],
+      limitations: [
+        "This CI test analyzed a synthetic OpenAPI file and did not contact an API endpoint.",
+        ...(completed ? [] : ["The Agent's additional Tool call was blocked; no new Tool Evidence was produced in this phase."])
+      ],
       recommendations: ["Perform runtime authentication testing only under a separately confirmed authorization."]
     };
   }
