@@ -251,3 +251,29 @@ func TestAppendDelegationResultPreservesCompletedPartialTaskOutputStatus(t *test
 	}
 }
 
+
+func TestExpandAgentDelegationTreeEnforcesMaximumDepthAndIgnoresCycles(t *testing.T) {
+	items := []AgentDelegation{
+		{ID: "root", Depth: 1},
+		{ID: "child", ParentDelegationID: "root", Depth: 2},
+		{ID: "grandchild", ParentDelegationID: "child", Depth: 3},
+		{ID: "over-depth", ParentDelegationID: "grandchild", Depth: 4},
+		{ID: "cycle-back", ParentDelegationID: "grandchild", Depth: 4},
+		{ID: "cycle-root", ParentDelegationID: "cycle-back", Depth: 5},
+	}
+	got := expandAgentDelegationTree([]string{"root"}, items)
+	want := []string{"root", "child", "grandchild"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("expandAgentDelegationTree() = %v, want bounded ancestry %v", got, want)
+	}
+}
+
+func TestExpandAgentDelegationTreeRejectsInconsistentPersistedDepth(t *testing.T) {
+	items := []AgentDelegation{
+		{ID: "child", ParentDelegationID: "root", Depth: 3},
+	}
+	got := expandAgentDelegationTree([]string{"root"}, items)
+	if !reflect.DeepEqual(got, []string{"root"}) {
+		t.Fatalf("expandAgentDelegationTree() = %v, want only root for inconsistent depth metadata", got)
+	}
+}
