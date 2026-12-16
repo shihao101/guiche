@@ -404,7 +404,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			evidenceItems = append(evidenceItems, record)
 		}
 		startDecisionRound = state.DecisionRound + 1
-		if state.DecisionRound >= maxIterations {
+		if maxIterations > 0 && state.DecisionRound >= maxIterations {
 			iterationLimitReached = true
 			postDelegationReviewRequired = hasAgentDelegationOutcome(toolResults) && agentHasPostDelegationReviewBudget(taskContext.ExecutionLimits, state.DecisionRound)
 		}
@@ -455,7 +455,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			return err
 		}
 	}
-	if startDecisionRound > maxIterations && hasAgentDelegationOutcome(toolResults) {
+	if maxIterations > 0 && startDecisionRound > maxIterations && hasAgentDelegationOutcome(toolResults) {
 		postDelegationReviewRequired = agentHasPostDelegationReviewBudget(taskContext.ExecutionLimits, startDecisionRound-1)
 	}
 	if taskContext.ResumeCheckpoint != nil || len(pendingDelegationIDs) > 0 {
@@ -489,7 +489,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		w.nackAgentMessages(cleanupCtx, lease, taskContext, leasedInboxMessages,
 			"AGENT_TASK_INTERRUPTED", "The receiving Agent Task exited before acknowledging the inbox message.")
 	}()
-	for decisionRound := startDecisionRound; decisionRound <= maxIterations || (postDelegationReviewRequired && decisionRound == maxIterations+1); decisionRound++ {
+	for decisionRound := startDecisionRound; maxIterations <= 0 || decisionRound <= maxIterations || (postDelegationReviewRequired && decisionRound == maxIterations+1); decisionRound++ {
 		if collaboration, ok := w.repository.(agentDelegationRuntimeRepository); ok {
 			related, relatedErr := collaboration.ListRelatedAgentRuns(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
 			if relatedErr == nil { taskContext.RelatedAgentRuns = related }
@@ -552,7 +552,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_REJECTED", err.Error())
 			return err
 		}
-		if decisionRound > maxIterations {
+		if maxIterations > 0 && decisionRound > maxIterations {
 			// The reserved post-delegation review gives the AI one fresh decision
 			// over specialist Evidence and coverage, without exceeding action budgets.
 			blocked = appendUnique(blocked, w.sendAgentMessages(ctx, lease, taskContext, plan.MessagesToSend)...)
@@ -595,7 +595,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			stopMessageLeaseRenewal = func() {}
 			break
 		}
-		if decisionRound == maxIterations && (len(plan.CapabilityCalls) > 0 || len(delegationIDs) > 0) {
+		if maxIterations > 0 && decisionRound == maxIterations && (len(plan.CapabilityCalls) > 0 || len(delegationIDs) > 0) {
 			iterationLimitReached = true
 		}
 		if len(delegationIDs) > 0 {
@@ -605,7 +605,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		}
 
 		for _, call := range plan.CapabilityCalls {
-			if toolCallCount >= maxToolCalls {
+			if maxToolCalls > 0 && toolCallCount >= maxToolCalls {
 				blocked = appendUnique(blocked, "The persisted Task max_tool_calls budget was reached; remaining proposed calls were not executed.")
 				break
 			}
@@ -921,13 +921,13 @@ func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation mod
 
 func agentDecisionRoundLimit(limits map[string]int64) int {
 	limit, configured := limits["max_iterations"]
-	if !configured { return 1 }
-	if limit < 0 { return 0 }
+	if !configured { return 0 }
+	if limit <= 0 { return 0 }
 	// Reserve one model call for Evidence Analysis and, when the budget permits,
 	// one additional call for the post-delegation AI review.
-	if modelCalls := limits["max_model_calls"]; modelCalls > 2 && limit > modelCalls-2 {
+	if modelCalls, configured := limits["max_model_calls"]; configured && modelCalls > 2 && limit > modelCalls-2 {
 		limit = modelCalls - 2
-	} else if modelCalls > 1 && limit > modelCalls-1 {
+	} else if modelCalls, configured := limits["max_model_calls"]; configured && modelCalls > 1 && limit > modelCalls-1 {
 		limit = modelCalls - 1
 	}
 	return int(limit)
@@ -935,7 +935,7 @@ func agentDecisionRoundLimit(limits map[string]int64) int {
 
 func agentToolCallLimit(limits map[string]int64) int {
 	limit, configured := limits["max_tool_calls"]
-	if !configured { return 1 }
+	if !configured { return 0 }
 	if limit < 0 { return 0 }
 	return int(limit)
 }
