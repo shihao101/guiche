@@ -20,12 +20,6 @@ var (
 	ErrAgentInboxPending = errors.New("Agent inbox still has unprocessed messages")
 )
 
-const (
-	maxAgentMessageBytes = 64 * 1024
-	maxAgentTrustMetadataBytes = 16 * 1024
-	maxAgentCheckpointBytes = 1024 * 1024
-)
-
 type AgentMessageType string
 
 const (
@@ -187,14 +181,14 @@ func validateAgentMessageInput(input AgentMessageInput) error {
 	default:
 		return fmt.Errorf("%w: unsupported message type", ErrAgentCollaborationInvalid)
 	}
-	if len(input.Content) == 0 || len(input.Content) > maxAgentMessageBytes || !json.Valid(input.Content) {
-		return fmt.Errorf("%w: message content must be valid JSON and at most 64 KiB", ErrAgentCollaborationInvalid)
+	if len(input.Content) == 0 || !json.Valid(input.Content) {
+		return fmt.Errorf("%w: message content must be valid JSON", ErrAgentCollaborationInvalid)
 	}
 	if len(input.TrustClassification) == 0 {
 		input.TrustClassification = json.RawMessage("{}")
 	}
-	if len(input.TrustClassification) > maxAgentTrustMetadataBytes || !json.Valid(input.TrustClassification) {
-		return fmt.Errorf("%w: trust metadata must be valid JSON and at most 16 KiB", ErrAgentCollaborationInvalid)
+	if !json.Valid(input.TrustClassification) {
+		return fmt.Errorf("%w: trust metadata must be valid JSON", ErrAgentCollaborationInvalid)
 	}
 	if input.ExpiresInSeconds < 0 || input.ExpiresInSeconds > 7*24*60*60 {
 		return fmt.Errorf("%w: message expiry must be within seven days", ErrAgentCollaborationInvalid)
@@ -244,9 +238,8 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 			return fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
 		}
 	}
-	encoded, err := json.Marshal(input)
-	if err != nil || len(encoded) > 128*1024 {
-		return fmt.Errorf("%w: delegation proposal is too large", ErrAgentCollaborationInvalid)
+	if _, err := json.Marshal(input); err != nil {
+		return fmt.Errorf("%w: delegation proposal is not serializable", ErrAgentCollaborationInvalid)
 	}
 	return nil
 }
@@ -262,11 +255,11 @@ func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
 	default:
 		return "", ErrAgentCheckpointInvalid
 	}
-	if len(input.StateSnapshot) == 0 || len(input.StateSnapshot) > maxAgentCheckpointBytes || !json.Valid(input.StateSnapshot) {
+	if len(input.StateSnapshot) == 0 || !json.Valid(input.StateSnapshot) {
 		return "", ErrAgentCheckpointInvalid
 	}
 	for _, raw := range []json.RawMessage{input.BudgetSnapshot, input.ContextReference} {
-		if len(raw) > 64*1024 || (len(raw) > 0 && !json.Valid(raw)) {
+		if len(raw) > 0 && !json.Valid(raw) {
 			return "", ErrAgentCheckpointInvalid
 		}
 	}
