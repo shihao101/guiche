@@ -12,7 +12,7 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
 	if len(registry.Names()) != 10 {
-		t.Fatalf("loaded %d Skills, want 10: %#v", len(registry.Names()), registry.Names())
+		t.Fatalf("loaded %d Skills, want 11: %#v", len(registry.Names()), registry.Names())
 	}
 	context, err := registry.LoadForAgent(
 		[]string{"web-passive-surface-review", "evidence-analysis"},
