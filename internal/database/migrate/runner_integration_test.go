@@ -64,12 +64,38 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 		t.Fatalf("schema should be current, current=%v error=%v", current, err)
 	}
 
+	expectedMigrations, err := Load(migrations.Files)
+	if err != nil {
+		t.Fatalf("load expected migration set: %v", err)
+	}
 	var count int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 45 {
-		t.Fatalf("applied migrations = %d, want 45", count)
+	if count != len(expectedMigrations) {
+		t.Fatalf("applied migrations = %d, want %d", count, len(expectedMigrations))
+	}
+
+	var builtInProfilesWithBudgetCeilings int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM agent_profiles profile
+		WHERE profile.project_id IS NULL AND profile.is_dynamic=FALSE
+		  AND EXISTS (
+			SELECT 1 FROM jsonb_each_text(COALESCE(profile.budget_defaults, '{}'::jsonb)) budget
+			WHERE budget.key IN (
+				'max_duration_seconds','max_iterations','max_tool_calls','max_model_calls',
+				'max_retries','max_concurrency','max_output_bytes','max_cpu_millis',
+				'max_memory_bytes','max_disk_bytes','max_model_tokens_per_call',
+				'max_plan_output_tokens','max_analysis_output_tokens'
+			)
+			AND budget.value::bigint <> 0
+		  )
+	`).Scan(&builtInProfilesWithBudgetCeilings); err != nil {
+		t.Fatalf("verify built-in Agent Profiles do not impose budget ceilings: %v", err)
+	}
+	if builtInProfilesWithBudgetCeilings != 0 {
+		t.Fatalf("built-in Agent Profiles with hidden resource ceilings=%d, want 0", builtInProfilesWithBudgetCeilings)
 	}
 
 	var pinnedBindingColumns int
@@ -114,12 +140,111 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	assertFindingDeduplicationSchema(t, ctx, pool)
 	assertAPISafeEndpointProbeRegistration(t, ctx, pool)
 	assertWebWellKnownResourceRegistration(t, ctx, pool)
+	assertWebSafeEndpointProbeRegistration(t, ctx, pool)
+	assertCloudPublicResourceRegistration(t, ctx, pool)
 	insertFixtureRows(t, ctx, pool)
+	assertMemoryRelationshipEdgeIsolation(t, ctx, pool)
 	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
 	assertCrossProjectAuthorizationScopeIsBlocked(t, ctx, pool)
 	assertTurnMustHaveHumanMessageSource(t, ctx, pool)
 }
+
+
+func assertCloudPublicResourceRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled, methodSchemaEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT enabled,
+		       input_schema->'properties'->'method'->'enum' @> '["HEAD","GET"]'::jsonb
+		FROM capabilities WHERE capability_key='cloud.public_resource_probe'
+	`).Scan(&capabilityEnabled, &methodSchemaEnabled); err != nil {
+		t.Fatalf("read Cloud public resource capability contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'cloud.public_resource_probe',
+		       allowed_skills ? 'cloud-public-resource-probe'
+		FROM agent_profiles WHERE name='CLOUD_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&profileCapability, &profileSkill); err != nil {
+		t.Fatalf("read Cloud specialist probe contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM capability_tools mapping
+			JOIN capabilities capability ON capability.id=mapping.capability_id
+			JOIN tool_versions version ON version.id=mapping.tool_version_id AND version.status='ACTIVE'
+			JOIN tools tool ON tool.id=version.tool_id AND tool.enabled=TRUE
+			WHERE capability.capability_key='cloud.public_resource_probe'
+			  AND tool.tool_key='builtin.cloud.public_resource_probe'
+		)
+	`).Scan(&mappingEnabled); err != nil {
+		t.Fatalf("read Cloud public resource tool mapping: %v", err)
+	}
+	if !capabilityEnabled || !methodSchemaEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("Cloud public resource registration incomplete: capability=%v methods=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled, methodSchemaEnabled, profileCapability, profileSkill, mappingEnabled)
+	}
+}
+
+
+func assertMemoryRelationshipEdgeIsolation(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	const userID = "10000000-0000-4000-8000-000000000001"
+	const projectA = "30000000-0000-4000-8000-000000000001"
+	const projectB = "30000000-0000-4000-8000-000000000002"
+	const sourceMemory = "81000000-0000-4000-8000-000000000001"
+	const targetMemory = "81000000-0000-4000-8000-000000000002"
+	const foreignMemory = "81000000-0000-4000-8000-000000000003"
+	for _, fixture := range []struct{ id, projectID, title string }{
+		{sourceMemory, projectA, "Project A source"},
+		{targetMemory, projectA, "Project A target"},
+		{foreignMemory, projectB, "Project B memory"},
+	} {
+		_, err := pool.Exec(ctx, `
+			INSERT INTO memory_records(
+				id,scope_type,scope_id,project_id,memory_type,title,content,
+				source_type,trust_level,status
+			) VALUES($1,'PROJECT',$2,$2,'TEST',$3,'Project-scoped test memory',
+				'USER_INPUT','T2','ACTIVE')
+		`, fixture.id, fixture.projectID, fixture.title)
+		if err != nil {
+			t.Fatalf("insert Memory relationship fixture %s: %v", fixture.id, err)
+		}
+	}
+	_, err := pool.Exec(ctx, `
+		INSERT INTO memory_relationship_edges(
+			id,project_id,source_memory_id,target_memory_id,relationship_type,reason,created_by
+		) VALUES(
+			'82000000-0000-4000-8000-000000000001',$1,$2,$3,'RELATED_TO',
+			'Same-project relationship fixture',$4
+		)
+	`, projectA, sourceMemory, targetMemory, userID)
+	if err != nil {
+		t.Fatalf("insert same-project Memory relationship: %v", err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO memory_relationship_edges(
+			id,project_id,source_memory_id,target_memory_id,relationship_type,reason,created_by
+		) VALUES(
+			'82000000-0000-4000-8000-000000000002',$1,$2,$3,'RELATED_TO',
+			'Cross-project relationship must be rejected',$4
+		)
+	`, projectA, sourceMemory, foreignMemory, userID)
+	if err == nil {
+		t.Fatal("cross-project Memory relationship unexpectedly satisfied composite project foreign keys")
+	}
+	var retained int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM memory_relationship_edges
+		WHERE project_id=$1 AND source_memory_id=$2 AND target_memory_id=$3 AND status='ACTIVE'
+	`, projectA, sourceMemory, targetMemory).Scan(&retained); err != nil {
+		t.Fatalf("verify same-project Memory relationship: %v", err)
+	}
+	if retained != 1 {
+		t.Fatalf("same-project Memory relationship count=%d, want 1", retained)
+	}
+}
+
 
 func insertFixtureRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
@@ -259,11 +384,17 @@ func assertFindingDeduplicationSchema(t *testing.T, ctx context.Context, pool *p
 
 func assertAPISafeEndpointProbeRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
-	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled bool
+	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled, methodSchemaEnabled bool
 	if err := pool.QueryRow(ctx, `
 		SELECT enabled FROM capabilities WHERE capability_key='api.safe_endpoint_probe'
 	`).Scan(&capabilityEnabled); err != nil {
 		t.Fatalf("read API safe probe capability: %v",err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT input_schema->'properties'->'method'->'enum' @> '["GET","HEAD","OPTIONS"]'::jsonb
+		FROM capabilities WHERE capability_key='api.safe_endpoint_probe'
+	`).Scan(&methodSchemaEnabled); err != nil {
+		t.Fatalf("read API safe probe method schema: %v", err)
 	}
 	if err := pool.QueryRow(ctx, `
 		SELECT requested_capabilities ? 'api.safe_endpoint_probe',
@@ -284,9 +415,9 @@ func assertAPISafeEndpointProbeRegistration(t *testing.T, ctx context.Context, p
 	`).Scan(&mappingEnabled); err != nil {
 		t.Fatalf("read API safe probe tool mapping: %v",err)
 	}
-	if !capabilityEnabled || !profileCapability || !profileSkill || !mappingEnabled {
-		t.Fatalf("API safe probe registration incomplete: capability=%v profile_capability=%v profile_skill=%v mapping=%v",
-			capabilityEnabled,profileCapability,profileSkill,mappingEnabled)
+	if !capabilityEnabled || !methodSchemaEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("API safe probe registration incomplete: capability=%v methods=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled,methodSchemaEnabled,profileCapability,profileSkill,mappingEnabled)
 	}
 }
 
@@ -321,4 +452,106 @@ func assertWebWellKnownResourceRegistration(t *testing.T, ctx context.Context, p
 		t.Fatalf("Web well-known resource registration incomplete: capability=%v profile_capability=%v profile_skill=%v mapping=%v",
 			capabilityEnabled, profileCapability, profileSkill, mappingEnabled)
 	}
+}
+
+func assertWebSafeEndpointProbeRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var capabilityEnabled, methodsEnabled, corsOptionsEnabled, profileCapability, profileSkill, mappingEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT enabled,
+		       input_schema->'properties'->'method'->'enum' @> '["GET","HEAD","OPTIONS"]'::jsonb,
+		       input_schema->'properties' ? 'origin' AND input_schema->'properties' ? 'access_control_request_method'
+		FROM capabilities WHERE capability_key='web.safe_endpoint_probe'
+	`).Scan(&capabilityEnabled, &methodsEnabled, &corsOptionsEnabled); err != nil {
+		t.Fatalf("read Web endpoint capability contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'web.safe_endpoint_probe',
+		       allowed_skills ? 'web-safe-endpoint-probe'
+		FROM agent_profiles WHERE name='WEB_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&profileCapability, &profileSkill); err != nil {
+		t.Fatalf("read Web specialist endpoint probe contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM capability_tools mapping
+			JOIN capabilities capability ON capability.id=mapping.capability_id
+			JOIN tool_versions version ON version.id=mapping.tool_version_id AND version.status='ACTIVE'
+			JOIN tools tool ON tool.id=version.tool_id AND tool.enabled=TRUE
+			WHERE capability.capability_key='web.safe_endpoint_probe'
+			  AND tool.tool_key='builtin.web.safe_endpoint_probe'
+		)
+	`).Scan(&mappingEnabled); err != nil {
+		t.Fatalf("read Web endpoint tool mapping: %v", err)
+	}
+	if !capabilityEnabled || !methodsEnabled || !corsOptionsEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("Web endpoint probe registration incomplete: capability=%v methods=%v cors_options=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled, methodsEnabled, corsOptionsEnabled, profileCapability, profileSkill, mappingEnabled)
+	}
+	var tcpCapabilityEnabled, portsParameterEnabled, outputContractEnabled, tcpMappingEnabled bool
+	var tcpMaxDuration, tcpMaxOutput int64
+	if err := pool.QueryRow(ctx, `
+		SELECT capability.enabled,
+		       capability.input_schema->'properties' ? 'ports',
+		       capability.output_schema->'required' ? 'ports',
+		       version.max_duration_seconds,
+		       version.max_output_bytes,
+		       EXISTS (
+		         SELECT 1 FROM capability_tools mapping
+		         WHERE mapping.capability_id=capability.id
+		           AND mapping.tool_version_id=version.id
+		       )
+		FROM capabilities capability
+		JOIN tools tool ON tool.tool_key='builtin.kali.nmap_tcp_fingerprint'
+		JOIN tool_versions version ON version.tool_id=tool.id AND version.status='ACTIVE'
+		WHERE capability.capability_key='web.tcp_service_fingerprint'
+		ORDER BY version.created_at DESC
+		LIMIT 1
+	`).Scan(&tcpCapabilityEnabled, &portsParameterEnabled, &outputContractEnabled,
+		&tcpMaxDuration, &tcpMaxOutput, &tcpMappingEnabled); err != nil {
+		t.Fatalf("read AI-directed TCP assessment contract: %v", err)
+	}
+	if !tcpCapabilityEnabled || !portsParameterEnabled || !outputContractEnabled ||
+		tcpMaxDuration != 0 || tcpMaxOutput != 0 || !tcpMappingEnabled {
+		t.Fatalf("AI-directed TCP contract incomplete: enabled=%v ports=%v output=%v duration=%d output_bytes=%d mapping=%v",
+			tcpCapabilityEnabled, portsParameterEnabled, outputContractEnabled, tcpMaxDuration, tcpMaxOutput, tcpMappingEnabled)
+	}
+
+	var llmCapabilityEnabled, llmMethodSchemaEnabled, llmOutputContractEnabled, llmMappingEnabled, llmProfileCapability, llmProfileSkill bool
+	var llmMaxDuration, llmMaxOutput int64
+	if err := pool.QueryRow(ctx, `
+		SELECT capability.enabled,
+		       capability.input_schema->'properties' ? 'method',
+		       capability.output_schema->'required' ? 'response',
+		       version.max_duration_seconds,
+		       version.max_output_bytes,
+		       EXISTS (
+		         SELECT 1 FROM capability_tools mapping
+		         WHERE mapping.capability_id=capability.id
+		           AND mapping.tool_version_id=version.id
+		       )
+		FROM capabilities capability
+		JOIN tools tool ON tool.tool_key='builtin.llm.safe_endpoint_probe'
+		JOIN tool_versions version ON version.tool_id=tool.id AND version.status='ACTIVE'
+		WHERE capability.capability_key='llm.safe_endpoint_probe'
+		ORDER BY version.created_at DESC
+		LIMIT 1
+	`).Scan(&llmCapabilityEnabled, &llmMethodSchemaEnabled, &llmOutputContractEnabled,
+		&llmMaxDuration, &llmMaxOutput, &llmMappingEnabled); err != nil {
+		t.Fatalf("read active LLM endpoint probe contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'llm.safe_endpoint_probe',
+		       allowed_skills ? 'llm-safe-endpoint-probe'
+		FROM agent_profiles WHERE name='LLM_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&llmProfileCapability, &llmProfileSkill); err != nil {
+		t.Fatalf("read LLM specialist endpoint probe binding: %v", err)
+	}
+	if !llmCapabilityEnabled || !llmMethodSchemaEnabled || !llmOutputContractEnabled ||
+		llmMaxDuration != 0 || llmMaxOutput != 0 || !llmMappingEnabled || !llmProfileCapability || !llmProfileSkill {
+		t.Fatalf("LLM endpoint probe registration incomplete: enabled=%v methods=%v output=%v duration=%d output_bytes=%d mapping=%v profile_capability=%v profile_skill=%v",
+			llmCapabilityEnabled, llmMethodSchemaEnabled, llmOutputContractEnabled, llmMaxDuration, llmMaxOutput,
+			llmMappingEnabled, llmProfileCapability, llmProfileSkill)
+	}
+
 }

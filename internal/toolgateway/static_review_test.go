@@ -136,9 +136,10 @@ paths:
 	if len(anonymous) != 0 { t.Fatalf("global bearer requirement was not respected: %v", anonymous) }
 }
 
-func TestReviewAPISchemaRejectsOversizedAndNonSchemaDocuments(t *testing.T) {
-	if _, err := reviewAPISchema([]byte(strings.Repeat("x", maxAPISchemaBytes+1))); err == nil {
-		t.Fatal("oversized API schema was accepted")
+func TestReviewAPISchemaAcceptsLargeValidAndRejectsNonSchemaDocuments(t *testing.T) {
+	large := []byte(`{"openapi":"3.0.0","info":{"title":"Large","version":"1"},"paths":{},"x-large":"` + strings.Repeat("x", 5<<20) + `"}`)
+	if _, err := reviewAPISchema(large); err != nil {
+		t.Fatalf("large valid API schema was rejected by a fixed byte ceiling: %v", err)
 	}
 	for _, input := range [][]byte{[]byte("[]"), []byte("hello: world"), []byte("openapi: [broken")} {
 		if _, err := reviewAPISchema(input); err == nil {
@@ -438,9 +439,10 @@ func TestReviewLLMConfigurationRedactsPromptCredentialsAndFlagsMissingTrustBound
 	if result["endpoint_transport_observation"]=="" {t.Fatal("HTTP endpoint observation missing")}
 }
 
-func TestReviewLLMConfigurationRejectsOversizedAndMultipleDocuments(t *testing.T) {
-	if _,err:=reviewLLMConfiguration([]byte(strings.Repeat("x",maxLLMConfigBytes+1)));err==nil {
-		t.Fatal("oversized LLM configuration accepted")
+func TestReviewLLMConfigurationAcceptsLargeAndRejectsMultipleDocuments(t *testing.T) {
+	large := []byte(`{"provider":"local","model":"test","system_prompt":"` + strings.Repeat("x", 5<<20) + `"}`)
+	if _, err := reviewLLMConfiguration(large); err != nil {
+		t.Fatalf("large valid LLM configuration was rejected by a fixed byte ceiling: %v", err)
 	}
 	if _,err:=reviewLLMConfiguration([]byte("provider: local\n---\nmodel: second"));err==nil {
 		t.Fatal("multi-document LLM configuration accepted")
@@ -517,7 +519,48 @@ func TestReviewMobilePackageExtractsBoundedAndroidManifestSecurityObservations(t
 	}
 }
 
-func TestReviewMobilePackageBoundsAggregateMetadataReads(t *testing.T) {
+func TestReviewMobilePackageParsesIOSPrivacyManifest(t *testing.T) {
+	privacyManifest := map[string]interface{}{
+		"NSPrivacyTracking": true,
+		"NSPrivacyTrackingDomains": []interface{}{"tracking.example.test"},
+		"NSPrivacyCollectedDataTypes": []interface{}{
+			map[string]interface{}{"NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeEmailAddress"},
+		},
+		"NSPrivacyAccessedAPITypes": []interface{}{
+			map[string]interface{}{"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults"},
+		},
+	}
+	privacyBytes, err := plist.Marshal(privacyManifest, plist.BinaryFormat)
+	if err != nil { t.Fatalf("marshal privacy manifest: %v", err) }
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	file, err := writer.Create("Payload/Sample.app/PrivacyInfo.xcprivacy")
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write(privacyBytes); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	result, err := reviewMobilePackage(evidence.Record{Title: "sample.ipa", ContentType: "application/zip"}, buffer.Bytes())
+	if err != nil { t.Fatalf("reviewMobilePackage: %v", err) }
+	metadata, ok := result["ios_privacy_manifest"].(map[string]any)
+	if !ok || metadata["status"] != "PARSED" || metadata["tracking_declared"] != true ||
+		metadata["tracking_domain_count"] != 1 || metadata["collected_data_type_count"] != 1 ||
+		metadata["accessed_api_category_count"] != 1 {
+		t.Fatalf("iOS privacy manifest metadata was not summarized: %#v", result["ios_privacy_manifest"])
+	}
+}
+
+func TestInspectIOSPrivacyManifestFlagsTrackingWithoutDeclaredDomains(t *testing.T) {
+	raw, err := plist.Marshal(map[string]interface{}{"NSPrivacyTracking": true}, plist.BinaryFormat)
+	if err != nil { t.Fatalf("marshal privacy manifest: %v", err) }
+	metadata, observations, ok := inspectIOSPrivacyManifest(raw)
+	if !ok || metadata["tracking_declared"] != true || metadata["tracking_domain_count"] != 0 {
+		t.Fatalf("tracking declaration was not parsed: %#v", metadata)
+	}
+	if len(observations) != 1 || observations[0]["code"] != "IOS_PRIVACY_TRACKING_WITHOUT_DOMAINS" {
+		t.Fatalf("expected tracking/domain consistency observation, got %#v", observations)
+	}
+}
+
+func TestReviewMobilePackageReadsAllMetadataEntries(t *testing.T) {
 	var buffer bytes.Buffer
 	writer:=zip.NewWriter(&buffer)
 	for i:=0;i<24;i++ {
@@ -528,10 +571,9 @@ func TestReviewMobilePackageBoundsAggregateMetadataReads(t *testing.T) {
 	if err:=writer.Close();err!=nil{t.Fatal(err)}
 	result,err:=reviewMobilePackage(evidence.Record{Title:"bounded.apk",ContentType:"application/octet-stream"},buffer.Bytes())
 	if err!=nil{t.Fatalf("reviewMobilePackage: %v",err)}
-	if result["metadata_entries_read"]!=16 || result["metadata_entries_skipped"]!=8 {
-		t.Fatalf("aggregate metadata limit not reflected: %#v",result)
+	if result["metadata_entries_read"] != 24 || result["metadata_entries_skipped"] != 0 {
+		t.Fatalf("mobile metadata entries were truncated by a fixed count ceiling: %#v", result)
 	}
-	if result["metadata_bytes_read"].(int64)>4<<20 { t.Fatalf("metadata byte budget exceeded: %#v",result["metadata_bytes_read"]) }
 }
 
 func TestReviewMobilePackageParsesBinaryAndroidManifest(t *testing.T) {

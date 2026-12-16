@@ -278,6 +278,12 @@ func (s *Service) Generate(ctx context.Context, request GenerateRequest) (Genera
 	if !model.Enabled {
 		return GenerateResponse{}, ErrProviderUnavailable
 	}
+	// A configured model capability is the provider's actual output ceiling,
+	// not an application-wide hidden budget. Apply it only when the model has
+	// declared one; otherwise preserve an explicit per-call budget or zero.
+	if model.MaxOutputTokens > 0 && (request.MaxOutputTokens <= 0 || request.MaxOutputTokens > model.MaxOutputTokens) {
+		request.MaxOutputTokens = model.MaxOutputTokens
+	}
 	requiredCapabilities := make(map[string]struct{}, len(request.RequiredCapabilities)+2)
 	requiredCapabilities["TEXT_INPUT"] = struct{}{}
 	requiredCapabilities["TEXT_OUTPUT"] = struct{}{}

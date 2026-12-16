@@ -8,32 +8,34 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/agentconsole"
 	"github.com/shihao101/guiche/internal/assessment"
 	"github.com/shihao101/guiche/internal/asset"
-	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/auth"
-	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/database/migrate"
+	"github.com/shihao101/guiche/internal/dockerexec"
+	"github.com/shihao101/guiche/internal/evidence"
+	"github.com/shihao101/guiche/internal/memory"
 	"github.com/shihao101/guiche/internal/modelgateway"
-	"github.com/shihao101/guiche/migrations"
-	"os/signal"
-	"syscall"
-
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/platform/httpapi"
-	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/policy"
-	"github.com/shihao101/guiche/internal/toolgateway"
-	"github.com/shihao101/guiche/internal/dockerexec"
-	"github.com/shihao101/guiche/internal/tooldeployment"
-	"github.com/shihao101/guiche/internal/skillruntime"
-	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/reporting"
+	"github.com/shihao101/guiche/internal/runtime"
+	"github.com/shihao101/guiche/internal/skillruntime"
+	"github.com/shihao101/guiche/internal/tooldeployment"
+	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/migrations"
 )
 
 var (
@@ -78,10 +80,18 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return errors.New("GQ_DATABASE_URL is invalid")
 	}
-	poolConfig.MaxConns = 24
-	poolConfig.MinConns = 2
-	poolConfig.MaxConnLifetime = 30 * time.Minute
-	poolConfig.MaxConnIdleTime = 5 * time.Minute
+	poolMaxConns, err := envInt32("GQ_API_DB_MAX_CONNS", 24)
+	if err != nil || poolMaxConns < 1 { return errors.New("GQ_API_DB_MAX_CONNS must be positive") }
+	poolMinConns, err := envInt32("GQ_API_DB_MIN_CONNS", 2)
+	if err != nil || poolMinConns < 0 || poolMinConns > poolMaxConns { return errors.New("GQ_API_DB_MIN_CONNS must be non-negative and no greater than GQ_API_DB_MAX_CONNS") }
+	poolMaxLifetime, err := envDuration("GQ_API_DB_MAX_CONN_LIFETIME", 30*time.Minute)
+	if err != nil { return err }
+	poolMaxIdle, err := envDuration("GQ_API_DB_MAX_CONN_IDLE_TIME", 5*time.Minute)
+	if err != nil { return err }
+	poolConfig.MaxConns = poolMaxConns
+	poolConfig.MinConns = poolMinConns
+	poolConfig.MaxConnLifetime = poolMaxLifetime
+	poolConfig.MaxConnIdleTime = poolMaxIdle
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer startupCancel()
 	pool, err := pgxpool.NewWithConfig(startupCtx, poolConfig)
@@ -131,11 +141,20 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	memoryRepository, err := memory.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	memoryService, err := memory.NewService(memoryRepository, projectService)
+	if err != nil {
+		return err
+	}
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
 	if err != nil { return fmt.Errorf("initialize API capability catalog: %w", err) }
 	toolPolicy := policy.NewEngine("policy-v1", nil)
 	toolService, err := toolgateway.NewService(pool, evidenceService, toolPolicy, builtinTools)
 	if err != nil { return err }
+	toolService.SetExecutionBudgetDefaults(cfg.ToolBudgetDefaults)
 	skillAdmin, err := skillruntime.NewAdmin(pool)
 	if err != nil { return err }
 	toolAdminSocket := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_SOCKET"))
@@ -159,7 +178,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	runtimeRepository, err := runtime.NewPostgresRepository(pool)
+	runtimeRepository, err := runtime.NewPostgresRepository(pool, cfg.AgentBudgetDefaults, cfg.RuntimeBudgetDefaults)
 	if err != nil {
 		return err
 	}
@@ -207,7 +226,7 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, ToolDeployments: toolDeploymentService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, Memory: memoryService, ToolDeployments: toolDeploymentService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {
@@ -259,4 +278,20 @@ func run(logger *slog.Logger) error {
 		defer cancel()
 		return api.Shutdown(shutdownCtx)
 	}
+}
+
+func envInt32(key string, fallback int32) (int32, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil { return 0, fmt.Errorf("%s must be a 32-bit integer", key) }
+	return int32(value), nil
+}
+
+func envDuration(key string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := time.ParseDuration(raw)
+	if err != nil || value < 0 { return 0, fmt.Errorf("%s must be a non-negative duration", key) }
+	return value, nil
 }

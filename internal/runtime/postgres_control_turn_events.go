@@ -21,25 +21,34 @@ func appendControlTurnEventInTx(
 	if controlTurnID == "" || eventType == "" {
 		return errors.New("Control Turn ID and event type are required")
 	}
-	var conversationID, status string
+	var conversationID string
 	err := tx.QueryRow(ctx, `
-		SELECT conversation_id::text, status
+		SELECT conversation_id::text
 		FROM control_turns
 		WHERE id = $1
 		FOR UPDATE
-	`, controlTurnID).Scan(&conversationID, &status)
+	`, controlTurnID).Scan(&conversationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrAuthorizationLost
 	}
 	if err != nil {
 		return fmt.Errorf("lock Control Turn event stream: %w", err)
 	}
-	var sequence int64
+	var sequence, conversationSequence int64
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(sequence_no), 0) + 1
 		FROM control_turn_events WHERE command_turn_id = $1
 	`, controlTurnID).Scan(&sequence); err != nil {
 		return fmt.Errorf("allocate Control Turn event sequence: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, conversationID); err != nil {
+		return fmt.Errorf("lock Conversation event sequence: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
+		FROM control_turn_events WHERE conversation_id = $1
+	`, conversationID).Scan(&conversationSequence); err != nil {
+		return fmt.Errorf("allocate Conversation event sequence: %w", err)
 	}
 	eventID, err := identity.NewUUID()
 	if err != nil {
@@ -52,13 +61,12 @@ func appendControlTurnEventInTx(
 	_, err = tx.Exec(ctx, `
 		INSERT INTO control_turn_events (
 			id, conversation_id, command_turn_id, event_type,
-			sequence_no, payload, occurred_at
-		) VALUES ($1, $2, $3, $4, $5, $6, NOW())
-	`, eventID, conversationID, controlTurnID, eventType, sequence, encoded)
+			sequence_no, conversation_sequence_no, payload, occurred_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+	`, eventID, conversationID, controlTurnID, eventType, sequence, conversationSequence, encoded)
 	if err != nil {
 		return fmt.Errorf("persist Control Turn event: %w", err)
 	}
-	_ = status
 	return nil
 }
 
@@ -73,22 +81,30 @@ func completeManualConsoleTurnInTx(
 	if finalStatus != "COMPLETED" && finalStatus != "FAILED" && finalStatus != "CANCELLED" {
 		return fmt.Errorf("unsupported terminal Control Turn status %q", finalStatus)
 	}
-	var controlTurnID, conversationID, ownerUserID string
+	var controlTurnID, conversationID, ownerUserID, currentStatus string
 	err := tx.QueryRow(ctx, `
 		SELECT run.source_control_turn_id::text,
 		       turn.conversation_id::text,
-		       turn.initiating_user_id::text
+		       turn.initiating_user_id::text,
+		       turn.status
 		FROM runtime_runs run
 		JOIN control_turns turn ON turn.id = run.source_control_turn_id
 		WHERE run.id = $1 AND run.project_id = $2
 		  AND run.source_type = 'MANUAL_CONSOLE'
 		FOR UPDATE OF turn
-	`, runtimeRunID, projectID).Scan(&controlTurnID, &conversationID, &ownerUserID)
+	`, runtimeRunID, projectID).Scan(&controlTurnID, &conversationID, &ownerUserID, &currentStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("load Manual Console Turn for finalization: %w", err)
+	}
+	// Runtime finalization may be retried after a worker crash or a lost
+	// transaction acknowledgement. A terminal Turn is authoritative: do not
+	// append another assistant message or duplicate its terminal event.
+	switch currentStatus {
+	case "COMPLETED", "FAILED", "CANCELLED":
+		return nil
 	}
 
 	planSummary, err := json.Marshal(map[string]any{

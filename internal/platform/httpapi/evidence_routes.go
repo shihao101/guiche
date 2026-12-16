@@ -22,8 +22,6 @@ type evidenceRoutes struct {
 	store *evidence.Service
 }
 
-const maxEvidenceUploadBytes = evidence.MaxEvidenceBytes
-
 var evidenceMIMEByExtension = map[string]string{
 	".json":  "application/json",
 	".yaml":  "application/yaml",
@@ -74,11 +72,10 @@ func (h *evidenceRoutes) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxEvidenceUploadBytes+(1<<20))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
-			writeAPIError(w, http.StatusRequestEntityTooLarge, "EVIDENCE_TOO_LARGE", "单个证据文件最大为 16 MiB", r)
+			writeAPIError(w, http.StatusBadRequest, "INVALID_MULTIPART_FORM", "上传表单格式无效", r)
 		} else {
 			writeAPIError(w, http.StatusBadRequest, "INVALID_MULTIPART_FORM", "上传表单格式无效", r)
 		}
@@ -101,17 +98,17 @@ func (h *evidenceRoutes) upload(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnsupportedMediaType, "EVIDENCE_TYPE_UNSUPPORTED", "当前版本仅接受 JSON/YAML/TXT/MD/APK/IPA/ZIP/PLIST/XML 文件", r)
 		return
 	}
-	if header.Size <= 0 || header.Size > maxEvidenceUploadBytes {
-		writeAPIError(w, http.StatusRequestEntityTooLarge, "EVIDENCE_TOO_LARGE", "证据文件为空或超过 16 MiB", r)
+	if header.Size <= 0 {
+		writeAPIError(w, http.StatusBadRequest, "EVIDENCE_EMPTY", "证据文件不能为空", r)
 		return
 	}
-	content, err := io.ReadAll(io.LimitReader(file, maxEvidenceUploadBytes+1))
+	content, err := io.ReadAll(file)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "EVIDENCE_READ_FAILED", "读取证据文件失败", r)
 		return
 	}
-	if len(content) == 0 || len(content) > maxEvidenceUploadBytes {
-		writeAPIError(w, http.StatusRequestEntityTooLarge, "EVIDENCE_TOO_LARGE", "证据文件为空或超过 16 MiB", r)
+	if len(content) == 0 {
+		writeAPIError(w, http.StatusBadRequest, "EVIDENCE_EMPTY", "证据文件不能为空", r)
 		return
 	}
 	if err := validateEvidenceUpload(extension, content); err != nil {
@@ -119,10 +116,6 @@ func (h *evidenceRoutes) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	summary := strings.TrimSpace(r.FormValue("summary"))
-	if len(summary) > 4000 {
-		writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "证据摘要不能超过 4000 个字符", r)
-		return
-	}
 	if summary == "" {
 		summary = "User-uploaded evidence file: " + filename
 	}

@@ -1,28 +1,29 @@
 # 鬼車 V1.0 实施状态
 
-最后更新：2026-12-15  
-当前研发分支：`integration/v1.0-consolidated`；合并基线：`main`（HEAD `fbf4b97`）  
-整合记录：PR [#11](https://github.com/shihao101/guiche/pull/11) 已合并；后续稳定 Coverage 校验与部署配置修复直接提交到 main。  
-当前结论：**Run 级 Coverage 自动重规划和 Markdown/HTML 报告生成/下载链路已通过 PostgreSQL 18 集成验证；完整 V1.0 仍 NOT READY。** 当前分支 CI [Run #978](https://github.com/shihao101/guiche/actions/runs/49450520543) 对提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。
+最后更新：2026-12-16
+当前研发分支：integration/v1.0-consolidated
+最近一次功能代码变更：`75846074fd286ae2d8bcb176c4333a21ea2f6872`；回归断言修复：`a5f9f28f5389f5b2dfe919c47ec6c20a4baf1589`。
+最近一次完整 Actions 成功基线：父提交 `9f6c71aba0c41b26a37057a00c2b5d8631acb40e` 的 Run #49758588149，Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web checks and real API browser E2E 四个 Job 全部成功。功能代码提交 `75846074fd286ae2d8bcb176c4333a21ea2f6872` 的 Run #49759690310 在 Go 单元测试中发现回归断言把 UTF-8 字节数误当作字符数；已修正断言，修复提交等待 Actions 复验。以上成功基线不能移用于新 SHA，也不代表真实 Docker/Kali、六领域实战、外部模型或生产部署已验收。
+当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
 
 | 阶段 | 内容 | 当前状态 | 已验证边界 |
 |---|---|---|---|
-| P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #978） |
+| P0 | 工程基线与 CI | IN_PROGRESS | 当前研发 HEAD `870a7fa` 的 GitHub Actions Run #49792341940 已触发，尚待 Job 启动与结果；本轮未执行本地构建/测试 |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 30 组 Migration，PostgreSQL 18 Run #978 通过；覆盖 Run 级 Coverage 重规划和报告生成端到端断言 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 61 组版本化 Migration；Migration Runner 与 PostgreSQL 18 完整性测试需以最新 HEAD Actions 验证 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
 | P6 | Model Gateway | PARTIAL | Provider/Model 管理、凭据加密、模型能力路由和调用适配器已存在；真实外部 Provider 端到端验证未完成 |
 | P7 | AI Orchestrator | PARTIAL | LLM 计划生成/校验/持久化、历史上下文和 Evidence/Finding/Coverage 输入已接入；Task 批次清空时原子检查 Coverage、消费 REPLAN_COUNT、创建 REPLAN Turn 并重新排队，PG18 E2E 已验证；自动完成仍受限于 Planner 产出的新计划和预算 |
 | P8 | Agent Runtime | PARTIAL | 固定基础 Definition、Run 作用域动态 Profile、不可变 Agent Snapshot、有界多轮模型/工具决策和预算已接入；Agent-to-Agent Delegation/Messaging、Checkpoint/Recovery 已有核心实现和 PG18 集成验证；多代恢复压力、长时故障恢复和真实多 Worker 负载仍待验收 |
-| P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill 有严格 Registry、Profile allowlist 和不可信上下文隔离；用户 Skill 导入/审批/版本/隔离执行与完整 Memory 生命周期仍待验收 |
+| P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill、用户 Skill ZIP 导入/版本资源持久化/项目绑定/审批与 Profile allowlist、Planner 按需加载已接入；导入脚本不自动执行。Memory 有项目记录/候选审核/版本/有效期/生命周期/关系边及审计；到期状态物化、冲突/重复合并、全局 Memory 与完整图检索仍待完成 |
 | P10 | Policy Engine | PARTIAL | 拒绝优先 R0/R1/R2/R3 决策、R1 门禁及 Executor 数据库最后授权核验已接入；全工具面绕过测试仍待完成 |
 | P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；项目级 Runtime Run 列表 API 复用项目读取权限并由 PG18 集成测试覆盖；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
 | P12 | Docker / Kali / Executor | PARTIAL | 独立 Go Executor、Unix Socket、只读 DB 授权复核、DNS 固定 IPv4 和单一固定 Nmap Profile 已实现；真实 Docker/Kali 部署 E2E 未完成 |
-| P13 | 六大领域能力 | PARTIAL | Web 被动元数据和一个受控主动 TCP 指纹能力；API/Cloud/APP/小程序/LLM 以静态制品审查为主，不代表六领域完整实战 |
+| P13 | 六大领域能力 | PARTIAL | Web/API/Cloud/LLM 已有若干精确授权、无凭据、单请求动态观察能力；APP/小程序仍以静态制品审查为主，六领域完整实战与端到端覆盖均未验收 |
 | P14 | Evidence / Finding / Coverage / Report | PARTIAL | Evidence 完整性、候选 Finding、独立 LLM Judge、稳定跨计划 Coverage Key 已接入；报告仅支持 Markdown/HTML；快照、Worker、Artifact 持久化、哈希和受控下载通过 PG18 集成测试；取消/重试和浏览器 E2E 未完成 |
 | P15 | 中文 Web 工作台与实时事件 | PARTIAL | React/TypeScript 工作台已将资产、测试运行、Agent 活动、漏洞证据、覆盖和报告入口连接到项目业务模块；测试运行支持指令提交、项目级运行列表及基于活动 SSE 的刷新；右侧面板已替换为功能快捷入口；浏览器全流程 E2E、SSE 断线续传和窄屏实机验收未完成 |
 
@@ -43,10 +44,18 @@
 2. 真实 Digest 固定 Kali 镜像、Docker Daemon 网络/代理/资源限制/停止/清理尚未在用户部署环境验证。
 3. 真实模型供应商和长流程模型路由、预算、超时/重试/错误回退尚未完成用户环境 E2E。
 4. Agent-to-Agent Parent/Child/Peer 委派、消息信任级别、循环检测、深度预算、取消/暂停/Checkpoint/Recovery 已有核心实现；多代恢复、并发压力和长时故障恢复验收仍未完成。
-5. 用户 Skill ZIP 导入、审核、版本管理、启停、隔离执行及完整 Memory 生命周期尚未完成。
+5. 用户 Skill ZIP 导入、版本资源存储、审核、启停和 Agent 按需读取已接入；脚本隔离执行仍未实现。Memory 项目级关系、版本快照和有效期管理已有基础；到期状态物化、冲突/重复合并、全局 Memory 和完整图检索仍未完成。
 6. 报告 V1.0 范围仅为 Markdown/HTML；两种格式的生成、快照、哈希和受控下载已由 PG18 集成测试验证；取消/重试和浏览器 E2E 尚未完成。
 7. 浏览器登录、三栏工作台、SSE 实时事件、断线续传、窄屏布局和全流程 E2E 尚未完成。
 8. 目标 Linux 的安装/升级/服务故障恢复、最终安全审计与真实 Docker/Kali E2E 尚未完成。
+
+## 2026-12-16 最新整合与验证记录
+
+- PR #15 已将 integration/v1.0-consolidated 合入 main；研发分支仍保留并作为后续开发目标，不改用其他开发分支。
+- 最新整合提交为 4c284c304c56b43ea202880ab255d0e80581417f；PR head 为 9a55b11a01ff91fb6764ea7b14e5bee395c45864。
+- GitHub Actions Run #1540 的 Go、Python、Web（含真实 API 浏览器 E2E）、PostgreSQL 18 四个 Job 全部成功。
+- Tool deployment 已有 operation generation fencing；真实 Docker Tool deployment lifecycle 已加入 Go CI；非共享 Tool 的安装、健康检查、升级、卸载与失败路径已有 PostgreSQL 集成场景。CI 通过不替代目标部署环境的真实 Docker/Kali 验收。
+- 当前下一阶段仍以六领域可执行能力、工具清单与 Agent 使用指导、Agent 多代故障恢复、真实 Docker/Kali 生命周期、真实模型长流程和浏览器业务闭环为主；系统自身最终安全审计继续留在业务功能之后。
 
 ## 验收原则
 
@@ -351,3 +360,360 @@
 - Tool Gateway 授权排除逻辑补齐 DOMAIN/SUBDOMAIN 与 URL/API_ENDPOINT 的跨类型重叠判断、URL path 前缀重叠判断，以及 IP/CIDR 网络重叠判断，避免精确 API Endpoint 被父域 EXCLUDE Scope 漏掉。
 - 新增 Tool Gateway 跨类型 Scope 单元测试，覆盖 DOMAIN 排除 API_ENDPOINT、URL 路径、CIDR/IP 和排除后不再保留授权引用。
 - 最新代码提交等待 Actions；本轮未执行本地构建/测试。
+
+
+## 2026-12-16 追加研发记录：AI-led Capability Selection 与动态预算语义校正
+
+- Planner 与 Go 计划校验不再强制每个领域 Task 包含预设的被动审查 Capability；AI 可根据目标、当前证据、风险和预期信息增益选择任意已注册且可执行的授权 Capability。
+- 计划校验继续验证 Capability 已启用、存在活动 Tool Version、基础 Agent Profile 具备相应能力，并逐项校验精确授权 TargetRefs；本次修改没有放宽 Scope 或 Policy Engine。
+- 移除计划 Task 数、每个 Task 的 Capability 数、Completion Criteria 数和 TargetRefs 数的固定代码上限；保留非空、唯一性、字段格式、依赖无环及精确授权范围校验。
+- 动态 Agent 资源预算不再被基础 Profile 的历史默认值限制；未配置或为 0 表示无该项配置上限，显式正数 Operator 预算仍为权威上限，Runtime 与 Parent 剩余预算继续独立执行。
+- 新增 AI Capability Selection 单元测试、动态 Agent 预算策略单元测试，以及 PostgreSQL 18 集成场景：API Task 可只选择已注册的 R1 API Safe Endpoint Probe，而不附带 API Schema Review 被动基线。
+- Planner 提示词与预算校验规则已同步；本阶段代码已推送到 integration/v1.0-consolidated。该阶段最新提交尚未取得对应 GitHub Actions 成功结果，不能标记 CI_VERIFIED。
+
+
+## 2026-12-16 Runtime unlimited-budget semantics, retry recovery, and user Run cancellation
+
+- 统一 Runtime 零值预算语义：未配置或为 0 表示不限，正数才是显式上限。Run 预算计数器缺省时写入规范零值，不再使用 `MaxInt64` 伪装无限额度；Task 模型调用预留与 Coverage `REPLAN_COUNT` 消费均识别 `max_amount=0`。
+- 修复 Task Worker Lease 过期接管：`max_retries=0` 不再阻止其他 Worker 重新领取过期 Task；显式正数仍按配置重试次数限制。
+- Agent 委派对未配置父级预算使用零值无限剩余额度；删除固定 40 个可委派 Agent Definition 的 SQL 截断，AI 能看到全部满足领域、能力和授权约束的专家定义。
+- 真实 API E2E 的协作夹具不再把 `API_SECURITY_SPECIALIST` 写死为唯一父角色，而是根据 API 领域和实际可委派角色目录触发独立专家委派；确保测试覆盖 AI 可选择不同合格 Agent Profile 的路径。
+- 新增用户主动取消整个 Runtime Run 的后端事务、HTTP API 与工作台操作：取消原因必填并校验 CSRF；原子停止未完成 Task、Agent、后代 Delegation 与消息，释放运行租约和未结算预留，完成 Manual Console Turn，写入 Activity 与系统审计；已完成 Evidence/Finding 保留。
+- 新增 Run 取消 API 的 CSRF、成功响应与终态冲突测试，以及 PostgreSQL 18 queued Run 取消、审计持久化和重复取消测试。
+- PostgreSQL Runtime 集成测试的预算耗尽场景现在显式配置 Run 级上限，不再把未配置预算误当成隐式限额；配置值留在测试夹具，不进入生产默认预算。
+- 目标分支已推送。最新 HEAD 的 GitHub Actions Run 尚处于 pending；未执行本地构建或测试，不能标记 CI_VERIFIED。
+
+
+## 2026-12-16 Run-wide cancellation and CI fixture alignment
+
+- Run-wide cancellation现在要求 Run Owner 或 `assessment.execute` 权限；不把只读 `project.read` 用户提升为可中止测试任务的主体。授权检查与 Run 行锁在同一 PostgreSQL 事务内执行。
+- 取消操作会统一终止未完成 Task / Agent / Delegation / Agent Message，并进一步将运行中的 Tool Run 标记为 `CANCELLED`、将活动 LLM Invocation 标记为 `CANCELLED`、关闭未完成 Agent Execution Step、撤销待处理 Approval；同时释放 Run/Task Lease 和未结算 Runtime Budget Reservation。
+- 对整个 Run 取消时使用可空 UUID 过滤器，避免空 Task ID 被 PostgreSQL 误解析为 UUID；Task 失败触发的 Runtime 级取消仍排除已经终态失败的 Task。
+- Run 取消的前端工作台操作、CSRF API、`assessment.execute` 服务端校验、Activity 事件和系统审计已接通；PG18 集成测试覆盖排队 Run 和持有活动 Task/Agent Lease 的 Run。
+- 真实 API E2E 协作模拟器已将 Domain/Role 元数据归一化，不依赖 API 专家父 Agent 的固定 Profile 名称；仍要求实际 eligible Agent Role 列表包含独立 API Evidence Reviewer。
+- PostgreSQL 集成测试中 Message Delivery Retry Exhaustion 现在显式设置 `max_attempts=1`；Agent 执行主链路测试显式配置足够的 Task/Run 测试预算，生产环境默认预算保持不设上限。
+- 最新代码已推送；最新 HEAD 对应 Actions 尚待验证。未执行本地构建或测试，不得标记 CI_VERIFIED。
+
+
+## 2026-12-16 Migration 000057：移除全部内置 Agent Profile 隐式预算
+
+- 审查发现 Migration 000056 的内置 Profile 名单遗漏了 `SUPERVISOR`、`PLANNER_SPECIALIST` 和后续新增的 `API_EVIDENCE_REVIEWER`，这些 Profile 仍可能把历史 `budget_defaults` 作为隐式 Task 上限。
+- 新增 Migration 000057：对所有全局、非动态的内置 Agent Profile 将全部规范预算键归零；Profile 只描述角色与能力，不再施加资源上限。实际预算只能来自 Operator/Runtime/Task 的显式配置，零值表示不限。
+- 新增 down migration，恢复 000056 后仍保留正数历史值的 Supervisor、Planner Specialist 与 API Evidence Reviewer 原始默认值；不回滚 000056 已清零的领域专家 Profile。
+- Migration Runner 预期数量更新为 57；PostgreSQL 18 Migration 集成测试新增断言，所有全局静态内置 Profile 的规范预算键均不得包含正数隐式上限。
+- 最新代码已推送；最新 HEAD 对应 Actions 尚待验证。未执行本地构建或测试。
+
+- 补充修复 Evidence 上下文读取：`AgentTaskWorker` 默认 `EvidenceLimit=0` 表示不限，但 Engagement Evidence Repository 原先使用 `LIMIT 0` 返回空列表；现改为 `LIMIT NULLIF(limit,0)`，与 Task Evidence、Knowledge、Memory 和 Agent Message 的零值语义一致。PostgreSQL Runtime 集成测试新增断言，零值会加载全部 Engagement Evidence。
+
+## 2026-12-16 追加：零值不限、Agent Profile 身份与 E2E 模型契约
+
+- 新增 Migration 000058，将历史 `AGENT_COUNT` / `CONCURRENCY` 计数器中的 `MaxInt64` 无限哨兵归一化为 `0`；Runtime 新计数器也以零值初始化，并在 `max_amount=0` 时按不限处理。集成测试验证未配置的 Agent 数量与并发上限均为零。
+- 资源预算进一步收敛为 Operator-only：基础 Profile 默认值和模型自行提议的正数不再创建资源上限；只有显式正数 Operator 配置才生效。委派子 Agent 继承父 Task 的完整剩余额度，父级未配置则子级保持零/不限。测试覆盖模型提议不能缩小或制造预算上限。
+- 修正 Agent 决策上下文：`decision_round_limit=0` 表示不限，不再错误地把第一轮标记为 `post_delegation_review`；Agent Decision 与 Evidence Analyst 请求均显式携带实际 `agent_profile_name`，避免静态子 Agent 被误识别为父 Agent。
+- 更新 Ollama E2E Mock：兼容只有一个消息的合法请求，并按结构化 Agent Profile / 请求字段识别 Planner、Agent Decision 与 Evidence Analyst；允许零起始决策轮次。
+- Model Gateway Provider HTTP 错误现在包含经过脱敏和长度限制的响应摘要，便于定位模型供应商错误而不直接暴露常见凭据。
+- 当前 HEAD 的 Go、Web E2E 与 PostgreSQL 18 验证仍以最新 Actions 结果为准；未执行本地构建或测试。
+
+- PostgreSQL Runtime 集成测试同步更新：无 Operator 配置的 Planner Task 必须保持 `max_tool_calls=0`、`max_model_calls=0`；显式配置父 Task 预算时，委派子 Task 继承完整剩余额度，不再采用模型自行提议的更小正数作为隐式上限。
+
+- 动态 Agent 集成断言已同步调整：Planner 模型提出的 `budget_defaults` 不再形成隐式上限；未配置 Operator 预算时，动态 Agent 的 ExecutionLimits 与 AgentBudget 均保持零/不限，同时保留 Profile、Skills、授权范围和恢复检查点。
+- E2E Mock 进一步覆盖工具调用被阻断后的动态处理：Agent 不会无限重复同一阻断调用，而是把阻断原因和已有 Evidence 交给父 Agent，允许父 Agent重新规划；测试日志记录 Profile、决策轮次、能力调用结果与 Evidence 引用。
+
+- E2E Mock 对阻断结果采用有界响应：子 Agent 将阻断原因和已有 Evidence 引用回传父 Agent，不重复执行同一阻断调用；Evidence Analyst 可在无新 Tool Evidence 时审查已有 Evidence，但不会凭空生成 Evidence 引用。结构化消息保持 `agent_message_v1` 契约。
+
+- Tool Gateway 预算语义已同步：`task_budgets.max_tool_calls=0`、`runtime_budget_counters.TOOL_CALLS.max_amount=0` 均表示不限；预留与提交阶段都允许零值不限，显式正数上限仍由数据库原子条件执行。PostgreSQL Runtime 集成场景现在将 Tool Calls 与 Agent Concurrency 同时恢复为零值不限，并要求 `api.schema_review` Tool Run 成功完成。
+
+
+## 2026-12-16 LLM Endpoint Probe response metadata bounds
+
+- LLM Endpoint Probe 的响应头与 Content-Type 原先直接写入 Evidence 输出，未统一使用响应元数据长度限制。
+- 现对允许输出的响应头值应用 `safeExcerpt(..., 1024)`，并对独立 `content_type` 字段应用 256 字符上限（截断时附加一个省略标记）；响应体仍只保留哈希、大小和 JSON 顶层键名，不保存原始响应值。
+- 扩展合成回归测试，使用超长 Server 与 Content-Type 响应头，断言输出字段保持在各自字符上限内，且正确容纳截断标记。
+- 本轮只进行源码静态检查并通过 GitHub API 推送；未在本地构建或运行测试。该提交的 Actions 结果须在阶段统一验证时确认。
+
+- 首轮 Actions 的 Go 单元测试指出 `safeExcerpt` 会在达到字符上限时额外附加 Unicode 省略标记；已将回归断言修正为按 Unicode 字符计数，避免把 UTF-8 字节长度误判为超限。该修复尚待后续 Actions 验证。
+
+
+## 2026-12-16 API response JSON shape resource bounds
+
+- [x] Bound structural JSON evidence independently of response byte limits: maximum 256 nodes, nesting depth 12, 64 object keys per object and 32 sampled array items.
+- [x] Record omitted key/item/node counts while preserving deterministic key ordering and excluding all scalar values.
+- [x] Bound top-level JSON key inventory to the same 64-key limit.
+- [x] Add synthetic regression coverage for large arrays, wide objects, deeply nested JSON and scalar-value non-retention.
+- [ ] Latest GitHub Actions verification pending; no local build or tests were run.
+
+
+## 2026-12-16 API response metadata design correction
+
+- GitHub Actions Run #49762104316 exposed that the existing API probe contract explicitly tests no fixed ceilings for JSON shape depth/node count and top-level key inventory, and preserves every array item in the parsed response.
+- Reverted the attempted fixed 256-node / depth-12 / 64-key / 32-item truncation. These hard-coded structural ceilings conflict with the existing dynamic-budget design and are not retained.
+- API response capture continues to use the Tool Gateway's configured per-tool MaxOutputBytes; when the operator configures no output ceiling, the handler does not invent an additional fixed structural ceiling.
+- A future bounded-shape implementation must consume an explicit operator/runtime-configured metadata budget, with zero retaining the documented unlimited semantics, and must preserve the full-shape behavior when no such budget is configured.
+- The follow-up CI run after this correction remains pending.
+
+
+## 2026-12-16 追加研发：Project Memory 管理与生命周期
+
+- [x] 为项目工作台新增“记忆管理”：选择项目后读取 Project/Run/Task/Turn Memory 与候选记忆；服务端以 `project_id` 限定数据，Global Memory 不进入项目管理响应。
+- [x] 新增项目 Memory 查询及 Candidate 查询 API；读取记录和 Candidate 时向 `memory_access_logs` 写入用户 READ 审计。
+- [x] 新增候选记忆批准/拒绝 API：人工决策分别把记录状态转为 ACTIVE / INVALIDATED，追加不可变 `memory_versions` 版本并写入 UPDATE 审计；操作要求项目管理权限与 CSRF。
+- [x] 新增 Memory 版本历史 API 与 UI；读取历史版本也写 READ 审计。
+- [x] 新增 ACTIVE Memory 的 ARCHIVED / INVALIDATED 状态操作：必须填写原因；服务端在事务中锁定记录、更新状态和版本、追加版本快照，并写入 ARCHIVE / INVALIDATE 审计。
+- [x] 新增 Go 服务层权限/项目范围/读取审计测试；CI 专用 E2E Seed 在专用项目创建审批与拒绝两个真实 PostgreSQL Memory Candidate，浏览器验证项目隔离、CSRF 拒绝、批准、拒绝、版本历史与归档。
+- [ ] 最新提交 `db5b2e5` 的 GitHub Actions 正在排队；前一提交 `9b03df8` 的 Go 与 PostgreSQL 18 Job 已通过，Web E2E 暴露 Playwright `page.evaluate` 多参数调用错误，已改为传递单个对象参数，等待新 SHA 重新验证。
+- [x] 项目 Memory 有效期设置/清除 API、管理 UI、变更原因、权限校验、不可变版本快照和事务审计已接入；Agent 检索排除已到期记录。
+- [ ] Memory 整体仍为 PARTIAL：到期状态物化/清理、全局/跨项目 Memory 管理、摘要与压缩、冲突消解、长期保留策略和完整生命周期浏览器验收尚未全部实现。
+
+
+## 2026-12-16 追加研发：项目 Memory 关系生命周期
+
+- [x] 新增项目级 Memory 关系边，支持 RELATED_TO、SUPERSEDES、CONTRADICTS、DERIVED_FROM、DUPLICATES。
+- [x] 关系创建、移除/重新启用必须填写原因；变更人、变更原因、时间和状态保留在关系记录中。
+- [x] 服务端校验项目管理权限、禁止自关联，并在事务中锁定两个 ACTIVE 端点。
+- [x] 数据库使用复合外键强制关系两端与 project_id 属于同一项目，不能只依赖应用层检查。
+- [x] 关系创建/状态变更与两端 Memory 的 WRITE/UPDATE access log 在同一事务提交；读取关系记录时审计源与端点的 READ。
+- [x] 管理界面支持关系类型、原因、查看和移除；浏览器 E2E 覆盖创建、移除与历史状态保留。
+- [x] PostgreSQL 18 集成测试覆盖同项目关系成功、跨项目端点被复合外键拒绝。
+- [ ] 最新 Go / PostgreSQL 18 / Web browser E2E Actions 仍以最新 HEAD 的工作流结果为准；未执行本地构建或测试。
+- [ ] 该功能仅是项目级显式知识关系管理，不代表完整 Memory 自动冲突发现、时效衰减、合并建议和图检索能力已完成。
+
+
+## 2026-12-16 追加研发记录：iOS Privacy Manifest 静态审查
+
+- `mobile.app_structure_review` 现在会在 IPA/APK ZIP 归档中识别 `PrivacyInfo.xcprivacy`，解析 iOS Privacy Manifest，并输出 tracking 声明、tracking domain 数量、collected data type 数量和 accessed API category 数量。
+- 对声明 tracking 但没有 tracking domain 的配置增加独立观察项；不输出域名或数据类型原始值，避免把清单内容误当作运行时事实。
+- 增加自生成 IPA 测试样本，覆盖二进制 plist 的 Privacy Manifest 解析和统计字段。
+- Mobile Skill 已同步该能力提示；仍然只是静态包分析，不代表 iOS 设备运行、动态行为、签名链或网络通信已经验收。
+- 本阶段代码已推送；最新 HEAD 的 GitHub Actions 尚待统一验证。P13 仍为 PARTIAL，V1.0 保持 NOT READY。
+
+
+## 2026-12-16 追加研发记录：测试活动领域默认范围
+
+- 新建 Engagement 时，前端默认勾选六个评估领域，避免仅因 UI 默认值而遗漏 APP、小程序、云或 LLM 评估范围。
+- 领域勾选仅表示本次评估纳入哪些领域，不定义执行顺序或固定扫描流程；表单明确提示 AI 根据目标、证据和不确定性自主选择能力与工具。
+- 用户仍可按实际授权范围取消不适用领域；授权 Scope 和 Policy Engine 继续决定可执行边界。
+- 该项是前端默认值与交互提示调整，尚待本阶段浏览器回归验证；不代表六领域实战能力已经完整。
+
+### AI Planner R2 能力可见性与策略审批边界修正
+
+- Planner 的可执行 Capability 目录和计划校验已从仅允许 `READ_ONLY/R0`、`CONTROLLED_ACTIVE/R1` 扩展为同时允许匹配的 `STATE_CHANGE/R2` 能力。
+- R2 仅进入 AI 的候选能力目录，不代表自动授权或自动执行；运行时 Policy Engine 仍要求精确操作 allowlist、单次操作审批、请求与目标指纹匹配、审批有效期及已验证回滚快照。
+- R3、未知风险等级及 effect/risk 不匹配仍不能进入 V1.0 可执行规划目录；拒绝服务、凭证攻击和破坏性/不可逆操作的既有拒绝规则不变。
+- 新增/更新规划能力分类与 Planner 提示词测试，覆盖 R2 可规划但必须经过策略审批的语义。
+- 本项完成代码静态自检并推送；未执行本地构建或测试，GitHub Actions 尚在运行，不能视为 CI 已通过。
+
+### Finding 去重归并与 Evidence 引用规范化
+
+- 修复同一 Engagement 内相同 Finding 指纹发生冲突时仅更新时间、不归并后续独立 LLM 裁决状态的问题。后续有效裁决现在可以将候选/待复核/已拒绝记录推进到新的裁决状态；既有 CONFIRMED、DUPLICATE、ACCEPTED_RISK 记录不会被未裁决候选覆盖或降级。
+- Finding Candidate 与 Finding Judge 的 Evidence ID 在持久化前统一去除首尾空白，并拒绝空值和规范化后的重复 ID；证据校验、判断引用和关系表写入使用同一规范 ID。
+- 增加 Evidence 引用规范化单元测试，覆盖空白、重复和空列表。
+- 已对 PostgreSQL upsert 的状态迁移 CASE、证据 ID 规范化顺序及关系写入引用进行静态检查；未执行本地构建或测试。GitHub Actions 尚未完成。
+
+
+## 2026-12-16 Agent 委派恢复结果归并修复
+
+- 父 Agent Checkpoint 中若已存在某个委派的旧结果，恢复流程现在会以数据库最新委派状态原位替换旧快照，而不是因 Delegation ID 重复而跳过更新。
+- 覆盖失败/运行中结果转为完成、失败结果携带最新部分 Evidence、Evidence 引用去重，以及相同终态重复回放保持幂等。
+- 该修复避免子 Agent 恢复成功后，父 Agent 仍基于陈旧失败结果进行证据分析和动态重规划。
+
+- 委派结果中的 Evidence ID 统一去除首尾空白、过滤空值并去重，避免非规范引用导致父 Agent 读取证据失败；同时兼容 JSON 解码后的数组和内部字符串数组。
+- 本次仅进行 GitHub 源码静态检查；未执行本地构建或测试，最新提交的 GitHub Actions 结果以实际运行状态为准。
+
+## 2026-12-16 Agent 委派深度策略一致性修复
+
+- 委派树数据库读取不再使用 Repository 默认预算中的固定 AGENT_DEPTH 截断；读取完整、无循环的持久化委派谱系。
+- 实际等待/执行范围仍由当前 Runtime Run 的 BudgetPolicy 在 Agent Worker 展开树时统一执行深度约束，避免数据库默认值与单次 Run 动态策略冲突。
+- 递归 CTE 增加路径环检测，防止异常父子关系造成无限递归；父取消清理仍能读取并取消完整后代树。
+- 不新增预算硬编码；零深度继续表示未配置深度上限。
+
+- 委派等待循环复用 Agent Worker 配置的 PollInterval，不再单独使用固定 250ms 轮询间隔；轮询节奏属于运行配置，不作为任务预算或执行轮数上限。
+
+
+## 2026-12-16 Agent 消息重试退避溢出边界修复
+
+- NACK 指数退避现在先将指数限制在可计算范围，再执行幂运算并应用 900 秒延迟上限，避免极大投递次数导致 PostgreSQL `power()` 中间结果溢出。
+- 保持既有语义：`max_attempts=0` 表示不限制投递次数；正数仍由持久化策略限制；租约所有者与 generation 继续阻止旧 Worker 修改新一轮投递。
+- 本项仅做 GitHub 源码静态检查，未执行本地构建或测试；等待阶段性 Actions 统一验证。
+
+
+## 2026-12-16 Agent 委派取消树完整性修复
+
+- `CancelAgentDelegation` 不再用 Repository 默认 `AGENT_DEPTH` 截断后代查询；取消事务会锁定并处理完整的持久化后代委派树，与当前 Run 的动态深度策略保持一致。
+- 递归 CTE 使用路径数组防止异常委派环导致无限递归；按深度逆序处理节点，先关闭更深层的活动委派和 Task。
+- 该修复只移除错误的数据库读取截断，不放宽创建/执行阶段的当前 Run 授权、预算或策略边界。
+
+
+## 2026-12-16 Runtime 工作台消息时间线去重
+
+- 移除 Runtime Run 详情中重复渲染的第二份 Agent 消息协作时间线，保留信息更完整的主区块（发送/接收 Agent、消息类型与状态、Correlation、委派关联、投递次数、ACK 时间、错误摘要、Schema、结构化内容及信任分类）。
+- 项目活动时间线与 Runtime 详情仍各自承担不同职责：前者提供跨 Run 项目事件流，后者展示单次 Run 的详细协作消息，不互相替代。
+- 当前仓库未发现独立 Web 组件测试文件；本次仅进行 GitHub 源码静态检查，未执行本地构建或测试。
+
+
+## 2026-12-16 Agent Console 列表查询分页边界修复
+
+- 修复 PostgreSQL Agent Console 的 Conversation、Message、Turn 列表方法接收 `limit` 却未应用到 SQL 的问题；三个查询现按最新记录排序后在数据库侧限制返回行数。
+- 增加 Repository 层列表限制归一化：非正数使用调用方默认值，过大值按对应列表 API 的最大值收敛，避免绕过 HTTP 参数解析直接调用 Repository 时无界读取。
+- Message 与 Turn 查询仍先取最新 N 条，再反转为前端所需的时间正序；不会因分页限制而返回最旧记录。
+- 新增 `normalizeAgentConsoleListLimit` 单元测试，覆盖默认值、负值、正常值、上限和异常参数组合。未执行本地构建或测试。
+
+
+## Agent Console message idempotency and Turn recovery
+
+- Human-message requests now restore the original persisted message and Control Turn when the same non-empty `Idempotency-Key` is retried with identical content. The conversation row lock serializes concurrent requests, and migration `000062` adds a partial unique index as a database-level duplicate guard.
+- Reusing one key with different instruction content returns a dedicated HTTP 409 conflict instead of silently accepting a different command.
+- Idempotent retries preserve the persisted Control Turn status rather than regressing an in-progress or terminal Turn to `PLANNING`. If the original Runtime start failed before a Run existed, the retry returns the durable failed Turn; a new key is required to create a new attempt.
+- Added PostgreSQL integration coverage for same-key/same-content replay, stable Message/Turn/Runtime Run identity, and same-key/different-content rejection. This coverage is committed but has not been executed locally, per the requested workflow.
+- The Web composer now retains the same idempotency key after a failed submission attempt when the conversation and instruction text are unchanged; changing either creates a fresh key. This makes the backend retry guarantee reachable from the actual UI instead of generating a new key on every click.
+- Start-failure compensation now marks a Control Turn failed only when no Runtime Run was committed for that Turn. A post-commit read/response error can no longer overwrite an already-created active Run with a false terminal failure; the integration test covers this late-error boundary.
+
+
+## Agent Console lifecycle consistency: event replay and cancellation
+
+- The repository already had a conversation-wide event sequence implementation in migration `000023_add_conversation_event_sequence`; no replacement schema migration is needed. Added PostgreSQL integration coverage that inserts events for two different Control Turns in one conversation and verifies the shared cursor advances monotonically.
+- Manual Console terminal finalization now treats an already-terminal Control Turn as authoritative. Duplicate Runtime completion callbacks no longer append another Assistant response or duplicate terminal event.
+- Runtime-wide cancellation now advances all associated non-terminal Control Agent Dispatch records to `CANCELLED` in the same transaction as Agent/Task/delegation cancellation. The Console no longer leaves queued or running dispatch cards behind after the parent Run is cancelled.
+- Parent-driven specialist delegation cancellation now also closes associated Control Agent Dispatch records and, for Manual Console Runs, appends an `AGENT_DELEGATION_CANCELLED` event to the Control Turn stream in the same transaction. This keeps the visible dispatch tree and replayable event stream aligned with the authoritative child Agent/Task state.
+- Agent Console Dispatch listing now enriches persisted Dispatch rows from their authoritative Agent Run and Agent Delegation records. Delegated Agent rows retain their parent Agent Run ID, Delegation ID, and depth even when a Control Dispatch row already exists; the fallback Delegation row remains only for proposals without a materialized Agent Run. This restores the actual dynamic parent/child structure instead of rendering delegated specialists as unrelated root Agents. Added PostgreSQL integration coverage that creates a synthetic parent Agent, child Agent, Delegation and child Dispatch, then verifies the API returns exactly one child Dispatch with the correct parent ID, Delegation ID and depth.
+- Added PostgreSQL integration coverage for monotonic conversation event sequence allocation, Runtime-wide Dispatch cancellation, and delegated Dispatch/Control Turn event cancellation. These tests have been committed but not executed locally, as requested.
+
+## 2026-12-16 Agent Console Conversation-wide event cursor consistency
+
+- Added Migration 000063 with a monotonic `conversation_sequence_no` for every event in a Conversation; existing events are backfilled deterministically and protected by a per-Conversation unique index.
+- Human-message receipt, Runtime event append, and start-failure events now persist both the per-Turn `sequence_no` and Conversation-wide replay cursor.
+- Conversation-wide cursor allocation is serialized with a transaction-scoped advisory lock, preventing concurrent events from different Turns from receiving the same cursor; replay continues to use the Conversation-wide cursor.
+- This is a source-level implementation update only. No local build, test, or GitHub Actions result is claimed; the migration and event lifecycle remain pending the next unified Actions validation.
+- Replayed cancellation of an already-CANCELLED delegation now returns without rewriting descendants or publishing duplicate Runtime / Console cancellation events; the existing PG integration scenario asserts exactly one Control Turn cancellation event after repeated requests.
+
+## 2026-12-16 Agent Console WAITING_FOR_USER lifecycle consistency
+
+- Corrected the active-Turn gate: `WAITING_FOR_USER` is a nonterminal state and now blocks a second human instruction until the current Turn resumes or terminates.
+- Updated the Agent Console UI active-state set so waiting-for-user Turns remain visible as active and the composer cannot submit a conflicting second Turn.
+- Added Migration 000064 to rebuild the active-Turn lookup index with `WAITING_FOR_USER` included.
+- Extended the PostgreSQL integration scenario to transition a Turn into `WAITING_FOR_USER` and assert that a second message is rejected with `ErrTurnActive`.
+- Source-level static inspection only; no local build/tests or Actions success is claimed.
+
+
+## 2026-12-16 Agent Console Runtime/Turn lifecycle reconciliation
+
+- Agent Console Turn 查询现在以关联 Runtime Run 的权威状态计算对外生命周期状态：CREATED/QUEUED → QUEUED、INITIALIZING → DISPATCHING、WAITING_APPROVAL → WAITING_FOR_APPROVAL、WAITING_USER → WAITING_FOR_USER、PAUSED/CANCELLING 保持可见，SUCCEEDED/FAILED/BUDGET_EXHAUSTED/CANCELLED 映射为对应终态。
+- 该映射用于 ListTurns/GetTurn 的统一扫描路径，避免 Runtime 已暂停、等待审批/用户或已结束，而 Console 仍展示旧 Turn 状态。
+- 新消息活动 Turn 防重入检查除检查 Control Turn 状态外，也检查关联 Runtime Run 的全部非终态状态，避免 Runtime 活跃但 Control Turn 状态滞后时创建并行指令。
+- 新增状态映射单元测试，覆盖排队、初始化、规划、运行、等待审批、等待用户、暂停、取消中、成功、失败、预算耗尽、取消及未知状态回退。
+- 本轮仅进行 GitHub 源码静态检查并推送；未在本地构建或执行测试，Actions 结果留待阶段统一验证。
+
+
+### Agent Console SSE 重连快照恢复与事件批量刷新
+
+- EventSource 首次连接及自动重连成功时，重新读取消息、Turn 和当前 Agent Dispatch 持久化快照，弥补断线期间没有新 SSE 事件但 Runtime 状态已经变化的显示滞后。
+- 历史事件回放期间不再为每条事件立即发起一组消息/Turn/Dispatch 查询；采用短窗口合并刷新，避免一批历史事件触发大量重复 API 请求。
+- Conversation 切换或 SSE Effect 清理时关闭连接并清理待执行刷新，避免旧会话的延迟刷新覆盖当前会话状态。
+- 仅进行源码静态检查；未在本地构建或运行测试。
+
+- PostgreSQL 18 集成场景新增反向不一致回归：人为将 Control Turn 标记为 FAILED、保持关联 Runtime Run 为 QUEUED，验证读取仍显示 QUEUED，且第二条人工指令仍被 ErrTurnActive 拒绝；随后恢复合成 Turn 状态。
+
+
+## 2026-12-16 Agent Console 过期 Agent Attempt Dispatch 终态修复
+
+- Task 租约过期并创建新的 Agent Run 恢复尝试时，同一事务将旧 Agent Run 对应的 Console Dispatch 从活动状态关闭为 FAILED，避免旧尝试永久显示 RUNNING。
+- Dispatch 列表读取兼容历史不一致记录：若关联 Agent Run 的权威状态为 TIMED_OUT，则 API 状态投影为 TIMED_OUT，即使旧 Dispatch 行尚未同步；前端已有“超时”状态标签。
+- PostgreSQL 18 集成回归构造 Agent Run=TIMED_OUT、Dispatch=RUNNING 的旧数据组合，验证列表返回 TIMED_OUT，同时保留父 Agent、Delegation ID 与深度关系。
+- 本轮仅做源码静态检查并推送；未在本地构建或执行测试。
+
+
+## Agent Console Agent Attempt 恢复谱系可视化
+
+- Agent Dispatch API 新增 `resumes_agent_execution_id`，从权威 `agent_runs.resumes_agent_run_id` 读取本次执行恢复自哪个旧 Agent Attempt；委派回退行没有实际 Agent Run 时返回空值。
+- Agent Console 的 Agent 树现在同时展示父 Agent / Delegation 深度和恢复来源，区分动态专家委派关系与同一 Task 的重试/检查点恢复关系。
+- PostgreSQL 18 集成场景构造已超时的前次 Agent Run 与指向它的恢复 Agent Run，验证 Dispatch 同时保留父 Agent、Delegation ID、深度及恢复来源。
+- 本轮仅进行源码静态检查；未在本地构建或运行测试。
+
+- Dispatch 状态展示进一步改为优先投影 Agent Run 的权威生命周期：WAITING_APPROVAL、WAITING_MODEL、WAITING_TOOL、PAUSED 及 COMPLETED/FAILED/CANCELLED/TIMED_OUT/QUARANTINED 不再被旧 Dispatch 状态覆盖；前端补齐等待模型、等待工具和隔离状态中文标签。
+
+
+## Agent Console Retry / Resume / Delegation Failure 事件闭环
+
+- Manual Console Task 因可重试错误安排下一次 Attempt 时，同一事务向 Control Turn 事件流追加 `AGENT_TASK_RETRY_SCHEDULED`，包含旧 Agent Run、Task、错误码与实际 Retry 状态信息。
+- 过期租约触发 Agent Run 恢复并创建新 Attempt 时，同一事务追加 `AGENT_ATTEMPT_RESUMED`，关联前后 Agent Run ID 与 Lease Generation；事件与新 Dispatch 创建一起提交。
+- 专家子 Agent 失败但父 Agent 仍可继续重规划时，追加 `AGENT_DELEGATION_FAILED`，使失败和部分结果进入人工控制台事件流，而不只存在于项目级 Runtime 事件。
+- Agent Console 时间线新增上述事件的中文说明；所有事件只在 Manual Console Turn 存在时追加，不影响普通 Runtime Run。
+- 本轮仅做源码静态检查并推送；未在本地构建或执行测试。
+
+- Agent Task 成功持久化 Evidence、LLM Finding Judge 结果和 Coverage 更新后，现在在同一事务向 Manual Console 追加 `AGENT_EVIDENCE_AND_FINDINGS_PERSISTED`，包含 Evidence 数、Finding 数、Coverage 更新数及 Agent 输出状态；避免人工控制台只看到 Agent 完成，却看不到证据与裁决数据已落库。
+
+
+## Agent Console AI Plan Revision 可见性
+
+- SavePlan 现在同时读取 Manual Console 的 source Control Turn，在 Runtime Plan Revision 提交事务中保存当前计划摘要（修订号、计划标题、目标、推理摘要、任务数、Coverage Goals、待澄清问题和完成条件）。
+- 同一事务向 Control Turn 事件流追加 `PLAN_REVISION_CREATED`，使初始规划和后续动态重规划都进入人工控制台的统一事件时间线。
+- Agent Console 实时工作区展示当前计划摘要、覆盖目标和待澄清问题；页面刷新后从持久化 Turn 恢复，不依赖前端临时状态。
+- 本轮仅进行源码静态检查；未在本地构建或运行测试。
+
+
+## Runtime Run Cancellation 请求幂等恢复
+
+- CancelRun 在锁定并授权检查后，若 Run 已由先前请求成功取消，则直接返回原始 CANCELLED Runtime Run，不再重复取消 Agent/Task、写入第二条取消事件或追加重复审计记录。
+- 更新 PostgreSQL 集成回归：模拟客户端重复提交取消请求，验证第二次返回原始 USER_CANCELLED 终态，且取消审计记录仍严格只有一条。
+- 本轮仅进行源码静态检查；未在本地构建或执行测试。
+
+- 活动 Turn 防重入判定现在以关联 Runtime Run 为优先事实源：Runtime 活跃时即使 Turn 行错误显示终态也必须阻止新指令；Runtime 已终态时，即使 Turn 行滞后显示 RUNNING 也不应永久阻塞下一轮。若 Turn 尚未创建 Runtime Run，则仍按 Control Turn 自身非终态判断。
+- PostgreSQL 18 集成回归同时覆盖两种反向状态不一致：active Runtime + stale terminal Turn 被阻止；terminal Runtime + stale active Turn 允许创建新的人工指令和 Runtime Run。
+
+- SSE 服务端的 `stream_error` 使用命名事件，前端此前只监听默认 `message`，会漏掉回放失败原因；现在显式监听并展示回放错误，同时保持 reconnecting 状态，清理时移除监听器。
+
+
+## Agent Console Runtime Run 关联查询索引
+
+- 新增 Migration 000065，为 `runtime_runs.source_control_turn_id` 建立部分索引，覆盖 Turn 状态投影、GetTurn/ListTurns 联表和新消息活动 Run 防重入检查。
+- 索引仅包含 Manual Console 来源关联记录，不改变普通 Runtime Run 数据模型；提供对应 down migration。
+
+- Runtime 活跃判定按明确终态集合取反，而不是依赖固定活动状态 allowlist；新增但尚未分类的 Runtime 状态在 Console 中保守视为 RUNNING/活动，避免未来扩展状态时意外允许并行指令。
+
+- Agent Console 事件时间线现在对计划修订、Evidence/Finding 持久化、Task Retry、Agent Attempt 恢复和专家委派失败显示结构化摘要（修订/任务数、证据/漏洞/覆盖数量、尝试次数、恢复来源和错误信息），不再只有事件名称与时间。
+
+- 顶层 Agent 的不可重试失败现在也会在同一事务先写入 `AGENT_TASK_FAILED`（Task、Agent Run、错误码和摘要），再完成 Control Turn 的 `TURN_FAILED` 终态；不再只显示整轮失败而缺少具体失败 Agent 线索。
+
+- 事件摘要进一步覆盖 AI 动态重规划次数与剩余 Coverage、Agent 分派角色/领域、Agent 启动与完成统计、委派树取消范围，便于从统一时间线还原一次 Turn 的实际执行过程。
+
+- GitHub Actions Go 全量测试首次暴露 Migration Runner 测试仍硬编码 61 条迁移；当前分支已包含 000062–000065，实际嵌入迁移数为 65。已同步更新 `TestLoadEmbeddedMigrations` 期望值为 65；其余 Go 包在该次运行中通过。
+
+
+## Migration 000063 与历史 Conversation Cursor Schema 兼容性修复
+
+- Actions PostgreSQL 18 / API E2E 发现 `000023_add_conversation_event_sequence` 已创建 `control_turn_events.conversation_sequence_no`，后续 000063 再次无条件 ADD COLUMN，导致数据库迁移失败。
+- 000063 up 现使用 `ADD COLUMN IF NOT EXISTS`，仅为缺失游标补值并避开已有序号，约束与唯一索引均检测现存对象后再创建。
+- 000063 down 不再删除由 000023 创建并被运行时代码依赖的列，只回滚本迁移增加的约束/索引，避免降级破坏旧版 Conversation cursor。
+- 已从 Actions 日志确认 Go checks 与 Python protocol tests 通过；PostgreSQL migration 和依赖真实数据库迁移的 Web E2E 失败根因均为上述重复列，修复已推送，等待新一轮 Actions 验证。
+
+
+## Agent Console 取消执行的可审计工作摘要
+
+- 人工控制台发起 Runtime Run 取消时，在取消事务中先统计正在运行/待处理的 Agent Run、Task、Delegation、Agent Message、Tool Run 和 Approval，再级联停止工作。
+- 同一事务向 Control Turn 时间线写入 `AGENT_WORK_CANCELLED`，携带各类取消数量和原因，随后才写入最终 `TURN_CANCELLED`；普通非 Console Runtime Run 不增加 Control Turn 事件。
+- 更新 PostgreSQL 集成回归：将活动 Runtime Run 关联到真实 Control Turn，触发取消后验证 Agent Dispatch/Task/Agent 状态、租约清理、工作摘要事件和最终 Turn 事件。
+
+- 后续 Actions 暴露迁移集成测试仍将已应用迁移数量硬编码为 61；新增迁移后测试会误报失败。现改为通过 `Load(migrations.Files)` 获取当前嵌入迁移集，并断言数据库记录数与实际迁移集长度一致，保留重复执行幂等性与 `IsCurrent` 校验。
+- Web TypeScript 检查暴露 Agent Console 提交状态将 UUID key 过早宽化为普通 string；已将 pending submission key 类型收窄为 `Crypto.randomUUID()` 返回类型，保持 API 幂等键类型一致。
+
+- 根 Agent 不可重试失败触发 Runtime Run 整体中止时，现在也会在级联取消剩余 Agent/Task/Delegation/Message/Tool/Approval 前统计工作量，并向 Manual Console 写入 `AGENT_WORK_CANCELLED`，随后记录具体 `AGENT_TASK_FAILED` 与 `TURN_FAILED`；主动取消和失败传播两条终止路径的工作清理均可审计。
+
+
+## Manual Console 并发启动幂等性
+
+- StartManualConsoleRun 在并发请求中可能同时观察到尚无 Runtime Run；其中一个请求锁定 Control Turn 并完成 QUEUED Run 创建，另一个请求随后发现 Turn 已不再是 RECEIVED。此前后者会误报授权状态丢失，即使原请求已成功提交。
+- 现在遇到该状态变化时会重新按 `source_control_turn_id` 查询并锁定已提交 Runtime Run，返回原 Run；仅当重查仍无 Run 时才返回授权错误。
+- PostgreSQL 集成回归并发启动同一 HUMAN_MESSAGE Control Turn 两次，验证两次返回相同 Runtime Run ID，且数据库中该 Turn 只关联一条 Runtime Run。
+
+- CompleteTask 的未完成委派屏障不再用 Runtime 默认 `AGENT_DEPTH` 对递归查询截断；委派深度已在提议/接受时依据当前策略验证并写入关系，父 Agent 完成前必须检查整棵实际持久化子委派树。递归 CTE 增加 path 环检测，防止异常关系形成循环。
+
+- Web E2E 发现 Memory 关系测试使用非精确 `getByText("SUPERSEDES")`，同时命中说明文本、关系标签和来源摘要，Playwright strict mode 拒绝。现改为精确匹配 `SUPERSEDES · 有效`，保留对实际已建立关系标签的验证。
+
+
+## Agent 协作消息、检查点与委派终态事件闭环
+
+- Manual Console 来源的 Agent 间结构化消息在成功持久化后，同时写入 Runtime 事件和 Control Turn 事件，包含消息类型、发送/接收 Agent Run 与 Delegation 关联。
+- Agent 恢复检查点保存后同时写入 Control Turn 时间线，展示检查点编号、类型、Agent Run 和状态哈希引用。
+- 专家委派拒绝现在以事务方式更新状态并发布 `AGENT_DELEGATION_REJECTED`；显式委派终态接口以事务方式发布 Completed/Failed/Cancelled 结果；子 Agent Task 正常完成时也会在完成事务内追加 `AGENT_DELEGATION_COMPLETED`，包含父子 Task、角色、Finding/Coverage 数量和摘要。
+- Console 时间线增加协作消息、检查点和委派提议/接受/拒绝/完成的结构化详情。
+
+- 下一轮浏览器 E2E 继续暴露同一 Memory 关系测试的第二个非精确文本定位：`已移除` 同时匹配状态提示和关系记录。现改为精确断言 `SUPERSEDES · 已移除`，避免 strict mode 歧义。

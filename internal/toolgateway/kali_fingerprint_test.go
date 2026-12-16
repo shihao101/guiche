@@ -48,7 +48,7 @@ func fingerprintRequest() Request {
 		IncludedScopes: []TargetScope{{
 			TargetType: "DOMAIN", TargetValue: "example.test", NormalizedValue: "example.test",
 		}},
-		Parameters: map[string]any{"target": "attacker.invalid", "command": "id"},
+		Parameters: map[string]any{"target": "attacker.invalid", "command": "id", "ports": "80,443"},
 	}
 }
 
@@ -78,24 +78,31 @@ func TestKaliFingerprintUsesOnlyAuthorizedScopeTarget(t *testing.T) {
 	}
 }
 
-func TestKaliFingerprintAcceptsOnlyReviewedProfileIdentifiers(t *testing.T) {
+func TestKaliFingerprintPassesAISelectedTCPParameters(t *testing.T) {
 	executor := &fakeKaliExecutor{}
 	handler, _ := NewKaliTCPFingerprintHandler(executor)
 	request := fingerprintRequest()
-	request.Parameters = map[string]any{"profile": "tcp-top1000"}
+	request.Parameters = map[string]any{"ports":"22,80,443","service_detection":true,"timing_template":4,"max_retries":2,"host_timeout_seconds":180}
+	request.MaxDuration = 45 * time.Second
+	request.MaxOutputBytes = 4096
 	if _, err := handler.Execute(context.Background(), request); err != nil {
-		t.Fatalf("reviewed top-1000 profile should be accepted: %v", err)
+		t.Fatalf("valid AI-selected parameters rejected: %v", err)
 	}
-	if executor.input.Profile != "tcp-top1000" {
-		t.Fatalf("executor profile = %q", executor.input.Profile)
+	if executor.input.Ports != "22,80,443" || !executor.input.ServiceDetection ||
+		executor.input.TimingTemplate == nil || *executor.input.TimingTemplate != 4 ||
+		executor.input.MaxRetries == nil || *executor.input.MaxRetries != 2 ||
+		executor.input.HostTimeoutSeconds != 180 || executor.input.MaxDurationSeconds != 45 || executor.input.MaxOutputBytes != 4096 {
+		t.Fatalf("executor parameters mismatch: %#v", executor.input)
 	}
-	request.Parameters = map[string]any{"profile": "nmap -A"}
+	request.Parameters = map[string]any{"ports":"80;id"}
 	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("unreviewed command profile must be rejected: %v", err)
+		t.Fatalf("shell-like port expression must be rejected: %v", err)
 	}
-	if executor.calls != 1 {
-		t.Fatalf("executor calls = %d, want only the valid profile", executor.calls)
+	request.Parameters = map[string]any{"ports":"80","timing_template":6}
+	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("invalid timing template must be rejected: %v", err)
 	}
+	if executor.calls != 1 { t.Fatalf("executor calls = %d, want only the valid request", executor.calls) }
 }
 
 func TestKaliFingerprintRejectsUnmatchedOrMultipleTargets(t *testing.T) {

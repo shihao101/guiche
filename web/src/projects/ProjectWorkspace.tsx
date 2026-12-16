@@ -79,7 +79,7 @@ export function ProjectWorkspace({ view = "all" }: { view?: ProjectWorkspaceView
   const [engagementName, setEngagementName] = useState("");
   const [engagementDescription, setEngagementDescription] = useState("");
   const [authorizationID, setAuthorizationID] = useState("");
-  const [selectedDomains, setSelectedDomains] = useState<string[]>(["WEB", "API"]);
+  const [selectedDomains, setSelectedDomains] = useState<string[]>(domains.map(([key]) => key));
 
   const selectedProject = projects.find((item) => item.id === selectedProjectID) ?? null;
   const currentWorkspace = workspaces.find((item) => item.id === workspaceID);
@@ -516,7 +516,7 @@ export function ProjectWorkspace({ view = "all" }: { view?: ProjectWorkspaceView
             <textarea id="engagement-description" value={engagementDescription} onChange={(event) => setEngagementDescription(event.target.value)} maxLength={4000} rows={2} />
             <label htmlFor="engagement-authorization">授权记录 ID（可选）</label>
             <input id="engagement-authorization" value={authorizationID} onChange={(event) => setAuthorizationID(event.target.value)} placeholder="选择已审核且有效的授权记录 ID" />
-            <div className="project-domain-heading">测试领域（至少选择一项）</div>
+            <div className="project-domain-heading">评估领域（默认全部纳入，可按授权范围调整）</div>
             <div className="project-domain-grid">
               {domains.map(([key, label]) => (
                 <label key={key} className="project-domain-option">
@@ -525,7 +525,7 @@ export function ProjectWorkspace({ view = "all" }: { view?: ProjectWorkspaceView
                 </label>
               ))}
             </div>
-            <p className="project-modal-help">创建后状态为 DRAFT，不会自动开始测试。执行仍须完成授权、范围和 Policy 检查并由人工明确启动。</p>
+            <p className="project-modal-help">领域选择仅限定评估范围，不代表固定扫描流程。AI 将根据目标特征、证据和不确定性自主选择能力、工具与执行顺序。创建后状态为 DRAFT，不会自动开始测试；执行仍须完成授权、范围和 Policy 检查并由人工明确启动。</p>
             <div className="project-modal-actions">
               <button className="secondary-button" type="button" onClick={() => setEngagementFormOpen(false)}>取消</button>
               <button className="primary-button" type="submit" disabled={saving || !engagementName.trim() || selectedDomains.length === 0}>{saving ? "正在保存…" : "保存草稿"}</button>

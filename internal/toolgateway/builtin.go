@@ -82,14 +82,18 @@ func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool, kaliExecutors 
 		key     string
 		handler Handler
 	}{
-		{"builtin.web.passive_metadata", WebPassiveMetadataHandler{}},
+		{"builtin.web.passive_metadata", NewWebPassiveMetadataHandler()},
+		{"builtin.web.safe_endpoint_probe", NewWebSafeEndpointProbeHandler()},
 		{"builtin.web.well_known_resource_review", NewWebWellKnownResourceHandler()},
 		{"builtin.api.schema_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.api.safe_endpoint_probe", NewAPISafeEndpointProbeHandler()},
+		{"builtin.api.openapi_document_review", NewAPIOpenAPIDocumentReviewHandler()},
 		{"builtin.cloud.configuration_review", HandlerFunc(staticReview.Execute)},
+		{"builtin.cloud.public_resource_probe", NewCloudPublicResourceProbeHandler()},
 		{"builtin.mobile.static_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.mini_program.static_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.llm.application_review", HandlerFunc(staticReview.Execute)},
+		{"builtin.llm.safe_endpoint_probe", NewLLMSafeEndpointProbeHandler()},
 		{"builtin.evidence.analysis", HandlerFunc(staticReview.Execute)},
 		{"builtin.coverage.review", coverage},
 		{"builtin.report.draft", ReportDraftHandler{}},

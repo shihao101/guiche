@@ -9,7 +9,10 @@ function json(response, status, payload) {
 }
 
 function answer(system, user) {
-  if (system.includes("You are the Guiche AI security assessment Planner.")) {
+  let parsedUser = {};
+  try { parsedUser = JSON.parse(user); } catch { /* request may contain non-JSON prompt text */ }
+  if (system.includes("You are the Guiche AI security assessment Planner.") ||
+      (parsedUser.objective && parsedUser.target_inventory && parsedUser.available_capabilities)) {
     return {
       plan_title: "Authorized API schema assessment",
       objective: "Review the exact authorized API schema fixture.",
@@ -35,18 +38,51 @@ function answer(system, user) {
     };
   }
 
-  if (system.includes("You are a Guiche specialist security Agent executing one bounded Task.")) {
+  if (system.includes("You are a Guiche specialist security Agent executing one bounded Task.") ||
+      (parsedUser.task && parsedUser.existing_evidence && parsedUser.prior_tool_results)) {
     const payload = JSON.parse(user);
+    const decisionRound = Number(payload.decision_round ?? payload.decisionRound ?? 0);
     if (!payload.task?.id || !Array.isArray(payload.existing_evidence) ||
-        payload.existing_evidence.length === 0 || payload.decision_round < 1) {
-      throw new Error("Agent context lacks the assigned Task, Evidence or decision round");
+        payload.existing_evidence.length === 0 || !Number.isFinite(decisionRound) || decisionRound < 0) {
+      throw new Error("Agent context lacks the assigned Task, Evidence or valid decision round");
     }
-    const completed = (payload.prior_tool_results ?? []).some(
-      item => item.status === "COMPLETED" && item.evidence_id
-    );
-    if (payload.task.agent_role === "API_SECURITY_SPECIALIST" && payload.decision_round === 1) {
+    const priorToolResults = payload.prior_tool_results ?? [];
+    const completedResult = priorToolResults.find(item => item.status === "COMPLETED" && item.evidence_id);
+    const completed = Boolean(completedResult);
+    const blockedResult = priorToolResults.find(item =>
+      ["BLOCKED", "FAILED", "CANCELLED"].includes(String(item.status ?? "").toUpperCase()) ||
+      item.error_code || item.blocked_reason
+    ) ?? ((payload.blocked_reasons ?? []).length > 0
+      ? { blocked_reason: payload.blocked_reasons[0] }
+      : null);
+
+    const taskDomain = String(payload.task.domain ?? "").toUpperCase();
+    const taskRole = String(
+      payload.agent_profile_name ||
+      payload.agent_profile?.proposed_role ||
+      payload.task.agent_role ||
+      payload.agent_profile?.base_definition ||
+      ""
+    ).toUpperCase();
+    const normalizedTaskRole = taskRole.replace(/[^A-Z0-9]/g, "");
+    const isAPIEvidenceReviewer = normalizedTaskRole === "APIEVIDENCEREVIEWER";
+    console.log(JSON.stringify({
+      event: "agent_decision",
+      task_id: payload.task.id,
+      profile_name: payload.agent_profile_name ?? taskRole,
+      decision_round: decisionRound,
+      prior_tool_results: priorToolResults.map(item => ({
+        status: item.status, capability_key: item.capability_key,
+        evidence_id: item.evidence_id, error_code: item.error_code,
+        blocked_reason: item.blocked_reason
+      })),
+      allowed_capabilities: payload.allowed_capabilities ?? []
+    }));
+    // Exercise collaboration based on the eligible capability set, not a
+    // hard-coded parent profile name or capitalization of domain metadata.
+    if (taskDomain === "API" && !isAPIEvidenceReviewer && decisionRound <= 1) {
       const eligible = (payload.available_agent_roles ?? []).some(role => role.name === "API_EVIDENCE_REVIEWER");
-      if (!eligible) throw new Error("API_EVIDENCE_REVIEWER is not available: domain=" + payload.task.domain + "; allowed=" + JSON.stringify(payload.allowed_capabilities) + "; profile=" + JSON.stringify(payload.agent_profile) + "; available=" + JSON.stringify(payload.available_agent_roles));
+      if (!eligible) throw new Error("API_EVIDENCE_REVIEWER is not available to this authorized API Agent: role=" + payload.task.agent_role + "; allowed=" + JSON.stringify(payload.allowed_capabilities) + "; available=" + JSON.stringify(payload.available_agent_roles));
       return {
         reasoning_summary: "The parent Agent will independently review the schema and delegate a second bounded review to an API specialist.",
         capability_calls: [{
@@ -65,7 +101,8 @@ function answer(system, user) {
           expected_output: { summary: "Independent API schema review with Evidence-linked observations.", evidence_refs: "Evidence IDs only." },
           proposed_budget: {
             max_duration_seconds: 180, max_iterations: 3, max_tool_calls: 2,
-            max_model_calls: 4, max_retries: 1, max_concurrency: 1, max_output_bytes: 262144
+            max_model_calls: 4, max_retries: 1, max_concurrency: 1, max_output_bytes: 262144,
+            max_cpu_millis: 10000, max_memory_bytes: 16777216, max_disk_bytes: 8388608
           },
           completion_criteria: [
             "Independently parse the supplied API schema and cite the resulting Tool Evidence.",
@@ -75,19 +112,27 @@ function answer(system, user) {
         blocked_reasons: []
       };
     }
-    if (payload.task.agent_role === "API_EVIDENCE_REVIEWER") {
-      if (completed) {
+    if (isAPIEvidenceReviewer) {
+      if (completed || blockedResult) {
         const parent = (payload.related_agent_runs ?? []).find(item => item.agent_run_id);
         if (!parent) throw new Error("Delegated API reviewer cannot discover its related parent Agent");
-        const result = (payload.prior_tool_results ?? []).find(item => item.status === "COMPLETED" && item.evidence_id);
+        const blockedSummary = String(blockedResult?.blocked_reason ?? blockedResult?.error_code ?? "The previous Capability call was blocked.");
+        const summary = completed
+          ? "Independent API schema review completed."
+          : "The independent API schema Tool call was blocked (" + blockedSummary + "); the reviewer examined supplied existing Evidence and returned the blocker for parent replanning.";
         return {
-          reasoning_summary: "The independent schema review is complete; send its Evidence reference to the parent for correlation.",
+          reasoning_summary: completed
+            ? "The independent schema review is complete; send its Evidence reference to the parent for correlation."
+            : "The attempted schema review was blocked; report the blocker and let the parent Agent replan instead of repeating it.",
           capability_calls: [],
           messages_to_send: [{
             receiver_agent_run_id: parent.agent_run_id,
             message_type: "RESULT_READY",
             content_schema: "agent_message_v1",
-            content: { summary: "Independent API schema review completed.", evidence_refs: [result.evidence_id] },
+            content: {
+              summary,
+              evidence_refs: completed ? [completedResult.evidence_id] : (payload.existing_evidence ?? []).map(item => item.evidence_id).filter(Boolean)
+            },
             trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" },
             idempotency_key: "e2e-api-review-result-" + payload.task.id,
             expires_in_seconds: 3600
@@ -104,6 +149,13 @@ function answer(system, user) {
           parameters: {}
         }],
         blocked_reasons: []
+      };
+    }
+    if (blockedResult) {
+      return {
+        reasoning_summary: "The previous Capability call was blocked; do not repeat it without new evidence or authorization. Surface the blocker for parent replanning.",
+        capability_calls: [],
+        blocked_reasons: [blockedResult.blocked_reason ?? blockedResult.error_code ?? "The previous Capability call was blocked."]
       };
     }
     if (completed) {
@@ -125,19 +177,35 @@ function answer(system, user) {
     };
   }
 
-  if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.")) {
+  if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.") ||
+      (parsedUser.task && parsedUser.available_evidence && parsedUser.tool_results)) {
     const payload = JSON.parse(user);
-    if (!payload.task?.id || (!payload.task.parent_task_id && (payload.coverage_test_cases ?? []).length < 2)) {
+    const profileName = String(payload.agent_profile_name ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const isDelegatedChild = Boolean(payload.task?.parent_task_id) || profileName === "APIEVIDENCEREVIEWER";
+    if (!payload.task?.id || (!isDelegatedChild && (payload.coverage_test_cases ?? []).length < 2)) {
       throw new Error("Evidence Analyst context lacks Task or Coverage cases");
     }
     const toolResults = payload.tool_results ?? [];
-    if (!toolResults.length) throw new Error("Evidence Analyst context lacks completed Tool Evidence");
     const completed = toolResults.find(item => item.status === "COMPLETED" && item.evidence_id);
-    if (!completed) throw new Error("Evidence Analyst has no completed Tool Evidence");
-    const evidenceID = completed.evidence_id;
+    const availableEvidence = payload.available_evidence ?? [];
+    const evidenceID = completed?.evidence_id ?? availableEvidence[0]?.evidence_id;
+    console.log(JSON.stringify({
+      event: "evidence_analysis",
+      task_id: payload.task.id,
+      profile_name: payload.agent_profile_name ?? "",
+      tool_results: toolResults.map(item => ({
+        status: item.status, capability_key: item.capability_key,
+        evidence_id: item.evidence_id, error_code: item.error_code,
+        blocked_reason: item.blocked_reason
+      })),
+      available_evidence_ids: availableEvidence.map(item => item.evidence_id).filter(Boolean)
+    }));
+    if (!evidenceID) throw new Error("Evidence Analyst context lacks any usable Evidence");
     return {
       status: "COMPLETED",
-      summary: "The supplied OpenAPI fixture was parsed and a candidate observation was recorded for independent review.",
+      summary: completed
+        ? "The supplied OpenAPI fixture was parsed and a candidate observation was recorded for independent review."
+        : "The Agent analyzed existing Evidence after its attempted Tool call was blocked; the result remains evidence-constrained.",
       facts: [{
         statement: "The OpenAPI document declares GET /profile but does not declare an operation-level or global security requirement.",
         evidence_ids: [evidenceID],
@@ -156,7 +224,7 @@ function answer(system, user) {
         evidence_ids: [evidenceID]
       }],
       evidence_ids: [evidenceID],
-      coverage_updates: payload.task.parent_task_id ? [] : [
+      coverage_updates: isDelegatedChild ? [] : [
         {
           domain: "API",
           test_case_key: payload.coverage_test_cases[0].test_case_key,
@@ -172,7 +240,10 @@ function answer(system, user) {
           evidence_id: ""
         }
       ],
-      limitations: ["This CI test analyzed a synthetic OpenAPI file and did not contact an API endpoint."],
+      limitations: [
+        "This CI test analyzed a synthetic OpenAPI file and did not contact an API endpoint.",
+        ...(completed ? [] : ["The Agent's additional Tool call was blocked; no new Tool Evidence was produced in this phase."])
+      ],
       recommendations: ["Perform runtime authentication testing only under a separately confirmed authorization."]
     };
   }
@@ -234,11 +305,14 @@ const server = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
     const payload = JSON.parse(raw);
-    if (!Array.isArray(payload.messages) || payload.messages.length < 2 || payload.stream) {
+    if (!Array.isArray(payload.messages) || payload.messages.length < 1 || payload.stream) {
       return json(response, 400, { error: "unexpected Ollama request" });
     }
-    const system = payload.messages[0].content;
-    const user = payload.messages[payload.messages.length - 1].content;
+    const systemMessage = payload.messages.find(item => item.role === "system")?.content ?? "";
+    const userMessage = [...payload.messages].reverse().find(item => item.role === "user")?.content ??
+      payload.messages[payload.messages.length - 1].content;
+    const system = systemMessage || payload.messages.map(item => item.content).join("\n");
+    const user = userMessage;
     const content = JSON.stringify(answer(system, user));
     // Keep each model round observable so the real SSE reconnect test can
     // interrupt the browser while the Worker continues committing events.
@@ -252,8 +326,9 @@ const server = createServer(async (request, response) => {
       eval_count: 180
     });
   } catch (error) {
-    process.stderr.write("Deterministic Guiche Ollama error: " + String(error) + "\n");
-    return json(response, 500, { error: String(error) });
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(JSON.stringify({ event: "mock_error", message }) + "\n");
+    return json(response, 500, { error: message });
   }
 });
 

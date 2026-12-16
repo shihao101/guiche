@@ -17,10 +17,10 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 	if proposal == nil {
 		return nil
 	}
-	if len(proposal.ProposedRole) < 3 || len(proposal.ProposedRole) > 80 ||
-		len(proposal.Objective) < 8 || len(proposal.Objective) > 1200 ||
-		len(proposal.InputRequirements) == 0 || len(proposal.InputRequirements) > 12 ||
-		len(proposal.RequiredCapabilities) == 0 || len(proposal.RequiredCapabilities) > 12 {
+	if len(proposal.ProposedRole) < 3 ||
+		len(proposal.Objective) < 8 ||
+		len(proposal.InputRequirements) == 0 ||
+		len(proposal.RequiredCapabilities) == 0 {
 		return errInvalidAgentCreationProposal
 	}
 	if strings.TrimSpace(proposal.ProposedRole) != proposal.ProposedRole ||
@@ -70,7 +70,7 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 	seenInputs := make(map[string]struct{}, len(proposal.InputRequirements))
 	for _, requirement := range proposal.InputRequirements {
 		value := strings.TrimSpace(requirement)
-		if value == "" || value != requirement || len(value) > 240 {
+		if value == "" || value != requirement {
 			return errInvalidAgentCreationProposal
 		}
 		if _, duplicate := seenInputs[value]; duplicate {
@@ -80,22 +80,9 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 	}
 
 	for key, requested := range proposal.BudgetDefaults {
-		baseLimit, exists := base.BudgetDefaults[key]
-		if !exists || requested < 0 || requested > baseLimit {
-			return fmt.Errorf("%w: dynamic profile budget exceeds its base Definition", errInvalidAgentCreationProposal)
+		if !isDynamicAgentProfileBudgetKey(key) || requested < 0 {
+			return fmt.Errorf("%w: dynamic profile contains an unknown or negative resource budget", errInvalidAgentCreationProposal)
 		}
-		if key == "max_model_calls" && requested < 2 {
-			return fmt.Errorf("%w: the current Agent execution path requires one planning and one analysis call", errInvalidAgentCreationProposal)
-		}
-		if key == "max_duration_seconds" && requested == 0 {
-			return fmt.Errorf("%w: an Agent duration budget must be positive", errInvalidAgentCreationProposal)
-		}
-		if key == "max_output_bytes" && requested == 0 {
-			return fmt.Errorf("%w: an Agent output budget must be positive", errInvalidAgentCreationProposal)
-		}
-	}
-	if len(proposal.BudgetDefaults) > len(base.BudgetDefaults) {
-		return errInvalidAgentCreationProposal
 	}
 	for _, r := range []rune(proposal.ProposedRole) {
 		if unicode.IsControl(r) {
@@ -103,6 +90,19 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 		}
 	}
 	return nil
+}
+
+
+func isDynamicAgentProfileBudgetKey(key string) bool {
+	switch key {
+	case "max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls",
+		"max_retries", "max_concurrency", "max_output_bytes", "max_cpu_millis",
+		"max_memory_bytes", "max_disk_bytes", "max_model_tokens_per_call",
+		"max_plan_output_tokens", "max_analysis_output_tokens":
+		return true
+	default:
+		return false
+	}
 }
 
 func dynamicAgentProfileIdentity(runID, taskID string, proposal AgentCreationProposal) (name, creationKey string, err error) {

@@ -11,7 +11,6 @@ import (
 )
 
 const findingJudgePromptVersion = "finding-judge-v1"
-const maxFindingJudgeEvidence = 12
 
 type findingJudgeResponse struct {
 	Judgments []findingJudgeDecision `json:"judgments"`
@@ -46,9 +45,6 @@ func (w *AgentTaskWorker) judgeFindings(
 	if len(candidates) == 0 {
 		return candidates, "", nil
 	}
-	if len(candidates) > 40 {
-		return nil, "", errors.New("Finding Judge candidate count exceeds the V1.0 limit")
-	}
 	if strings.TrimSpace(model.ModelID) == "" {
 		return nil, "", errors.New("Finding Judge model selection did not include a persistent model ID")
 	}
@@ -68,8 +64,8 @@ func (w *AgentTaskWorker) judgeFindings(
 			evidenceIDs = append(evidenceIDs, id)
 		}
 	}
-	if len(evidenceIDs) == 0 || len(evidenceIDs) > maxFindingJudgeEvidence {
-		return nil, "", fmt.Errorf("Finding Judge requires between 1 and %d unique Evidence records; received %d", maxFindingJudgeEvidence, len(evidenceIDs))
+	if len(evidenceIDs) == 0 {
+		return nil, "", errors.New("Finding Judge requires at least one Evidence record")
 	}
 
 	evidenceContext := make([]findingJudgeEvidence, 0, len(evidenceIDs))
@@ -88,11 +84,7 @@ func (w *AgentTaskWorker) judgeFindings(
 		if strings.HasPrefix(strings.ToLower(record.ContentType), "text/") ||
 			strings.Contains(strings.ToLower(record.ContentType), "json") ||
 			strings.Contains(strings.ToLower(record.ContentType), "xml") {
-			item.Excerpt = safeSummary(string(content))
-			if len([]rune(item.Excerpt)) > 1800 {
-				runes := []rune(item.Excerpt)
-				item.Excerpt = string(runes[:1800]) + "…"
-			}
+			item.Excerpt = string(content)
 		}
 		evidenceContext = append(evidenceContext, item)
 	}
@@ -105,7 +97,7 @@ func (w *AgentTaskWorker) judgeFindings(
 	if err != nil {
 		return nil, "", err
 	}
-	reservation, err := w.reserveModelBudget(ctx, lease, "finding-judge", 1, 8000)
+	reservation, err := w.reserveModelBudget(ctx, lease, "finding-judge", 1, task.AgentBudget.MaxModelTokensPerCall)
 	if err != nil {
 		return nil, "", fmt.Errorf("reserve independent Finding Judge budget: %w", err)
 	}
@@ -120,7 +112,7 @@ func (w *AgentTaskWorker) judgeFindings(
 	}
 
 	var decoded findingJudgeResponse
-	if err := decodeStrictJSON(response.Content, &decoded, 1<<20); err != nil {
+	if err := decodeStrictJSON(response.Content, &decoded, 0); err != nil {
 		return nil, response.InvocationID, fmt.Errorf("decode independent Finding Judge response: %w", err)
 	}
 	if err := validateFindingJudgeResponse(candidates, decoded); err != nil {
@@ -224,7 +216,7 @@ func buildFindingJudgeRequest(
 			{Role: "system", Content: system},
 			{Role: "user", Content: string(encoded)},
 		},
-		MaxOutputTokens: 4000,
+		MaxOutputTokens: int(task.AgentBudget.MaxAnalysisOutputTokens),
 		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
 	}, nil
 }
@@ -245,7 +237,7 @@ func validateFindingJudgeResponse(candidates []FindingCandidate, response findin
 		if item.Decision != "CONFIRMED" && item.Decision != "REJECTED" && item.Decision != "NEEDS_REVIEW" {
 			return errors.New("Finding Judge returned an unsupported decision")
 		}
-		if strings.TrimSpace(item.Reasoning) == "" || len(item.Reasoning) > 4000 {
+		if strings.TrimSpace(item.Reasoning) == "" {
 			return errors.New("Finding Judge reasoning is empty or too long")
 		}
 		if !validFindingSeverity(item.Severity) || !validFindingConfidence(item.Confidence) {
@@ -255,7 +247,7 @@ func validateFindingJudgeResponse(candidates []FindingCandidate, response findin
 		for _, id := range candidates[item.CandidateIndex].EvidenceIDs {
 			candidateEvidence[strings.TrimSpace(id)] = struct{}{}
 		}
-		if len(item.EvidenceIDs) == 0 || len(item.EvidenceIDs) > 20 {
+		if len(item.EvidenceIDs) == 0 {
 			return errors.New("Finding Judge must cite one or more candidate Evidence IDs")
 		}
 		seenEvidence := make(map[string]struct{}, len(item.EvidenceIDs))

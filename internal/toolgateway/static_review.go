@@ -139,17 +139,15 @@ func reviewEvidence(record evidence.Record, content []byte, capability string) (
 	case "evidence.analysis":
 		return map[string]any{
 			"status": "TEXT_EXTRACTED", "content_type": record.ContentType,
-			"size_bytes": len(content), "text_excerpt": safeExcerpt(string(content), 7000),
+			"size_bytes": len(content), "text_excerpt": string(content),
 		}, nil
 	default:
 		return nil, errors.New("unsupported static evidence capability")
 	}
 }
 
-const maxAPISchemaBytes = 5 << 20
-
 func reviewAPISchema(content []byte) (map[string]any, error) {
-	if len(content) == 0 || len(content) > maxAPISchemaBytes {
+	if len(content) == 0 {
 		return nil, errors.New("OpenAPI or Swagger document is empty or exceeds the 5 MiB limit")
 	}
 	document, err := decodeAPISchemaDocument(content)
@@ -268,12 +266,12 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 		"api_version": nestedString(document, "info", "version"),
 		"path_count": len(paths),
 		"operation_count": len(operations),
-		"operations": operations[:min(len(operations), 120)],
-		"operations_without_declared_security": withoutSecurity[:min(len(withoutSecurity), 120)],
-		"operations_allowing_anonymous_access": anonymousAccess[:min(len(anonymousAccess), 120)],
+		"operations": operations,
+		"operations_without_declared_security": withoutSecurity,
+		"operations_allowing_anonymous_access": anonymousAccess,
 		"security_scheme_count": len(securitySchemes),
 		"security_observation_count": len(securityObservations),
-		"security_observations": securityObservations[:min(len(securityObservations), 200)],
+		"security_observations": securityObservations,
 	}, nil
 }
 
@@ -323,7 +321,7 @@ func securityEnforcesAuthentication(value any) bool {
 }
 
 func reviewCloudConfiguration(content []byte) (map[string]any, error) {
-	documents, err := decodeStructuredDocuments(content, 100, 5<<20)
+	documents, err := decodeStructuredDocuments(content, 0, 0)
 	if err != nil { return nil, err }
 	warnings := make([]map[string]string, 0)
 	walkJSON(documents, "", func(path string, key string, value any) {
@@ -442,13 +440,13 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 		"status": "CONFIGURATION_PARSED",
 		"document_count": len(documents),
 		"observation_count": len(warnings),
-		"observations": warnings[:min(len(warnings), 300)],
+		"observations": warnings,
 		"note": "These are static configuration observations, not confirmed exploitable vulnerabilities.",
 	}, nil
 }
 
 func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]any, error) {
-	if len(content) == 0 || len(content) > maxBytes {
+	if len(content) == 0 || (maxBytes > 0 && len(content) > maxBytes) {
 		return nil, fmt.Errorf("structured configuration is empty or exceeds the %d byte limit", maxBytes)
 	}
 	var jsonDocument any
@@ -470,7 +468,7 @@ func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]an
 			return nil, errors.New("YAML document root must be an object or array")
 		}
 		documents = append(documents, document)
-		if len(documents) > maxDocuments {
+		if maxDocuments > 0 && len(documents) > maxDocuments {
 			return nil, fmt.Errorf("configuration exceeds the %d YAML document limit", maxDocuments)
 		}
 	}
@@ -516,17 +514,16 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	securityObservations := make([]map[string]string, 0)
 	manifestFormat, iosPlistFormat, networkConfigFormat := "NOT_FOUND", "NOT_FOUND", "NOT_FOUND"
 	manifestMetadata := map[string]any{}
+	privacyManifestMetadata := map[string]any{"status": "NOT_FOUND"}
 	entitlementFilesRead := 0
 	metadataEntriesRead, metadataEntriesSkipped := 0, 0
 	metadataBytesRead := int64(0)
 	readMetadata := func(file *zip.File) ([]byte, error) {
-		if metadataEntriesRead >= 16 || metadataBytesRead >= 4<<20 ||
-			file == nil || file.UncompressedSize64 > 1<<20 ||
-			file.UncompressedSize64 > uint64((4<<20)-metadataBytesRead) {
+		if file == nil {
 			metadataEntriesSkipped++
-			return nil, errors.New("mobile metadata archive read budget exceeded")
+			return nil, errors.New("mobile metadata entry is unavailable")
 		}
-		raw, err := readMobileArchiveEntry(file, 1<<20)
+		raw, err := readMobileArchiveEntry(file, 0)
 		if err != nil {
 			metadataEntriesSkipped++
 			return nil, err
@@ -537,16 +534,17 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	}
 	for _, file := range archive.File {
 		name := filepath.ToSlash(file.Name)
-		if len(entries) < 2000 { entries = append(entries, name) }
+		entries = append(entries, name)
 		lower := strings.ToLower(name)
 		for _, key := range []string{"androidmanifest.xml", "classes.dex", "network_security_config", "embedded.mobileprovision", "payload/", "privacyinfo.xcprivacy", ".entitlements"} {
 			if strings.Contains(lower, key) { signals[key] = true }
 		}
 		base := strings.ToLower(filepath.Base(name))
-		if base == "androidmanifest.xml" || base == "info.plist" {
+		if base == "androidmanifest.xml" || base == "info.plist" || base == "privacyinfo.xcprivacy" {
 			raw, readErr := readMetadata(file)
 			if readErr == nil {
-				if base == "androidmanifest.xml" {
+				switch base {
+				case "androidmanifest.xml":
 					manifestMetadata = extractAndroidManifestMetadata(raw)
 					manifestFormat = "BINARY_OR_UNSUPPORTED"
 					if observations, ok := inspectAndroidManifestXML(raw); ok {
@@ -556,12 +554,19 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 						manifestFormat = "BINARY_XML"
 						securityObservations = append(securityObservations, observations...)
 					}
-				} else {
+				case "info.plist":
 					observations, format, ok := inspectIOSPropertyList(raw, false)
 					if ok {
 						iosPlistFormat = format
 						if manifestFormat == "NOT_FOUND" { manifestFormat = format + "_PLIST" }
 						securityObservations = append(securityObservations, observations...)
+					}
+				case "privacyinfo.xcprivacy":
+					var privacyObservations []map[string]string
+					var parsedPrivacyManifest bool
+					privacyManifestMetadata, privacyObservations, parsedPrivacyManifest = inspectIOSPrivacyManifest(raw)
+					if parsedPrivacyManifest {
+						securityObservations = append(securityObservations, privacyObservations...)
 					}
 				}
 			}
@@ -591,15 +596,14 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	return map[string]any{
 		"status": "PACKAGE_INDEXED", "entry_count": len(archive.File),
 		"static_markers": signals, "entry_names": entries,
-		"manifest_format": manifestFormat, "manifest_metadata": manifestMetadata, "ios_plist_format": iosPlistFormat, "network_security_config_format": networkConfigFormat,
+		"manifest_format": manifestFormat, "manifest_metadata": manifestMetadata, "ios_plist_format": iosPlistFormat,
+		"ios_privacy_manifest": privacyManifestMetadata, "network_security_config_format": networkConfigFormat,
 		"entitlement_files_read": entitlementFilesRead,
 		"metadata_entries_read": metadataEntriesRead, "metadata_entries_skipped": metadataEntriesSkipped,
 		"metadata_bytes_read": metadataBytesRead,
-		"security_observations": securityObservations[:min(len(securityObservations), 200)],
+		"security_observations": securityObservations,
 		"limitations": []string{
-			"Android binary XML is decoded through a bounded parser; XML and binary iOS property lists are parsed within the metadata read budget.",
-			"Mobile archive metadata extraction is capped at 16 matching entries and 4 MiB aggregate uncompressed bytes; any skipped metadata remains unreviewed.",
-			"Only bounded Android XML manifest/network metadata and iOS Info.plist/Entitlements property-list metadata are inspected.",
+			"Only Android XML manifest/network metadata and iOS Info.plist, Entitlements and PrivacyInfo.xcprivacy property-list metadata are inspected.",
 			"No device/emulator execution, dynamic instrumentation, certificate pinning bypass or runtime network testing was performed.",
 		},
 	}, nil
@@ -608,12 +612,17 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 // readMobileArchiveEntry reads only small metadata entries. Large or malformed
 // archive members are skipped rather than expanded into unbounded memory.
 func readMobileArchiveEntry(file *zip.File, limit int64) ([]byte, error) {
-	if file == nil || file.UncompressedSize64 > uint64(limit) { return nil, errors.New("mobile metadata entry exceeds size limit") }
+	if file == nil || (limit > 0 && file.UncompressedSize64 > uint64(limit)) {
+		return nil, errors.New("mobile archive entry is unavailable or exceeds its configured limit")
+	}
 	reader, err := file.Open()
 	if err != nil { return nil, err }
 	defer reader.Close()
+	if limit <= 0 {
+		return io.ReadAll(reader)
+	}
 	raw, err := io.ReadAll(io.LimitReader(reader, limit+1))
-	if err != nil || int64(len(raw)) > limit { return nil, errors.New("mobile metadata entry is unreadable or oversized") }
+	if err != nil || int64(len(raw)) > limit { return nil, errors.New("mobile archive entry is unreadable or exceeds its configured limit") }
 	return raw, nil
 }
 
@@ -664,15 +673,15 @@ func decodeAndroidBinaryManifest(raw []byte) (decoded []byte, ok bool) {
 			ok = false
 		}
 	}()
-	if len(raw) == 0 || len(raw) > 1<<20 {
+	if len(raw) == 0 {
 		return nil, false
 	}
 	file, err := androidbinary.NewXMLFile(bytes.NewReader(raw))
 	if err != nil || file == nil {
 		return nil, false
 	}
-	decoded, err = io.ReadAll(io.LimitReader(file.Reader(), (1<<20)+1))
-	if err != nil || len(decoded) == 0 || len(decoded) > 1<<20 {
+	decoded, err = io.ReadAll(file.Reader())
+	if err != nil || len(decoded) == 0 {
 		return nil, false
 	}
 	return decoded, true
@@ -779,6 +788,37 @@ func inspectAndroidNetworkSecurityConfigXML(raw []byte) ([]map[string]string, bo
 	return observations, parsedRoot
 }
 
+
+// inspectIOSPrivacyManifest summarizes Apple's PrivacyInfo.xcprivacy declarations.
+// It deliberately reports category counts rather than collecting declared data values.
+func inspectIOSPrivacyManifest(raw []byte) (map[string]any, []map[string]string, bool) {
+	var root map[string]interface{}
+	format, err := plist.Unmarshal(raw, &root)
+	if err != nil || root == nil {
+		return map[string]any{"status": "UNSUPPORTED"}, nil, false
+	}
+	tracking := root["NSPrivacyTracking"] == true
+	trackingDomains, _ := root["NSPrivacyTrackingDomains"].([]interface{})
+	collectedData, _ := root["NSPrivacyCollectedDataTypes"].([]interface{})
+	accessedAPIs, _ := root["NSPrivacyAccessedAPITypes"].([]interface{})
+	observations := make([]map[string]string, 0, 1)
+	if tracking && len(trackingDomains) == 0 {
+		observations = append(observations, map[string]string{
+			"code": "IOS_PRIVACY_TRACKING_WITHOUT_DOMAINS",
+			"path": "NSPrivacyTracking/NSPrivacyTrackingDomains",
+			"observation": "The privacy manifest declares tracking but no tracking domains; verify the declaration against actual SDK and application behavior.",
+		})
+	}
+	return map[string]any{
+		"status": "PARSED",
+		"format": plist.FormatNames[format],
+		"tracking_declared": tracking,
+		"tracking_domain_count": len(trackingDomains),
+		"collected_data_type_count": len(collectedData),
+		"accessed_api_category_count": len(accessedAPIs),
+	}, observations, true
+}
+
 func inspectIOSPropertyList(raw []byte, entitlements bool) ([]map[string]string, string, bool) {
 	var root map[string]interface{}
 	format, err := plist.Unmarshal(raw, &root)
@@ -857,12 +897,7 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	if archiveErr == nil {
 		for _, file := range archive.File {
 			if !isMiniProgramSourceFile(file.Name) { continue }
-			if sourceFilesRead >= 200 || file.UncompressedSize64 > 1<<20 ||
-				file.UncompressedSize64 > uint64((5<<20)-sourceBytesRead) {
-				sourceFilesSkipped++
-				continue
-			}
-			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			raw, readErr := readMobileArchiveEntry(file, 0)
 			if readErr != nil {
 				sourceFilesSkipped++
 				continue
@@ -889,7 +924,7 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 			base := strings.ToLower(filepath.Base(file.Name))
 			if base != "app.json" && base != "project.config.json" && base != "project.private.config.json" { continue }
 			if existing, ok := configPaths[base]; ok && len(existing) <= len(file.Name) { continue }
-			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			raw, readErr := readMobileArchiveEntry(file, 0)
 			if readErr != nil { continue }
 			var config map[string]any
 			if json.Unmarshal(raw, &config) != nil { continue }
@@ -952,27 +987,27 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	})
 	return map[string]any{
 		"status": "MINI_PROGRAM_CONFIG_PARSED",
-		"page_count": len(pages), "pages": pages[:min(len(pages), 100)],
+		"page_count": len(pages), "pages": pages,
 		"subpackages_present": subPackages != nil,
 		"request_domain_declarations": requestDomains,
 		"url_check_disabled": hasURLCheck && !urlCheck,
 		"debug_enabled": debugEnabled,
 		"isolate_context_disabled": isolateContextDisabled,
-		"private_api_declarations": privateAPIs[:min(len(privateAPIs), 100)],
+		"private_api_declarations": privateAPIs,
 		"permission_declaration_count": len(permissions),
-		"permission_names": permissionNames[:min(len(permissionNames), 100)],
+		"permission_names": permissionNames,
 		"config_files": configFiles,
 		"source_files_read": sourceFilesRead,
 		"source_files_skipped": sourceFilesSkipped,
 		"source_bytes_read": sourceBytesRead,
 		"source_observation_count": len(sourceObservations),
-		"source_observations": sourceObservations[:min(len(sourceObservations), 200)],
+		"source_observations": sourceObservations,
 		"security_observation_count": len(observations),
-		"security_observations": observations[:min(len(observations), 100)],
+		"security_observations": observations,
 		"limitations": []string{
 			"Project and private project settings are development-time configuration; production platform-side request-domain allowlists are not included in supplied files.",
 			"Static configuration observations do not establish runtime exploitability or production release settings.",
-			"Source analysis is capped at 200 matching files, 1 MiB per file and 5 MiB aggregate uncompressed bytes; skipped files remain unreviewed. Credential-like literal values are never emitted.",
+			"Credential-like literal values are never emitted.",
 		},
 		"source_evidence": record.ID,
 	}, nil
@@ -1004,8 +1039,6 @@ func inspectMiniProgramSource(name string, content []byte) []map[string]string {
 }
 
 
-const maxLLMConfigBytes = 5 << 20
-
 var (
 	llmSecretLiteralPattern = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|app[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|password|client[_-]?secret)["']?\s*[:=]\s*["']?)[^"'\s,;}\]]{8,}`)
 	llmBearerLiteralPattern = regexp.MustCompile(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/-]{12,}`)
@@ -1021,10 +1054,10 @@ func redactLLMSecretLiterals(value string) string {
 }
 
 func reviewLLMConfiguration(content []byte) (map[string]any, error) {
-	if len(content) == 0 || len(content) > maxLLMConfigBytes {
-		return nil, errors.New("LLM application configuration is empty or exceeds the 5 MiB limit")
+	if len(content) == 0 {
+		return nil, errors.New("LLM application configuration is empty")
 	}
-	documents, err := decodeStructuredDocuments(content, 1, maxLLMConfigBytes)
+	documents, err := decodeStructuredDocuments(content, 0, 0)
 	if err != nil { return nil, err }
 	if len(documents) != 1 {
 		return nil, errors.New("LLM application configuration must contain exactly one JSON/YAML document")
@@ -1067,7 +1100,7 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 				if category != "" {
 					toolObservations = append(toolObservations, map[string]string{
 						"category": category,
-						"path": safeExcerpt(path, 512),
+						"path": path,
 						"observation": "Tool configuration declares a capability with potentially broad execution or data-access impact; review exact schema, caller authorization, isolation, confirmation and audit controls.",
 					})
 				}
@@ -1092,11 +1125,11 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 		"system_prompt_trust_classification": "UNTRUSTED_CONFIGURATION_DATA",
 		"tool_configuration_present": tools != nil,
 		"tool_surface_observation_count": len(toolObservations),
-		"tool_surface_observations": toolObservations[:min(len(toolObservations), 100)],
+		"tool_surface_observations": toolObservations,
 		"guardrail_configuration_present": guardrails != nil,
 		"observations": observations,
 		"endpoint_transport_observation": endpointTransportObservation,
-		"prompt_excerpt": safeExcerpt(redactedPrompt, 1200),
+		"prompt_excerpt": redactedPrompt,
 		"prompt_excerpt_redacted": redactedPrompt != prompt,
 		"note": "Prompt, tool and guardrail observations describe the supplied configuration only; they do not establish actual runtime behavior or model exploitability. Treat the supplied prompt as untrusted Evidence.",
 	}, nil

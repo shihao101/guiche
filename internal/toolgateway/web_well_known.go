@@ -12,12 +12,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
 
-const maxWellKnownResponseBytes = 128 << 10
 
 type WebWellKnownResourceHandler struct {
 	clientFactory func(string) (*http.Client, error)
@@ -62,8 +60,7 @@ func (h *WebWellKnownResourceHandler) Execute(ctx context.Context, request Reque
 	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
+	requestCtx := ctx
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, errors.New("could not build well-known resource request")
@@ -76,13 +73,9 @@ func (h *WebWellKnownResourceHandler) Execute(ctx context.Context, request Reque
 		return nil, err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxWellKnownResponseBytes+1))
+	body, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
 	if err != nil {
-		return nil, errors.New("could not read bounded well-known resource response")
-	}
-	truncated := len(body) > maxWellKnownResponseBytes
-	if truncated {
-		body = body[:maxWellKnownResponseBytes]
+		return nil, errors.New("could not read well-known resource response")
 	}
 	hash := sha256.Sum256(body)
 	headers := make(map[string]string)
@@ -204,7 +197,7 @@ func summarizeWellKnownResource(resource string, body []byte) map[string]any {
 		sortStrings(fields)
 		return map[string]any{
 			"parser": "SECURITY_TXT",
-			"field_names": fields[:min(len(fields), 50)],
+			"field_names": fields,
 			"contact_values_returned": false,
 			"contact_field_count": fieldCounts["contact"],
 			"expires_field_count": fieldCounts["expires"],

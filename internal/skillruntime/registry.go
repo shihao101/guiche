@@ -6,23 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //go:embed all:builtin
 var builtinFiles embed.FS
-
-const (
-	maxSkillFileBytes = 20 * 1024
-	maxSkillContextBytes = 30 * 1024
-	maxSkillsPerAgent = 8
-)
 
 var (
 	skillNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
@@ -39,12 +36,47 @@ type Skill struct {
 	SourcePath  string
 }
 
+type RegistryLimits struct {
+	MaxSkillFileBytes int64
+	MaxSkillContextBytes int64
+	MaxSkillArchiveBytes int64
+	MaxSkillUnpackedBytes int64
+	MaxSkillsPerAgent int
+	MaxSkillFiles int
+	MaxSkillPathDepth int
+}
+
 type Registry struct {
 	mu sync.RWMutex
 	skills map[string]Skill
 	managedNames map[string]struct{}
 	disabledNames map[string]struct{}
 	pool *pgxpool.Pool
+	limits RegistryLimits
+}
+
+type ResourceReference struct {
+	SkillName string `json:"skill_name"`
+	SkillVersion string `json:"skill_version"`
+	RelativePath string `json:"relative_path"`
+	ResourceType string `json:"resource_type"`
+	MediaType string `json:"media_type"`
+	SizeBytes int64 `json:"size_bytes"`
+	ContentHash string `json:"content_hash"`
+}
+
+type ResourceContent struct {
+	ResourceReference
+	Content []byte
+}
+
+// Limits returns the Operator-configured limits used by this Registry.
+// Zero means that the corresponding resource has no configured ceiling.
+func (r *Registry) Limits() RegistryLimits {
+	if r == nil {
+		return RegistryLimits{}
+	}
+	return r.limits
 }
 
 func NewBuiltinRegistry() (*Registry, error) {
@@ -52,10 +84,53 @@ func NewBuiltinRegistry() (*Registry, error) {
 }
 
 func NewRegistry(source fs.FS) (*Registry, error) {
+	limits, err := RegistryLimitsFromEnvironment()
+	if err != nil { return nil, err }
+	return NewRegistryWithLimits(source, limits)
+}
+
+func RegistryLimitsFromEnvironment() (RegistryLimits, error) {
+	var limits RegistryLimits
+	for key, target := range map[string]*int64{
+		"GQ_SKILL_MAX_FILE_BYTES": &limits.MaxSkillFileBytes,
+		"GQ_SKILL_MAX_CONTEXT_BYTES": &limits.MaxSkillContextBytes,
+		"GQ_SKILL_MAX_ARCHIVE_BYTES": &limits.MaxSkillArchiveBytes,
+		"GQ_SKILL_MAX_UNPACKED_BYTES": &limits.MaxSkillUnpackedBytes,
+	} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" { continue }
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value < 0 { return RegistryLimits{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", key) }
+		*target = value
+	}
+	if raw := strings.TrimSpace(os.Getenv("GQ_SKILL_MAX_PER_AGENT")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 { return RegistryLimits{}, errors.New("GQ_SKILL_MAX_PER_AGENT must be a non-negative integer (zero disables this budget)") }
+		limits.MaxSkillsPerAgent = value
+	}
+	for key, target := range map[string]*int{
+		"GQ_SKILL_MAX_FILES": &limits.MaxSkillFiles,
+		"GQ_SKILL_MAX_PATH_DEPTH": &limits.MaxSkillPathDepth,
+	} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" { continue }
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 { return RegistryLimits{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", key) }
+		*target = value
+	}
+	return limits, nil
+}
+
+func NewRegistryWithLimits(source fs.FS, limits RegistryLimits) (*Registry, error) {
 	if source == nil {
 		return nil, errors.New("Skill filesystem is required")
 	}
-	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{}), disabledNames: make(map[string]struct{})}
+	if limits.MaxSkillFileBytes < 0 || limits.MaxSkillContextBytes < 0 ||
+		limits.MaxSkillArchiveBytes < 0 || limits.MaxSkillUnpackedBytes < 0 ||
+		limits.MaxSkillsPerAgent < 0 || limits.MaxSkillFiles < 0 || limits.MaxSkillPathDepth < 0 {
+		return nil, errors.New("Skill Registry limits must be non-negative")
+	}
+	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{}), disabledNames: make(map[string]struct{}), limits: limits}
 	err := fs.WalkDir(source, "builtin", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -67,7 +142,7 @@ func NewRegistry(source fs.FS) (*Registry, error) {
 		if err != nil {
 			return fmt.Errorf("read built-in Skill %s: %w", path, err)
 		}
-		skill, err := parseSkill(path, raw)
+		skill, err := parseSkill(path, raw, registry.limits.MaxSkillFileBytes)
 		if err != nil {
 			return fmt.Errorf("validate built-in Skill %s: %w", path, err)
 		}
@@ -93,7 +168,7 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 		return "", errors.New("Skill Registry is unavailable")
 	}
 	domain = strings.ToUpper(strings.TrimSpace(domain))
-	if domain == "" || len(allowedNames) > maxSkillsPerAgent {
+	if domain == "" || (r.limits.MaxSkillsPerAgent > 0 && len(allowedNames) > r.limits.MaxSkillsPerAgent) {
 		return "", errors.New("Agent Skill domain or allowlist is invalid")
 	}
 	allowedCapabilities := make(map[string]struct{}, len(requiredCapabilities))
@@ -141,7 +216,7 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 		builder.WriteString("\n")
 		builder.WriteString(skill.Content)
 		builder.WriteString("\n")
-		if builder.Len() > maxSkillContextBytes {
+		if r.limits.MaxSkillContextBytes > 0 && int64(builder.Len()) > r.limits.MaxSkillContextBytes {
 			return "", errors.New("combined Agent Skill guidance exceeds the context limit")
 		}
 	}
@@ -162,8 +237,8 @@ func (r *Registry) Names() []string {
 	return names
 }
 
-func parseSkill(path string, raw []byte) (Skill, error) {
-	if len(raw) == 0 || len(raw) > maxSkillFileBytes || !utf8.Valid(raw) {
+func parseSkill(path string, raw []byte, maxFileBytes int64) (Skill, error) {
+	if len(raw) == 0 || (maxFileBytes > 0 && int64(len(raw)) > maxFileBytes) || !utf8.Valid(raw) {
 		return Skill{}, errors.New("Skill document is empty, too large, or not valid UTF-8")
 	}
 	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
@@ -220,7 +295,7 @@ func parseSkill(path string, raw []byte) (Skill, error) {
 	if !capabilityPattern.MatchString(skill.Capability) || len(skill.Content) == 0 {
 		return Skill{}, errors.New("Skill Capability or instruction body is invalid")
 	}
-	if len(skill.Content) > maxSkillFileBytes || len(skill.Content) > 0 && !utf8.ValidString(skill.Content) {
+	if maxFileBytes > 0 && int64(len(skill.Content)) > maxFileBytes || len(skill.Content) > 0 && !utf8.ValidString(skill.Content) {
 		return Skill{}, errors.New("Skill instruction body exceeds limits")
 	}
 	return skill, nil
@@ -267,7 +342,7 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 		var name,status string
 		var raw []byte
 		if err:=rows.Scan(&name,&status,&raw);err!=nil{return fmt.Errorf("scan managed Skill content: %w",err)}
-		skill,err:=parseSkill("postgres://managed-skill/"+name,raw)
+		skill,err:=parseSkill("postgres://managed-skill/"+name,raw,r.limits.MaxSkillFileBytes)
 		if err!=nil{return fmt.Errorf("validate active managed Skill %q: %w",name,err)}
 		if skill.Name!=name{return fmt.Errorf("managed Skill identity mismatch: registry=%q document=%q",name,skill.Name)}
 		if status=="ACTIVE"{loaded[name]=skill}else{disabled[name]=struct{}{}}
@@ -291,6 +366,128 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 	return nil
 }
 
+
+
+// ListProjectAgentResources returns metadata only for Skills that are active,
+// pinned by this Project, allowed by the Agent Profile and compatible with the
+// current Task Domain/Capabilities. Resource contents remain lazy.
+func (r *Registry) ListProjectAgentResources(
+	ctx context.Context,
+	projectID, agentProfileID, domain string,
+	requiredCapabilities []string,
+) ([]ResourceReference, error) {
+	if r == nil {
+		return nil, errors.New("Skill Registry is unavailable")
+	}
+	if r.pool == nil || agentProfileID == "" || len(requiredCapabilities) == 0 {
+		return []ResourceReference{}, nil
+	}
+	if !projectIDPattern.MatchString(projectID) {
+		return nil, ErrProjectNotFound
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT skill.name, bound_version.version, file.relative_path,
+		       file.resource_type, file.media_type, file.size_bytes, file.content_hash
+		FROM project_skill_bindings binding
+		JOIN skills skill ON skill.id=binding.skill_id
+		JOIN agent_profiles profile ON profile.id=$2
+		 AND profile.allowed_skills @> jsonb_build_array(skill.name)
+		 AND (profile.project_id IS NULL OR profile.project_id=$1)
+		JOIN skill_versions bound_version
+		  ON bound_version.id=binding.skill_version_id
+		 AND bound_version.skill_id=skill.id
+		JOIN skill_version_files file ON file.skill_version_id=bound_version.id
+		JOIN skill_versions current_version
+		  ON current_version.id=skill.current_version_id
+		 AND current_version.skill_id=skill.id
+		WHERE binding.project_id=$1
+		  AND binding.enabled=TRUE
+		  AND skill.source_type='USER_GLOBAL'
+		  AND skill.status='ACTIVE'
+		  AND upper(skill.domain) IN (upper($3),'GENERAL')
+		  AND bound_version.validator_status='VALID'
+		  AND current_version.validator_status='VALID'
+		  AND bound_version.manifest->>'capability'=ANY($4::text[])
+		ORDER BY skill.name,file.relative_path
+	`, projectID, agentProfileID, domain, requiredCapabilities)
+	if err != nil {
+		return nil, fmt.Errorf("list project-bound Skill resources: %w", err)
+	}
+	defer rows.Close()
+	items := make([]ResourceReference, 0)
+	for rows.Next() {
+		var item ResourceReference
+		if err := rows.Scan(
+			&item.SkillName, &item.SkillVersion, &item.RelativePath,
+			&item.ResourceType, &item.MediaType, &item.SizeBytes, &item.ContentHash,
+		); err != nil {
+			return nil, fmt.Errorf("scan project-bound Skill resource: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate project-bound Skill resources: %w", err)
+	}
+	return items, nil
+}
+
+// ReadProjectAgentResource loads exactly one resource after re-checking the
+// active Project binding, immutable pinned version, Profile allowlist and Task
+// Domain/Capability. A resource cannot broaden the Agent's authority.
+func (r *Registry) ReadProjectAgentResource(
+	ctx context.Context,
+	projectID, agentProfileID, skillName, relativePath, domain string,
+	requiredCapabilities []string,
+) (ResourceContent, error) {
+	if r == nil || r.pool == nil {
+		return ResourceContent{}, ErrSkillNotFound
+	}
+	if !projectIDPattern.MatchString(projectID) || agentProfileID == "" || skillName == "" ||
+		len(requiredCapabilities) == 0 {
+		return ResourceContent{}, ErrSkillInvalid
+	}
+	cleaned, err := cleanSkillArchivePath(relativePath, r.limits.MaxSkillPathDepth)
+	if err != nil || cleaned != relativePath {
+		return ResourceContent{}, ErrSkillInvalid
+	}
+	var item ResourceContent
+	err = r.pool.QueryRow(ctx, `
+		SELECT skill.name,bound_version.version,file.relative_path,
+		       file.resource_type,file.media_type,file.size_bytes,file.content_hash,file.content
+		FROM project_skill_bindings binding
+		JOIN skills skill ON skill.id=binding.skill_id
+		JOIN agent_profiles profile ON profile.id=$2
+		 AND profile.allowed_skills @> jsonb_build_array(skill.name)
+		 AND (profile.project_id IS NULL OR profile.project_id=$1)
+		JOIN skill_versions bound_version
+		  ON bound_version.id=binding.skill_version_id
+		 AND bound_version.skill_id=skill.id
+		JOIN skill_version_files file ON file.skill_version_id=bound_version.id
+		JOIN skill_versions current_version
+		  ON current_version.id=skill.current_version_id
+		 AND current_version.skill_id=skill.id
+		WHERE binding.project_id=$1
+		  AND binding.enabled=TRUE
+		  AND skill.source_type='USER_GLOBAL'
+		  AND skill.status='ACTIVE'
+		  AND skill.name=$3
+		  AND upper(skill.domain) IN (upper($4),'GENERAL')
+		  AND bound_version.validator_status='VALID'
+		  AND current_version.validator_status='VALID'
+		  AND bound_version.manifest->>'capability'=ANY($5::text[])
+		  AND file.relative_path=$6
+	`, projectID, agentProfileID, skillName, domain, requiredCapabilities, cleaned).Scan(
+		&item.SkillName, &item.SkillVersion, &item.RelativePath,
+		&item.ResourceType, &item.MediaType, &item.SizeBytes, &item.ContentHash, &item.Content,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ResourceContent{}, ErrSkillNotFound
+	}
+	if err != nil {
+		return ResourceContent{}, fmt.Errorf("read project-bound Skill resource: %w", err)
+	}
+	return item, nil
+}
 
 // LoadForProjectAgent enforces project-level opt-in for user-managed Skills.
 // Source-controlled built-in Skills remain controlled by the Agent Profile
@@ -342,7 +539,7 @@ func (r *Registry) LoadForProjectAgent(ctx context.Context, projectID string, al
 			rows.Close()
 			return "", fmt.Errorf("scan Project Skill binding: %w", err)
 		}
-		skill, err := parseSkill("postgres://project-skill/"+name, content)
+		skill, err := parseSkill("postgres://project-skill/"+name, content,r.limits.MaxSkillFileBytes)
 		if err != nil {
 			rows.Close()
 			return "", fmt.Errorf("validate pinned Project Skill %q: %w", name, err)
@@ -364,6 +561,7 @@ func (r *Registry) LoadForProjectAgent(ctx context.Context, projectID string, al
 		skills: make(map[string]Skill, len(r.skills)),
 		managedNames: make(map[string]struct{}, len(r.managedNames)),
 		disabledNames: make(map[string]struct{}, len(r.disabledNames)+len(r.managedNames)),
+		limits: r.limits,
 	}
 	for name, skill := range r.skills {
 		scoped.skills[name] = skill

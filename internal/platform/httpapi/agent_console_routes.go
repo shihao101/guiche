@@ -307,8 +307,10 @@ func (h *agentConsoleRoutes) streamEvents(w http.ResponseWriter, r *http.Request
 			if err != nil {
 				continue
 			}
-			_, _ = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n",
-				item.Sequence, safeSSEEventName(item.EventType), encoded)
+			// Use the standard SSE message event for every persisted event type.
+			// Clients can consume new Runtime event kinds without an allowlist.
+			_, _ = fmt.Fprintf(w, "id: %d\nevent: message\ndata: %s\n\n",
+				item.Sequence, encoded)
 			if item.Sequence > cursor {
 				cursor = item.Sequence
 			}
@@ -346,6 +348,8 @@ func (h *agentConsoleRoutes) writeError(w http.ResponseWriter, r *http.Request, 
 		writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "对话输入或项目上下文无效", r)
 	case errors.Is(err, agentconsole.ErrTurnActive):
 		writeAPIError(w, http.StatusConflict, "TURN_ALREADY_ACTIVE", "当前对话已有正在执行的指令，请等待完成后再发送", r)
+	case errors.Is(err, agentconsole.ErrIdempotencyConflict):
+		writeAPIError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "同一个请求标识不能用于不同的指令内容", r)
 	case errors.Is(err, project.ErrForbidden):
 		writeAPIError(w, http.StatusForbidden, "PERMISSION_DENIED", "当前账号没有访问该项目的权限", r)
 	case errors.Is(err, project.ErrNotFound):

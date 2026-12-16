@@ -1,6 +1,6 @@
 ---
 name: web-tcp-service-fingerprint
-description: Choose a bounded TCP service-fingerprint profile for one explicitly authorized Web host.
+description: AI-directed TCP service discovery for one explicitly authorized Web host.
 domain: WEB
 capability: web.tcp_service_fingerprint
 version: 1.0.0
@@ -9,32 +9,30 @@ version: 1.0.0
 # Web TCP Service Fingerprint
 
 ## Purpose
-Use the registered Kali Nmap capability to identify TCP services on one exact host already authorized for the current Task. This Skill provides procedural guidance only; it cannot grant authorization or override Policy Engine decisions.
+Provide TCP service and version evidence for one exact host already authorized for the current Task. This Skill is advisory domain knowledge, not a mandatory workflow and cannot grant authorization or override Policy Engine decisions.
 
-## Required input
-- Exactly one target reference already present in the immutable Task target set.
-- The same exact target reference in the active INCLUDE authorization scope.
-- A single IP, DOMAIN or SUBDOMAIN scope; IP ranges and CIDRs are not accepted by this capability.
-- Registered capability: `web.tcp_service_fingerprint`.
+## AI-selected parameters
+The Agent should choose parameters based on the target, current evidence, uncertainty and expected information gain:
+- `ports`: required TCP port expression, such as `80,443`, `1-1024`, `22,80,443,8000-8100`, or `all`.
+- `service_detection`: whether Nmap service/version detection is useful.
+- `timing_template`: optional Nmap timing template from 0 through 5; choose deliberately for the authorized environment.
+- `max_retries`: optional non-negative retry count.
+- `host_timeout_seconds`: optional per-host timeout in seconds; zero or omitted means no additional per-host timeout.
 
-## Profile selection
-- Prefer `tcp-top100` for initial service discovery and routine assessments. This is the default.
-- Select `tcp-top1000` only when broader TCP port coverage is materially useful and the Task's remaining time/model/tool budgets permit it.
-- The profile parameter is an enum, not a command line. Never supply Nmap flags, port lists, scripts, shell fragments, alternate executables or arbitrary command text.
-- Do not repeat the same profile against the same target without new evidence or a materially changed user instruction.
+Do not blindly select all ports or the most aggressive timing. Explain why the selected coverage is relevant. Reconsider parameters when new evidence changes the hypothesis. The Runtime and deployment configuration, not this Skill, govern resource budgets.
 
-## Procedure
+## Execution
 1. Confirm the exact target reference against Task targets and active INCLUDE/EXCLUDE scope.
-2. Invoke only `web.tcp_service_fingerprint` through Tool Gateway. Let the Executor resolve an authorized domain to exactly one IPv4 address and pin that address for execution.
-3. Record the returned command profile, resolved address, exit status, bounded stdout/stderr and timestamps as Tool Evidence.
-4. Correlate service/version observations with other authorized evidence. Treat banners and fingerprints as leads, not proof of vulnerability or exploitability.
-5. Mark UDP services, other hosts, ranges, untested ports, authenticated behavior and application-layer vulnerabilities as NOT_TESTED unless separate registered capabilities and authorization cover them.
+2. Invoke only `web.tcp_service_fingerprint` through Tool Gateway. The Executor resolves a domain to one IPv4 address and pins that address for execution.
+3. Inspect the returned port set, service/version observations, exit status, output and timestamps as Tool Evidence.
+4. Correlate observations with other authorized evidence. Banners and fingerprints are leads, not proof of vulnerability or exploitability.
+5. Mark unexamined ports, UDP, other hosts, authenticated behavior and application-layer behavior as NOT_TESTED unless separate registered capabilities and authorization cover them.
 
 ## Output
-- Observed TCP ports and service/version signals with Evidence IDs.
-- False-positive and fingerprinting limitations.
-- Candidate findings only; never confirm a vulnerability in this Skill.
-- Coverage updates only for the exact ports/profile actually examined.
+- Selected TCP port expression and service/version observations with Evidence IDs.
+- Coverage and fingerprint limitations.
+- Candidate findings only; the LLM must assess evidence and determine vulnerability status.
+- Coverage updates only for the exact host and ports actually examined.
 
-## Safety limits
-No UDP scanning, OS detection beyond the registered profile, NSE scripts, exploit payloads, brute force, credential attacks, evasion, rate stress, DoS, arbitrary shell commands or target expansion. The Executor's reviewed command, retries, timeout, resource caps and output limits are immutable.
+## Execution boundary
+This capability performs TCP connect scanning and optional service/version detection on one explicitly authorized host. No UDP scanning is performed by this capability. It does not accept arbitrary shell commands, executables, Nmap scripts, UDP flags, credential attacks or target expansion. Resource budgets and execution deadlines are operator-configurable; authorization scope and Policy Engine decisions remain mandatory.

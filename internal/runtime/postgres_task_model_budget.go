@@ -94,7 +94,7 @@ func (r *PostgresRepository) ReserveTaskModelBudget(
 		UPDATE task_budgets
 		SET used_model_calls = used_model_calls + $3, updated_at = NOW()
 		WHERE task_id = $1 AND project_id = $2
-		  AND used_model_calls + $3 <= max_model_calls
+		  AND (max_model_calls <= 0 OR used_model_calls + $3 <= max_model_calls)
 	`, lease.TaskID, lease.ProjectID, amount)
 	if err != nil {
 		return BudgetReservation{}, fmt.Errorf("reserve Task model call quota: %w", err)
@@ -103,12 +103,20 @@ func (r *PostgresRepository) ReserveTaskModelBudget(
 		return BudgetReservation{}, ErrBudgetExhausted
 	}
 
+	_, err = tx.Exec(ctx, `
+		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+		VALUES ($1, $2, 'MODEL_CALLS', 0)
+		ON CONFLICT DO NOTHING
+	`, lease.RuntimeRunID, lease.ProjectID)
+	if err != nil {
+		return BudgetReservation{}, fmt.Errorf("initialize unlimited Runtime model-call counter: %w", err)
+	}
 	runUpdate, err := tx.Exec(ctx, `
 		UPDATE runtime_budget_counters
 		SET reserved_amount = reserved_amount + $3, updated_at = NOW()
 		WHERE runtime_run_id = $1 AND project_id = $2
 		  AND resource_type = 'MODEL_CALLS'
-		  AND used_amount + reserved_amount + $3 <= max_amount
+		  AND (max_amount = 0 OR used_amount + reserved_amount + $3 <= max_amount)
 	`, lease.RuntimeRunID, lease.ProjectID, amount)
 	if err != nil {
 		return BudgetReservation{}, fmt.Errorf("reserve Runtime model call quota: %w", err)

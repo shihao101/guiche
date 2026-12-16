@@ -665,3 +665,250 @@
 - [x] Tool Gateway 排除逻辑支持 DOMAIN/SUBDOMAIN ↔ URL/API_ENDPOINT、URL 路径前缀及 IP ↔ CIDR 的重叠判断。
 - [x] 新增跨类型 Scope 排除回归测试。
 - [ ] 等待最新 HEAD GitHub Actions：Go、Python、PostgreSQL 18、Web/真实 API Browser E2E；不以本地未运行的测试作为通过证据。
+
+
+## 2026-12-16 追加研发记录：API Endpoint 响应结构化元数据
+
+- [x] API Safe Endpoint Probe 在既有单个、精确授权 HTTPS GET 约束下，新增 JSON 响应结构摘要：字段路径、JSON 类型、对象键名、数组元素数量与采样数量。
+- [x] 结构摘要不保存 JSON 字段值、Cookie 值或原始响应体；响应体仍受 256 KiB 上限约束。
+- [x] 结构遍历受 128 节点、5 层深度、每对象 32 个键、每数组 3 个样本的固定预算限制；超限显式报告省略数量或深度限制。
+- [x] 非 JSON 与截断响应分别标记结构不可用原因；不将部分 JSON 伪装成完整结构。
+- [x] 新增单元测试覆盖敏感响应值不泄露、嵌套路径/类型提取、数组采样、无效 JSON、深度与节点预算。
+- [ ] 本次仅进行源码级静态审查；未执行本地构建或本地测试。待 API 能力阶段收敛后统一运行 GitHub Actions，并依据实际 Job 结果更新验证状态。
+
+
+## 2026-12-16 追加研发记录：API JSON 元数据确定性与路径消歧
+
+- [x] JSON 顶层字段清单先按原始键名排序，再固定截取前 100 项，避免 Go map 迭代顺序导致不同执行产生不稳定的字段样本。
+- [x] 将顶层键数量限制前移到截取阶段，避免先收集并保存全部字段再裁剪。
+- [x] JSON 结构路径对普通标识符使用点号，对包含点、斜杠、空格等特殊字符的键使用 JSON 字符串括号表示，避免字段路径歧义。
+- [x] 新增确定性排序/100 项边界和特殊字段名路径回归测试。
+- [x] 更新 API Safe Endpoint Probe Skill，向 API Specialist 解释路径格式和顶层字段采样规则。
+- [ ] 仅完成源码静态审查；本地构建/测试按要求未运行，等待下一次统一 GitHub Actions 四 Job 验证。
+
+
+## 2026-12-16 追加研发记录：AI Planner 可执行 Capability / Tool 清单
+
+- [x] 扩展 Planning Capability 描述，将当前活动 Tool key、Tool category 和活动 Tool version 与 Capability 一并提供给 AI Planner。
+- [x] Capability 与多个 Tool 映射时，按活动版本创建时间及 Tool key 确定性选择一个当前实现，避免 SQL DISTINCT 产生重复 Capability 或不稳定映射。
+- [x] Planner 指令明确：Capability 清单是可执行实现库存，不代表任意命令权限；应按 Task 域和目标选择能力，不混用无关领域能力。
+- [x] 新增纯逻辑测试，验证 Planner 模型上下文确实收到 Capability 对应 Tool 信息及领域选择指导。
+- [ ] 等待 PostgreSQL 18 / Go / Web / Python Actions 验证；本地构建和测试按要求未执行。
+
+
+## 2026-12-16 追加研发记录：父子 Agent 委派结果与 Evidence 回传
+
+- [x] 委派等待期间，如果父 Agent 请求的委派 ID 不再出现在权威父级委派列表中，立即返回状态错误，避免 Worker 无界轮询直至 Task 超时。
+- [x] 从已完成子 Agent 的持久化委派摘要中提取 Evidence ID；不复制、不信任摘要中的 Evidence 内容。
+- [x] 父 Agent 在正常委派完成后，从 Evidence Store 按项目重新读取子 Agent Evidence，并加入后续 Planner/Analysis 可见的 Evidence 上下文。
+- [x] 恢复执行时同时处理仍在运行和已提前完成的子 Agent；即使没有待等待的子 Agent，也会恢复已完成委派的 Evidence。
+- [x] 增加缺失委派 ID、Evidence ID 去重及异常摘要结构回归测试。
+- [x] 修复 Planner system prompt 对 Capability / Tool 实现库存及领域选择原则的指导缺失；此前 Run #1548/#1549 暴露的测试失败已在后续提交中修正。
+- [ ] 以最新分支 HEAD 的 GitHub Actions 为准，确认 Go、Python、PostgreSQL 18 和 Web/真实 API Browser E2E 完整矩阵；本地构建/测试未执行。
+
+## 2026-12-16 追加研发记录：Agent 协作交付、委派恢复与结果归并
+
+- Agent inbox 消息仅在当前决策轮的计划处理、Capability 执行和委派结果收集完成后 ACK；无动作决策在计划消息发送后 ACK，避免计划执行前确认导致消息丢失。
+- 多个 Agent lineage inbox 部分读取失败时，对此前已领取的消息执行 NACK，释放租约并进入有界退避重投递，不再等待五分钟租约自然过期。
+- 子 Agent 非 COMPLETED 终态保留真实 FAILED/CANCELLED/BLOCKED/REJECTED 状态，不再统一压缩成 BLOCKED。
+- 子 Agent 失败/取消时仍将其持久化 Evidence ID 放入父 Agent 结果；父 Agent 只通过 Evidence Store 重新读取证据，不信任委派摘要中的 Evidence 内容。
+- 委派等待失败时保留 unresolved delegation IDs，不再无条件从父 Agent checkpoint 清除；恢复执行时继续读取这些委派状态。
+- Agent Planner 系统指导明确要求结合 related Agent、inbox 消息、子 Agent 终态和部分 Evidence 做新一轮 AI 决策；委派完成本身不等于父 Task 完成。
+- 新增失败委派保留状态与部分 Evidence ID 的单元测试；消息 ACK 顺序、部分 inbox NACK、委派 checkpoint 状态和 Planner 指导已完成源码静态回读。
+- 本批没有本地构建或测试；等待本阶段最新 GitHub Actions 完整验证并按结果修复。
+
+## 2026-12-16 追加研发记录：未决委派恢复、父任务重试与取消扇出边界
+
+- [x] 修复父 Agent 恢复路径：等待已有子 Agent 结果失败时，不再继续进入 Planner/Analysis 并可能将仍有未决委派的父 Task 标记为 COMPLETED。
+- [x] 修复正常执行路径：新委派结果收集失败时，先保留未决 delegation IDs 与当前 Evidence/Tool 结果 checkpoint，再走现有有界 Task Retry Budget；重试耗尽时按既有失败语义终止，不伪装成完成。
+- [x] 将 `AGENT_DELEGATION_WAIT_FAILED` 纳入瞬时委派状态读取/收集失败的可重试错误码，并扩展 retryable failure code 单元测试；父 Agent 下一次执行会从前一 Agent Run 的 checkpoint 和权威委派状态恢复。
+- [x] 将父取消后的子委派取消操作改为整个扇出共享一个 5 秒独立 deadline，避免 N 个子 Agent 导致 N×5 秒的关停延迟。
+- [x] 对已进入终态/不可再取消的委派抑制预期性 `ErrAgentMessageUnavailable` 错误日志噪音。
+- [x] 完成变更源码静态回读，确认恢复失败与实时等待失败均在 checkpoint 后阻止父 Task 完成；未执行本地构建或测试（按研发要求）。
+- [ ] 最新代码提交 `12c65f9` 的 GitHub Actions 正在运行；待本阶段代码收敛后统一核验 Go、Python、PostgreSQL 18 与 Web/真实 API Browser E2E 全部 Job。
+
+## 2026-12-16 追加研发记录：委派完成不变量与消息幂等契约
+
+- [x] 在 PostgreSQL Task 完成事务中增加最终一致性防线：沿 Agent Run 恢复 lineage 检查所有子委派，只有 COMPLETED/FAILED/BLOCKED/CANCELLED/REJECTED 等终态才允许父 Task 完成；仍有 PROPOSED/ACCEPTED/QUEUED/RUNNING 子委派时拒绝完成。
+- [x] 新增 `ErrAgentDelegationPending` 明确错误语义；PG18 Runtime 集成测试验证父 Agent 存在 ACCEPTED 子委派时 CompleteTask 被拒绝，且父 Task 状态保持 RUNNING。
+- [x] 修复默认 Agent 消息幂等键与数据库 same-payload 契约不一致的问题：幂等键覆盖发送方、接收方、delegation ID、消息类型、Schema、正文和 trust classification；不同委派或消息契约不会互相冲突。
+- [x] 新增消息幂等键稳定性、跨委派、跨 Schema 和跨 trust classification 回归用例。
+- [x] 静态回读新增 SQL、事务检查顺序、测试断言和消息幂等调用点；未执行本地构建或测试。
+- [ ] 当前最新代码提交 `166d6e5` 尚待 GitHub Actions 对 Go、Python、PostgreSQL 18、Web/真实 API Browser E2E 的完整验证；中间提交触发的旧 Workflow 被并发 push 取消，不代表失败。
+
+## 2026-12-16 追加研发记录：委派结果后的 AI 复盘与部分交付判断
+
+- [x] 对在最后一个常规决策轮才返回的子 Agent 结果，预留独立的 post-delegation review 模型调用；该轮重新读取专家结果、Evidence、coverage、related Agent 和 inbox 上下文，让 AI 重新判断任务是否完成。
+- [x] 模型预算允许时，为委派结果复盘额外预留一个模型调用；决策轮上限按 max_model_calls 为复盘与最终 Evidence Analysis 留出预算，不超出既定模型调用上限。
+- [x] 复盘轮只允许 AI 给出最终判断与消息协作，不执行超出 action-round budget 的新 Capability/委派；若 AI 判断仍需工作，明确标记 PARTIAL 和剩余工作，不伪造执行。
+- [x] 区分“专家执行结果”和“可用专家交付”：FAILED/BLOCKED/CANCELLED 等终态仍触发 AI 复盘；只有 COMPLETED 或携带部分 Evidence 的委派结果才替代父 Agent 的直接 Capability 执行要求。
+- [x] 不再把任何子 Agent 非成功状态机械地加入父级 blocked 列表并强制 PARTIAL；保留子 Agent 原始状态、失败原因和部分 Evidence，由父 AI 结合证据与覆盖判断是否仍满足 Task 目标。
+- [x] 增加专家终态识别、部分 Evidence 可用性、模型调用预算预留和失败原因保留测试。
+- [x] 若 PostgreSQL 完成事务检测到仍有未决子委派，Worker 将该不变量冲突映射到委派恢复重试路径，而非普通持久化失败。
+- [ ] 最新代码提交 `2a4f125` 后的 GitHub Actions 尚待完整结果；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：子 Agent 失败/取消时的部分 Evidence 回传
+
+- [x] 修复子 Agent 因运行错误进入 FAILED 时，委派结果摘要此前只保存错误信息、丢失已持久化 Evidence ID 的问题。
+- [x] 修复父级取消委派树时，CANCELLED 结果摘要此前未包含子 Task 已收集 Evidence ID 的问题。
+- [x] 将 CompleteAgentDelegation 的终态摘要也统一补充 Evidence Store 中该 child Task 的 Evidence ID。
+- [x] 三条结果归并路径均按 child Task 从 PostgreSQL Evidence 表读取已持久化 Evidence ID，按 collected_at/id 确定性排序并限制最多 100 条；父 Agent 仍必须通过 Evidence Store 读取真实 Evidence 内容。
+- [x] 扩展 PostgreSQL Runtime 集成测试：在取消子 Agent 前写入部分 Evidence，断言 CANCELLED 委派结果保留该 Evidence ID。
+- [ ] 最新提交 `a4bf4b8` 的 GitHub Actions 尚待执行完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Agent Inbox 长决策轮租约续期
+
+- [x] 修复 Agent 消息 300 秒处理租约与最长 900 秒 Task 执行窗口不匹配的问题；长时间 Planner、Capability 或子 Agent 等待期间，消息可能在原接收者仍执行时被其他 Worker 重复领取。
+- [x] 新增带 worker owner、lease generation 和 expires_at fencing 的 `ExtendAgentMessageLease`，只允许当前有效租约持有者续期。
+- [x] Agent 决策轮领取 inbox 后启动后台续期，每分钟续期一次；在消息 ACK、NACK、决策轮结束或 Task 退出时停止续期。
+- [x] 委派等待失败时先 NACK 当前 inbox 消息并停止续期，使其按既有退避策略重投递，不必等待完整租约自然过期。
+- [x] PostgreSQL Runtime 集成测试增加有效租约续期与旧 generation 无法续期的断言。
+- [ ] 最新提交 `f14fa40` 的 GitHub Actions 尚待统一完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Runtime 终态失败时清理整个 Agent 委派树
+
+- [x] 修复父 Runtime Run 因 Task Retry Budget 耗尽而 FAILED 时，只取消 Agent Runs/Tasks，却未同步终结 agent_delegations，导致子委派仍显示 ACCEPTED/RUNNING 的问题。
+- [x] 在 Runtime 失败事务中，将所有非终态委派统一置为 CANCELLED，保留每个 child Task 最多 100 条已持久化 Evidence ID；已完成/失败等原有终态不被覆盖。
+- [x] 同一事务将该 Runtime Run 中仍处于 PENDING/PROCESSING 的 Agent Inbox 消息置为 EXPIRED，清理 lease owner/expiry，避免终态 Runtime 继续投递消息。
+- [x] 扩展 PG18 Runtime 集成测试：构造有子委派和部分 Evidence 的父任务，在瞬时失败重试耗尽后断言子委派 CANCELLED 且 Evidence ID 保留。
+- [ ] 最新代码提交 `e61e3ee` 后的 GitHub Actions 尚待统一完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Task 终态与动态委派并发一致性
+
+- [x] 将父 Agent Task 完成与失败事务统一改为按 Agent Run、Task、Runtime Run 的固定顺序加锁，并在加锁后重新验证 Task Lease。
+- [x] 该锁顺序与 ProposeAgentDelegation 一致，避免 CompleteTask 检查无未决委派后，另一个并发请求又成功创建子委派；也避免 FailTask 与子委派提案并发改变父任务状态。
+- [x] PostgreSQL 完成事务仍在锁内检查恢复 lineage 中所有非终态子委派；只有所有子委派进入终态后才允许完成。
+- [x] 区分瞬时委派读取失败与父执行上下文已取消：前者按 Task Retry Budget 重试，后者使用非重试错误码终结，避免取消操作反而重新排队父 Task。
+- [x] 新增取消错误码非重试断言；未执行本地构建或测试。
+- [ ] 最新提交 `231cc38` 后的 GitHub Actions 尚待本阶段统一验证。
+
+## 2026-12-16 追加研发记录：完成子 Agent 的完整 Evidence 清单
+
+- [x] 修复 child Task 成功完成时，委派 result_summary 只包含最终模型输出 Evidence IDs、可能遗漏此前已持久化 Evidence 的问题。
+- [x] CompleteTask 在同一事务内按 child Task 查询最多 100 条 Evidence ID，与最终输出 Evidence IDs 去重合并后写入委派结果；父 Agent 仍通过 Evidence Store 读取内容。
+- [x] 集成测试夹具改用 Evidence Service 创建真实文件与元数据，并使用受支持的 TOOL_OUTPUT source type，且绑定到 child Task 所属 Engagement。
+- [x] CI 对前一版测试夹具指出 source type 不受支持；已修正，不放宽 Evidence 来源或 Engagement 校验。
+- [ ] 最新提交 `5abbcb1` 后的 GitHub Actions 尚待完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Inbox 未处理消息与 Task 完成的事务闭环
+
+- [x] 修复父 Agent 在最后一次 inbox 拉取后、Task 完成前收到新消息时，仍可能完成 Task 并遗留 PENDING 消息的问题。
+- [x] CompleteTask 在锁定 Agent Run/Task/Runtime Run 后，沿 resume lineage 检查 Inbox；当前 Worker 已处理的有效 PROCESSING 消息在完成事务内原子 ACK，仍有 PENDING/PROCESSING 消息则拒绝完成并走有界重试。
+- [x] SendAgentMessage 不再允许向 COMPLETED/FAILED/CANCELLED/QUARANTINED/TIMED_OUT Agent Run 发送消息；CompleteTask 的行锁与消息发送的 FOR SHARE 锁形成并发顺序保证。
+- [x] 增加 ErrAgentInboxPending 和 retry policy；PG18 集成测试覆盖“有待处理消息时禁止完成、领取并 ACK 后继续”及“向终态 Agent Run 发送消息被拒绝”。
+- [ ] 最新提交 `b96d2eb` 后的 GitHub Actions 尚待完整验证。
+
+## 2026-12-16 追加研发记录：递归委派树的全层级等待与归并
+
+- [x] 修复父 Agent 只等待直接子委派、未纳入孙级/更深层动态专家委派的问题。
+- [x] ListAgentDelegationsForParent 现在按 parent_delegation_id 递归返回完整有界委派树；递归深度统一使用 maxAgentDelegationDepth。
+- [x] waitForAgentDelegations 动态扩展 wanted 集合，持续发现执行期间新创建的后代委派，并按稳定顺序等待、归并所有层级的终态和 Evidence。
+- [x] CompleteTask 的数据库完成约束递归检查整棵委派树，防止中间 Agent 已失败/完成但其后代仍运行时，祖先 Task 提前完成。
+- [x] 中间 Agent 失败时，将其尚未接受的 PROPOSED 专家委派终结为 CANCELLED；已接受的后代继续执行并由祖先等待，避免丢弃仍可交付的工作。
+- [x] 增加纯逻辑嵌套树展开测试和 PostgreSQL 18 多层级委派树查询断言。
+- [ ] 最新提交 `442fdc4` 后的 GitHub Actions 尚待完整验证。
+
+## 2026-12-16 追加研发记录：嵌套委派归属、失败收敛与取消竞态补强
+
+- [x] ProposeAgentDelegation 从当前 Agent Task 的 child_task_id 反查父委派，并沿 Agent Run resume lineage 识别祖先委派；防止恢复后的动态专家创建脱离委派树的孤儿节点。
+- [x] ListAgentDelegationsForParent、waitForAgentDelegations 和 CompleteTask 统一按有界递归树发现、等待和校验嵌套委派，而非只看直接子 Agent。
+- [x] 中间 Agent 失败时终结其未接受的 PROPOSED 子委派，过期失败 Agent Run lineage 的待处理消息；已接受的后代继续执行并纳入祖先等待与 Evidence 归并。
+- [x] 父 Agent 取消时，完成初始委派树取消后重新读取权威树并执行有界补偿扫描，清理并发取消窗口中刚提交的嵌套委派；重复取消不再因根节点已 CANCELLED 而提前跳过后代清理。
+- [x] Planner 提示明确区分非阻塞消息协作与需要执行/返回结果的工作委派；后者必须走可等待、可归并的 delegation_requests。
+- [ ] 最新提交 `c7e553e` 后的 GitHub Actions 尚待完整验证。
+
+## 2026-12-16 追加研发记录：嵌套结果上下文与子 Agent Inbox 恢复
+
+- [x] 将 ParentDelegationID、ParentAgentRunID、ChildAgentRunID、ChildTaskID 和 AgentRole 一并写入结构化 prior_tool_results，让 Planner 能理解嵌套专家结果的真实层级。
+- [x] Planner 明确使用父子委派关系解释专家结果；消息用于非阻塞观察/进度/证据引用，要求其他 Agent 执行工作时必须使用可等待的 delegation。
+- [x] AGENT_INBOX_PENDING 对 child Agent Task 使用其自身 Retry Budget 有界重试；其他 child Agent 失败仍交由父 AI 动态重规划，避免无差别自动重试。
+- [x] 增加父取消后发现并清理晚提交嵌套委派的单元测试。
+- [x] GitHub Actions Run #1577（commit `1042ff4`）Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web/真实 API Browser E2E 全部通过。
+- [ ] commit `2063187` 之后的新提交等待下一轮完整 Actions 验证。
+
+## 2026-12-16 追加研发记录：最终层级结果与 Inbox/取消边界
+
+- [x] 结构化 Agent 工具结果包含父委派 ID、父/子 Agent Run ID、子 Task ID 和 Agent Role；成功与失败结果均保留相同层级元数据。
+- [x] 父 AI 可区分根专家、子专家和更深层后代的结果，避免将整棵专家树误判为同级 Agent。
+- [x] 子 Agent Task 因完成前 Inbox 竞态而无法 ACK 时，按该子 Task 自身 Retry Budget 有界重试；普通子 Agent 失败仍交由父 AI 重规划，不引入无条件自动重试。
+- [x] 父取消后的二次递归扫描新增 late-descendant 单元测试，验证取消窗口中刚提交的嵌套委派会被补偿清理。
+- [ ] 最新提交 `2063187` 之后的 Actions 尚待统一验证；上一完整成功基线为 Run #1577（Go、Python、PostgreSQL 18、Web/真实 API Browser E2E 全部通过）。
+## 2026-12-16 追加研发记录：Inbox ACK 代际栅栏与父任务完成边界
+
+- [x] 移除 CompleteTask 阶段按 worker_id 批量 ACK Inbox 的行为；完成事务只检查未处理消息，消息必须先由决策循环通过带 lease_generation 的 AcknowledgeAgentMessage 显式确认。
+- [x] 修复同一 worker_id 下旧消息代际可能误确认新投递的问题，避免任务完成时绕过租约代际 fencing。
+- [x] 扩展 PostgreSQL Runtime 集成测试：模拟同一 worker ID 下消息 lease_generation 前进，验证父 Agent Task 不能通过完成事务误 ACK 新代际，并验证消息重新领取后可按新代际确认。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试，仅进行源码静态检查。
+## 2026-12-16 追加研发记录：委派子 Agent 恢复身份指针（最终语义）
+
+- [x] child_agent_run_id 作为委派当前执行指针，在 Task 重试时只允许沿同一 child Task 的直接 resumes_agent_run_id 链向前推进；Project、Runtime、Task 和父委派关系不可改变。
+- [x] 新增迁移 `000046_allow_agent_delegation_resume_pointer`：放宽原 immutable ancestry trigger 的唯一例外为直接恢复关系，任意无关 Agent Run 重挂仍被数据库拒绝。
+- [x] related_agent_runs 保留历史执行链；Planner 同时读取当前 child_agent_run_id 和历史 resume lineage。
+- [x] PostgreSQL 集成测试验证子 Agent Inbox 重试后委派指针指向新 Agent Run，并拒绝指向无关 Agent Run。
+- [ ] 新迁移及当前提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：委派取消树的递归边界
+
+- [x] 为取消委派子树的递归查询增加最大委派深度边界，并使用去重 UNION，避免异常层级/循环数据导致取消事务无限递归。
+- [x] 递归仍按持久化 delegation.depth 展开，保留从指定根委派向下取消活动后代的既有语义。
+- [x] 静态回读确认 CTE 深度参数与 maxAgentDelegationDepth 绑定，递归仅继续遍历未超过最大深度的父节点。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：委派子 Agent 身份恢复集成覆盖
+
+- [x] 扩展 PostgreSQL Runtime 集成场景：父 Task 暂停时，子 Agent 因 Inbox claim race 按自身 Retry Budget 重试。
+- [x] 验证重试后的新 Agent Run 通过 resumes_agent_run_id 关联旧执行，并同步更新 agent_delegations.child_agent_run_id 指向当前执行身份。
+- [x] 保留父 Task 的独立重试与后续 Runtime 失败清理流程，覆盖父子重试交错时的委派身份一致性。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：Task 退出时释放 Inbox 租约
+
+- [x] 修复 Agent Task lease 比 Inbox 五分钟 lease 更短时，Worker 中断后遗留 PROCESSING 消息长期占用收件箱、导致恢复 Agent 消耗 Retry Budget 等待重投递的问题。
+- [x] 为决策循环增加有界独立 cleanup context；Task 任意早退时释放仍由当前 Worker 持有的 Inbox 消息，正常 ACK 成功后不重复 NACK。
+- [x] 对 ACK 部分成功的情况保留待清理集合；已 ACK 或 lease generation 已变化的消息按预期视为不可用，不再产生误导性清理告警。
+- [x] 静态回读确认接收时登记 lease、三条正常 ACK 路径清除已确认 lease、委派等待失败显式 NACK，以及 defer 在所有 early return 上执行。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：Inbox NACK 清理超时保护
+
+- [x] 将模型失败、Planner JSON 无效、计划校验拒绝和委派等待失败等显式 NACK 从无 deadline 的 context.Background 改为独立 5 秒清理上下文。
+- [x] 与 Task 退出 defer 的有界 NACK 清理保持一致，避免消息存储短暂不可用时阻塞 Agent Worker 关闭或重试。
+- [x] 静态回读确认所有显式 NACK 调用均走有界 helper，helper 只在独立用户操作之外执行消息租约释放。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：动态重规划结果上下文完整性
+
+- [x] Planner 输入拆分为有界通用 prior_tool_results 与完整 delegation_outcomes；不再因通用结果截断到最近 12 条而丢失较早专家的 FAILED/COMPLETED 终态、层级和部分 Evidence 引用。
+- [x] 对每轮 specialist delegation fan-out 设置明确上限 8，避免单轮无限创建专家任务；后续仍由 AI 在下一轮依据新证据动态决定是否继续委派。
+- [x] 新增测试覆盖 14 条专家结果在通用结果截断时仍全部保留，以及单轮超额委派被拒绝。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：Inbox lease 与 Task lease 的故障恢复窗口
+
+- [x] 将 Inbox 初始租约及续租期限从 300 秒收敛到 30 秒，避免 Worker 进程硬退出后，恢复中的 Agent Task 长时间等待旧消息租约自然过期。
+- [x] 将消息租约续租周期调整为 10 秒，并继续使用 owner + generation fencing；正常长时间 Planner/Tool 工作由独立续租协程维持租约。
+- [x] 静态回读确认 Receive 与 Extend 使用一致的 30 秒期限，续租周期小于租约期限，任务退出时仍有独立 NACK 清理。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：专家终态与任务输出质量分离
+
+- [x] 委派终态 COMPLETED 只表示专家执行已结束；在 result_summary 中另存 task_output_status，保留子 Task 的 COMPLETED/PARTIAL/BLOCKED 质量状态。
+- [x] Planner 指令明确区分 delegation status 与 task_output_status，允许父 AI 在专家执行结束但输出 PARTIAL/BLOCKED 时继续判断补充工作。
+- [x] 新增单元测试验证 COMPLETED 委派仍保留 PARTIAL 子任务输出状态。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+
+
+## 2026-12-16 Memory 管理与生命周期后续
+
+- [x] Project Memory 浏览、候选审核、版本历史、归档/失效的 Go Service、PostgreSQL Repository、HTTP API 和 React 管理界面已接通。
+- [x] 项目读取权限与管理权限分别验证；READ/UPDATE/ARCHIVE/INVALIDATE 行为进入 Memory Access Log；候选判断不升级为 Finding 或 Evidence。
+- [x] 真实浏览器 E2E 已加入 PostgreSQL Seed Candidate，覆盖审批、拒绝、归档、版本历史与 CSRF 绕过拒绝。
+- [x] 项目级 Memory relationship edges、关系原因/操作者/状态审计、同项目复合外键、关系 UI 与读取/写入审计已接入；最新 SHA Actions 待验证。
+- [x] Skill ZIP 资源包导入、不可变资源文件存储、清单、项目绑定/Agent Profile allowlist 和 Planner 按需读取已接入；导入脚本不自动执行。
+- [x] 项目 Memory 有效期设置/清除：`PATCH /api/v1/projects/{projectID}/memory/{memoryID}/expiration`，要求管理权限与原因；更新 Memory、不可变版本快照和 UPDATE 审计在同一事务提交。
+- [x] Agent 项目 Memory 检索过滤 `valid_until <= NOW()` 的记录；管理界面显示、设置和清除有效期。
+- [ ] 后续补到期状态物化/清理、Memory summaries、冲突/重复记忆合并、全局 Memory 和完整的历史版本管理。
+- [ ] Skill 资源安全审核、脚本隔离执行和引用内容来源可视化仍待完成。
+
+
+## 项目 Memory 关系生命周期后续
+
+- [x] 项目内关系边 CRUD/移除状态、原因、操作者与变更时间。
+- [x] 同项目双端复合外键、权限校验、端点行锁和读写审计。
+- [x] 管理 UI、浏览器 E2E、PostgreSQL 18 schema isolation 集成覆盖。
+- [ ] 增加关系冲突提示和候选关系人工审核；不能由 LLM 推断直接覆盖用户已确认的关系。
+- [ ] 补齐 Memory 到期状态物化/衰减、重复候选检测、合并建议与完整图查询/检索策略。
+- [ ] 运行并修复最新 HEAD 的 GitHub Actions，之后继续其它前后端主链路开发。

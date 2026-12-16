@@ -57,6 +57,10 @@ type AgentDispatch struct {
 	Status         string     `json:"status"`
 	StartedAt      *time.Time `json:"started_at,omitempty"`
 	CompletedAt    *time.Time `json:"completed_at,omitempty"`
+	ParentAgentExecutionID string `json:"parent_agent_execution_id,omitempty"`
+	ResumesAgentExecutionID string `json:"resumes_agent_execution_id,omitempty"`
+	DelegationID string `json:"delegation_id,omitempty"`
+	Depth int `json:"depth"`
 }
 
 type TurnEvent struct {

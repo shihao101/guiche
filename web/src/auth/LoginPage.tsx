@@ -14,6 +14,24 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ onLogin }: LoginPageProps) {
+  const [theme] = useState<"dark" | "light">(() => {
+    // The document theme is the live source of truth while authenticated.
+    // localStorage is the fallback for a fresh unauthenticated page load.
+    if (document.documentElement.dataset.theme === "dark") return "dark";
+    if (document.documentElement.dataset.theme === "light") return "light";
+    try {
+      return window.localStorage.getItem("guiche-theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  useEffect(() => {
+    // Keep the document canvas and native controls on the same theme as the
+    // authenticated workspace, including the unauthenticated login route.
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
+
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
@@ -66,7 +84,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   };
 
   return (
-    <main className="login-shell">
+    <main className={`login-shell theme-${theme}`}>
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-brand">
           <div className="login-brand-mark">鬼</div>
@@ -147,7 +165,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           <span>服务端 Session · 图形验证码 · 失败尝试限速</span>
         </div>
       </section>
-      <div className="login-footer">鬼車 V1.0 · AI 主导决策 · 安全策略由 Go Runtime 强制执行</div>
+      <div className="login-footer">鬼車 · AI 主导决策 · 安全策略由 Go Runtime 强制执行</div>
     </main>
   );
 }

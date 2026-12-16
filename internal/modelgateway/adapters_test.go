@@ -99,6 +99,20 @@ func TestAnthropicAdapterMapsSystemAndMessageBlocks(t *testing.T) {
 	}
 }
 
+
+func TestAnthropicAdapterDoesNotInventOutputTokenBudget(t *testing.T) {
+	provider := Provider{ID: "p-anthropic", Protocol: ProtocolAnthropic, BaseURL: "https://api.anthropic.com"}
+	adapter := AnthropicAdapter{ClientFactory: fakeFactory(func(req *http.Request) (*http.Response, error) {
+		t.Fatal("Anthropic request must not be sent without a configured output-token ceiling")
+		return nil, nil
+	})}
+	request := testRequest(provider.ID, "model-2")
+	request.MaxOutputTokens = 0
+	if _, err := adapter.Generate(context.Background(), provider, "anthropic-secret", "claude-test", request); err == nil {
+		t.Fatal("Anthropic adapter silently applied an implicit output-token budget")
+	}
+}
+
 func TestGeminiAdapterMapsGenerateContentAndMetadata(t *testing.T) {
 	provider := Provider{ID: "p-gemini", Protocol: ProtocolGemini, BaseURL: "https://generativelanguage.googleapis.com"}
 	adapter := GeminiAdapter{ClientFactory: fakeFactory(func(req *http.Request) (*http.Response, error) {
@@ -155,7 +169,11 @@ func TestGenerateRequestRejectsUnsupportedRolesAndInvalidBudgets(t *testing.T) {
 	}
 	request = testRequest("provider", "model")
 	request.MaxOutputTokens = 200000
+	if err := validateGenerateRequest(request); err != nil {
+		t.Fatalf("large operator-selected output token budget should be accepted: %v", err)
+	}
+	request.MaxOutputTokens = -1
 	if err := validateGenerateRequest(request); err == nil {
-		t.Fatal("out-of-range output token budget must be rejected")
+		t.Fatal("negative output token budget must be rejected")
 	}
 }

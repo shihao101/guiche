@@ -4,17 +4,37 @@ import * as api from "./project-api";
 import type { RuntimeExecutionSnapshot, RuntimeRun } from "./project-api";
 
 const statusLabels: Record<string, string> = {
-  QUEUED: "排队中", INITIALIZING: "初始化", PLANNING: "AI 规划中",
+  CREATED: "已创建", QUEUED: "排队中", INITIALIZING: "初始化", PLANNING: "AI 规划中",
   RUNNING: "执行中", WAITING_APPROVAL: "等待审批", WAITING_USER: "等待补充信息",
-  PAUSED: "已暂停", SUCCEEDED: "已完成", FAILED: "失败",
+  PAUSED: "已暂停", CANCELLING: "正在取消", SUCCEEDED: "已完成", FAILED: "失败",
   CANCELLED: "已取消", BUDGET_EXHAUSTED: "预算耗尽",
 };
+
+const cancellableRunStatuses = new Set(["CREATED", "QUEUED", "INITIALIZING", "PLANNING", "RUNNING", "WAITING_APPROVAL", "WAITING_USER", "PAUSED"]);
+
 
 function timeLabel(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   }).format(date);
+}
+
+const runBudgetLabels:Record<string,string> = {
+  TOTAL_RUNTIME_SECONDS:"运行时长",MODEL_CALLS:"模型调用",MODEL_TOKENS:"模型 Token",
+  TOOL_CALLS:"工具调用",AGENT_COUNT:"Agent 数量",AGENT_DEPTH:"委派深度",
+  REPLAN_COUNT:"重规划",RETRY_COUNT:"重试",CONCURRENCY:"并发",OUTPUT_BYTES:"输出字节",
+};
+function runBudgetSummary(run:RuntimeRun):string[] {
+  const policy=run.budget_policy??{};
+  const usage=run.usage_summary??{};
+  return Object.entries(runBudgetLabels).flatMap(([key,label])=>{
+    const maximum=policy[key];
+    if(typeof maximum!=="number")return [];
+    const used=typeof usage[key]==="number"?usage[key]:0;
+    const unit=key==="TOTAL_RUNTIME_SECONDS"?" 秒":key==="OUTPUT_BYTES"?" B":"";
+    return [maximum === 0 ? `${label} ${used} · 不限` : `${label} ${used}/${maximum}${unit}`];
+  });
 }
 
 export function RuntimeRunManager({ projectID, engagementID }: { projectID: string; engagementID?: string }) {
@@ -28,6 +48,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
   const [runDetails, setRunDetails] = useState<Record<string, RuntimeExecutionSnapshot>>({});
   const [detailLoadingID, setDetailLoadingID] = useState<string | null>(null);
   const [cancellingDelegationID, setCancellingDelegationID] = useState<string | null>(null);
+  const [cancellingRunID, setCancellingRunID] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!projectID) {
@@ -102,6 +123,30 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
   };
 
 
+  const cancelRun = async (runID: string) => {
+    if (cancellingRunID) return;
+    if (!window.confirm("确定取消整个 Runtime Run 吗？所有未完成 Task、Agent 和专家委派都会停止；已完成的 Evidence 与 Finding 会保留。")) return;
+    const reason = window.prompt("请输入取消原因（必填，最多 1200 字）：", "用户在 Runtime 工作台手动取消整个测试运行");
+    if (reason === null) return;
+    if (!reason.trim() || reason.trim().length > 1200) {
+      setError("取消原因不能为空且不能超过 1200 字。");
+      return;
+    }
+    setCancellingRunID(runID);
+    setError(null);
+    setNotice(null);
+    try {
+      const cancelled = await api.cancelRuntimeRun(projectID, runID, reason.trim());
+      setItems((current) => current.map((item) => item.id === runID ? cancelled : item));
+      setNotice("Runtime Run 已取消；未完成的 Agent、Task、委派、消息和执行租约已停止，已收集证据仍可查看。");
+      await load();
+    } catch (reasonError) {
+      setError(reasonError instanceof Error ? reasonError.message : "取消 Runtime Run 失败。");
+    } finally {
+      setCancellingRunID(null);
+    }
+  };
+
   const cancelDelegation = async (runID: string, delegationID: string) => {
     if (cancellingDelegationID) return;
     if (!window.confirm("确定取消此专家委派及其尚未完成的后代任务吗？已完成的任务不会回滚。")) return;
@@ -172,7 +217,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
       </form>
       {error && <div className="runtime-run-error" role="alert">{error}</div>}
       {notice && <div className="runtime-run-notice" role="status">{notice}</div>}
-      <div className="runtime-run-list-heading"><strong>最近运行</strong><span>最多显示最近 100 项</span></div>
+      <div className="runtime-run-list-heading"><strong>最近运行</strong><span>按创建时间倒序显示项目内可见运行</span></div>
       {loading ? <div className="runtime-run-empty">正在加载运行记录…</div> : items.length === 0 ? (
         <div className="runtime-run-empty">当前项目还没有测试运行。提交上方人工指令后，运行状态和计划结果会显示在这里。</div>
       ) : (
@@ -183,10 +228,19 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                 <strong>{item.objective}</strong>
                 <span>{item.source_type === "MANUAL_CONSOLE" ? "人工对话控制台" : "自主测试"} · {timeLabel(item.created_at)}</span>
                 <code>{item.id}</code>
+                {runBudgetSummary(item).length>0&&<div className="runtime-run-budget-summary" aria-label="Runtime 预算与使用量">
+                  {runBudgetSummary(item).map(value=><span key={value}>{value}</span>)}
+                </div>}
                 {item.last_error_summary && <small className="runtime-run-error-summary">{item.last_error_code}: {item.last_error_summary}</small>}
               </div>
               <div className="runtime-run-row-actions">
                 <span className={"runtime-run-status runtime-run-status-" + item.status.toLowerCase()}>{statusLabels[item.status] ?? item.status}</span>
+                {cancellableRunStatuses.has(item.status) && <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => void cancelRun(item.id)}
+                  disabled={cancellingRunID !== null}
+                >{cancellingRunID === item.id ? "正在取消…" : "取消运行"}</button>}
                 <button className="secondary-button" type="button" onClick={() => void toggleDetails(item.id)}>
                   {expandedRunID === item.id ? "收起详情" : "运行详情"}
                 </button>
@@ -361,26 +415,6 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             {coverage.blocker_reason && <small className="runtime-run-error-summary">阻塞原因：{coverage.blocker_reason}</small>}
                           </article>
                         )) : <small>当前 Run 尚无关联 Task 的 Coverage 记录。</small>}
-                      </section>
-                      <section className="runtime-run-detail-section">
-                        <strong>Agent 消息协作时间线</strong>
-                        {detail.messages.length ? detail.messages.map((message) => (
-                          <article className="runtime-run-delegation" key={message.id}>
-                            <div className="runtime-run-task-heading">
-                              <b>{message.sender_profile_name} → {message.receiver_profile_name} · {message.message_type}</b>
-                              <span>{message.status} · 投递 {message.attempts} 次</span>
-                            </div>
-                            <small>发送时间：{timeLabel(message.created_at)}{message.acknowledged_at ? " · 已确认：" + timeLabel(message.acknowledged_at) : ""}</small>
-                            <small>消息 ID：{message.id}</small>
-                            {message.delegation_id && <small>关联委派：{message.delegation_id}</small>}
-                            <small>Schema：{message.content_schema} · Correlation：{message.correlation_id}</small>
-                            {message.last_error_summary && <small className="runtime-run-error-summary">{message.last_error_code}: {message.last_error_summary}</small>}
-                            <details>
-                              <summary>查看结构化消息与信任分类</summary>
-                              <pre>{JSON.stringify({ content: message.content, trust_classification: message.trust_classification }, null, 2)}</pre>
-                            </details>
-                          </article>
-                        )) : <small>当前 Run 尚无 Agent 消息。</small>}
                       </section>
                     </>;
                   })() : <span>暂无运行详情。</span>}

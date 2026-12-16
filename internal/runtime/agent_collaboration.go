@@ -16,13 +16,8 @@ var (
 	ErrAgentDelegationBudget = errors.New("Agent delegation budget exceeded")
 	ErrAgentMessageUnavailable = errors.New("Agent message is unavailable")
 	ErrAgentCheckpointInvalid = errors.New("Agent checkpoint is invalid")
-)
-
-const (
-	maxAgentDelegationDepth = 3
-	maxAgentMessageBytes = 64 * 1024
-	maxAgentTrustMetadataBytes = 16 * 1024
-	maxAgentCheckpointBytes = 1024 * 1024
+	ErrAgentDelegationPending = errors.New("Agent has non-terminal child delegations")
+	ErrAgentInboxPending = errors.New("Agent inbox still has unprocessed messages")
 )
 
 type AgentMessageType string
@@ -186,16 +181,16 @@ func validateAgentMessageInput(input AgentMessageInput) error {
 	default:
 		return fmt.Errorf("%w: unsupported message type", ErrAgentCollaborationInvalid)
 	}
-	if len(input.Content) == 0 || len(input.Content) > maxAgentMessageBytes || !json.Valid(input.Content) {
-		return fmt.Errorf("%w: message content must be valid JSON and at most 64 KiB", ErrAgentCollaborationInvalid)
+	if len(input.Content) == 0 || !json.Valid(input.Content) {
+		return fmt.Errorf("%w: message content must be valid JSON", ErrAgentCollaborationInvalid)
 	}
 	if len(input.TrustClassification) == 0 {
 		input.TrustClassification = json.RawMessage("{}")
 	}
-	if len(input.TrustClassification) > maxAgentTrustMetadataBytes || !json.Valid(input.TrustClassification) {
-		return fmt.Errorf("%w: trust metadata must be valid JSON and at most 16 KiB", ErrAgentCollaborationInvalid)
+	if !json.Valid(input.TrustClassification) {
+		return fmt.Errorf("%w: trust metadata must be valid JSON", ErrAgentCollaborationInvalid)
 	}
-	if input.ExpiresInSeconds < 0 || input.ExpiresInSeconds > 7*24*60*60 {
+	if input.ExpiresInSeconds < 0 {
 		return fmt.Errorf("%w: message expiry must be within seven days", ErrAgentCollaborationInvalid)
 	}
 	return nil
@@ -204,55 +199,86 @@ func validateAgentMessageInput(input AgentMessageInput) error {
 func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 	if input.ProjectID == "" || input.RuntimeRunID == "" ||
 		input.ParentAgentRunID == "" || input.ParentTaskID == "" ||
-		len(input.ChildRole) < 3 || len(input.ChildRole) > 80 ||
+		len(input.ChildRole) < 3 ||
 		strings.TrimSpace(input.ChildRole) != input.ChildRole ||
-		len(input.Objective) < 8 || len(input.Objective) > 2000 ||
+		len(input.Objective) < 8 ||
 		strings.TrimSpace(input.Objective) != input.Objective {
 		return ErrAgentCollaborationInvalid
 	}
-	if err := validateUniqueValues(input.RequiredCapabilities, 1, 12, 120); err != nil {
+	if err := validateUniqueValues(input.RequiredCapabilities, 1, 0, 120); err != nil {
 		return fmt.Errorf("%w: required capabilities: %v", ErrAgentCollaborationInvalid, err)
 	}
-	if err := validateUniqueValues(input.TargetRefs, 1, 12, 512); err != nil {
+	if err := validateUniqueValues(input.TargetRefs, 1, 0, 512); err != nil {
 		return fmt.Errorf("%w: target references: %v", ErrAgentCollaborationInvalid, err)
 	}
-	if err := validateUniqueValues(input.DependencyTaskIDs, 0, 12, 64); err != nil {
+	if err := validateUniqueValues(input.DependencyTaskIDs, 0, 0, 64); err != nil {
 		return fmt.Errorf("%w: dependency task IDs: %v", ErrAgentCollaborationInvalid, err)
 	}
 	if containsString(input.DependencyTaskIDs, input.ParentTaskID) {
 		return fmt.Errorf("%w: a delegation cannot depend on its parent Task", ErrAgentCollaborationInvalid)
 	}
-	if err := validateUniqueValues(input.CompletionCriteria, 1, 12, 240); err != nil {
+	if err := validateUniqueValues(input.CompletionCriteria, 1, 0, 240); err != nil {
 		return fmt.Errorf("%w: completion criteria: %v", ErrAgentCollaborationInvalid, err)
 	}
-	requiredBudgetKeys := []string{"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls", "max_retries", "max_concurrency", "max_output_bytes"}
-	if len(input.ContextReferences) > 20 || len(input.ProposedBudget) != len(requiredBudgetKeys) {
-		return ErrAgentCollaborationInvalid
-	}
-	for _, key := range requiredBudgetKeys {
-		if _, ok := input.ProposedBudget[key]; !ok { return ErrAgentCollaborationInvalid }
-	}
 	for key, value := range input.ProposedBudget {
-		maximum, supported := map[string]int64{
-			"max_duration_seconds": 900,
-			"max_iterations": 4,
-			"max_tool_calls": 12,
-			"max_model_calls": 8,
-			"max_retries": 2,
-			"max_concurrency": 1,
-			"max_output_bytes": 1048576,
-		}[key]
-		minimum := int64(1)
-		if key == "max_retries" { minimum = 0 }
-		if !supported || value < minimum || value > maximum {
-			return fmt.Errorf("%w: proposed budget %s is outside the supported ceiling", ErrAgentDelegationBudget, key)
+		if !isAgentDelegationBudgetKey(key) || value < 0 {
+			return fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
 		}
 	}
-	encoded, err := json.Marshal(input)
-	if err != nil || len(encoded) > 128*1024 {
-		return fmt.Errorf("%w: delegation proposal is too large", ErrAgentCollaborationInvalid)
+	if _, err := json.Marshal(input); err != nil {
+		return fmt.Errorf("%w: delegation proposal is not serializable", ErrAgentCollaborationInvalid)
 	}
 	return nil
+}
+
+var agentDelegationBudgetKeys = []string{
+	"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls",
+	"max_retries", "max_concurrency", "max_output_bytes", "max_cpu_millis",
+	"max_memory_bytes", "max_disk_bytes",
+}
+
+func isAgentDelegationBudgetKey(key string) bool {
+	for _, supported := range agentDelegationBudgetKeys {
+		if key == supported {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeAgentDelegationBudget preserves optional operator limits. A child
+// inherits the parent's remaining configured allowance; an unlimited parent
+// leaves the corresponding child field at zero (the runtime's unlimited value).
+func normalizeAgentDelegationBudget(requested, parentMaximum, remaining map[string]int64) (map[string]int64, error) {
+	normalized := make(map[string]int64, len(agentDelegationBudgetKeys))
+	for key, value := range requested {
+		if !isAgentDelegationBudgetKey(key) || value < 0 {
+			return nil, fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
+		}
+	}
+	for _, key := range agentDelegationBudgetKeys {
+		value := requested[key]
+		maximum := parentMaximum[key]
+		available := remaining[key]
+		if maximum <= 0 {
+			normalized[key] = 0
+			continue
+		}
+		if available <= 0 {
+			return nil, fmt.Errorf("%w: parent Task has exhausted its %s budget", ErrAgentDelegationBudget, key)
+		}
+		if value > 0 && value > available {
+			return nil, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, value, available)
+		}
+		// Under an explicit Operator ceiling, AI may allocate a smaller
+		// specialist share. Omitted/zero inherits the full remaining allowance.
+		if value > 0 {
+			normalized[key] = value
+		} else {
+			normalized[key] = available
+		}
+	}
+	return normalized, nil
 }
 
 func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
@@ -266,14 +292,11 @@ func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
 	default:
 		return "", ErrAgentCheckpointInvalid
 	}
-	if len(input.StateSnapshot) == 0 || len(input.StateSnapshot) > maxAgentCheckpointBytes || !json.Valid(input.StateSnapshot) {
-		return "", ErrAgentCheckpointInvalid
-	}
-	if len(input.PendingInvocationRefs) > 64 || len(input.PendingMessageIDs) > 64 {
+	if len(input.StateSnapshot) == 0 || !json.Valid(input.StateSnapshot) {
 		return "", ErrAgentCheckpointInvalid
 	}
 	for _, raw := range []json.RawMessage{input.BudgetSnapshot, input.ContextReference} {
-		if len(raw) > 64*1024 || (len(raw) > 0 && !json.Valid(raw)) {
+		if len(raw) > 0 && !json.Valid(raw) {
 			return "", ErrAgentCheckpointInvalid
 		}
 	}
@@ -282,7 +305,7 @@ func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
 }
 
 func validateUniqueValues(values []string, minimum, maximum, maxLength int) error {
-	if len(values) < minimum || len(values) > maximum {
+	if len(values) < minimum || (maximum > 0 && len(values) > maximum) {
 		return errors.New("value count is outside the supported range")
 	}
 	seen := make(map[string]struct{}, len(values))

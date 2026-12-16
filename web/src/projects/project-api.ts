@@ -207,7 +207,7 @@ export interface RuntimeRun {
   engagement_id: string;
   owner_user_id: string;
   source_type: "USER_COMMAND" | "MANUAL_CONSOLE";
-  status: "QUEUED" | "INITIALIZING" | "PLANNING" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_USER" | "PAUSED" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "BUDGET_EXHAUSTED";
+  status: "CREATED" | "QUEUED" | "INITIALIZING" | "PLANNING" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_USER" | "PAUSED" | "CANCELLING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "BUDGET_EXHAUSTED";
   objective: string;
   current_plan_revision_id?: string;
   budget_policy?: Record<string, number>;
@@ -236,6 +236,13 @@ export function startRuntimeRun(projectID: string, engagementID: string, objecti
 export function getRuntimeRun(projectID: string, runID: string): Promise<RuntimeRun> {
   return request<RuntimeRun>(
     "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" + encodeURIComponent(runID),
+  );
+}
+
+export function cancelRuntimeRun(projectID: string, runID: string, reason: string): Promise<RuntimeRun> {
+  return request<RuntimeRun>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" + encodeURIComponent(runID) + "/cancel",
+    { method: "POST", body: JSON.stringify({ reason }) },
   );
 }
 
@@ -569,6 +576,10 @@ export interface ConsoleAgentDispatch {
   status: string;
   started_at?: string;
   completed_at?: string;
+  parent_agent_execution_id?: string;
+  resumes_agent_execution_id?: string;
+  delegation_id?: string;
+  depth: number;
 }
 
 export interface ConsoleTurnEvent {
@@ -619,7 +630,7 @@ export async function listConsoleMessages(conversationID: string): Promise<Conso
   return data.items;
 }
 
-export function sendConsoleMessage(conversationID: string, content: string): Promise<{
+export function sendConsoleMessage(conversationID: string, content: string, idempotencyKey = globalThis.crypto.randomUUID()): Promise<{
   message: ConsoleMessage;
   turn: ConsoleTurn;
   runtime_run_id: string;
@@ -627,7 +638,7 @@ export function sendConsoleMessage(conversationID: string, content: string): Pro
 }> {
   return request("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/messages", {
     method: "POST",
-    headers: { "Idempotency-Key": globalThis.crypto.randomUUID() },
+    headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify({ content }),
   });
 }

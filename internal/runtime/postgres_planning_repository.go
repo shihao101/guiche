@@ -138,6 +138,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 			profileRows.Close()
 			return PlanningContext{}, fmt.Errorf("decode Agent profile budget defaults: %w", err)
 		}
+		profile.BudgetDefaults = mergeAgentBudgetDefaults(profile.BudgetDefaults, r.defaultAgentBudget)
 		result.AvailableAgentProfiles = append(result.AvailableAgentProfiles, profile)
 	}
 	if err := profileRows.Err(); err != nil {
@@ -150,27 +151,37 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 
 	capabilityRows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT capability.capability_key, capability.name, capability.description,
-		       capability.version, capability.effect_class, capability.risk_class
+		SELECT capability.capability_key, capability.name, capability.description,
+		       capability.version, capability.effect_class, capability.risk_class,
+		       implementation.tool_key, implementation.tool_category, implementation.tool_version
 		FROM capabilities capability
-		JOIN capability_tools mapping ON mapping.capability_id = capability.id
-		JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
-		JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
+		JOIN LATERAL (
+		    SELECT tool.tool_key, tool.category AS tool_category, version.version AS tool_version
+		    FROM capability_tools mapping
+		    JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
+		    JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
+		    WHERE mapping.capability_id = capability.id
+		    ORDER BY version.created_at DESC, tool.tool_key
+		    LIMIT 1
+		) implementation ON TRUE
 		WHERE capability.enabled = TRUE
 		  AND (
 		      (capability.effect_class = 'READ_ONLY' AND capability.risk_class = 'R0')
 		      OR
 		      (capability.effect_class = 'CONTROLLED_ACTIVE' AND capability.risk_class = 'R1')
+		      OR
+		      (capability.effect_class = 'STATE_CHANGE' AND capability.risk_class = 'R2')
 		  )
 		ORDER BY capability.capability_key
 	`)
 	if err != nil {
-		return PlanningContext{}, fmt.Errorf("load registered R0/R1 Capability definitions: %w", err)
+		return PlanningContext{}, fmt.Errorf("load registered executable Capability definitions (R0/R1/R2): %w", err)
 	}
 	for capabilityRows.Next() {
 		var capability PlanningCapabilityDefinition
 		if err := capabilityRows.Scan(&capability.Key, &capability.Name, &capability.Description,
-			&capability.Version, &capability.EffectClass, &capability.RiskClass); err != nil {
+			&capability.Version, &capability.EffectClass, &capability.RiskClass,
+			&capability.ToolKey, &capability.ToolCategory, &capability.ToolVersion); err != nil {
 			capabilityRows.Close()
 			return PlanningContext{}, fmt.Errorf("scan Capability definition: %w", err)
 		}
@@ -182,7 +193,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 	capabilityRows.Close()
 	if len(result.AvailableCapabilities) == 0 {
-		return PlanningContext{}, fmt.Errorf("%w: no supported R0/R1 Capability implementation is registered", ErrPlanInvalid)
+		return PlanningContext{}, fmt.Errorf("%w: no supported executable Capability implementation is registered", ErrPlanInvalid)
 	}
 	if err := r.populatePlanningHistory(ctx, &result); err != nil {
 		return PlanningContext{}, fmt.Errorf("load prior execution state for adaptive planning: %w", err)
@@ -195,7 +206,7 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 	proposal.Objective = strings.TrimSpace(proposal.Objective)
 	if proposal.PlanTitle == "" || len(proposal.PlanTitle) > 200 ||
 		proposal.Objective == "" || len(proposal.Objective) > 4000 ||
-		len(proposal.Tasks) == 0 || len(proposal.Tasks) > 24 {
+		len(proposal.Tasks) == 0 {
 		return fmt.Errorf("%w: title, objective or task count is invalid", ErrPlanInvalid)
 	}
 	domains := make(map[string]struct{}, len(planning.Domains))
@@ -222,13 +233,14 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 			return fmt.Errorf("%w: task domain is not included in this Engagement", ErrPlanInvalid)
 		}
 		if len(strings.TrimSpace(task.Title)) == 0 || len(task.Title) > 160 ||
-			len(task.Description) > 5000 || len(task.CompletionCriteria) == 0 ||
-			len(task.CompletionCriteria) > 12 || len(task.RequiredCapabilities) == 0 ||
-			len(task.RequiredCapabilities) > 12 {
+			len(task.Description) > 5000 || len(task.CompletionCriteria) == 0 {
 			return fmt.Errorf("%w: task fields, capabilities or completion criteria are invalid", ErrPlanInvalid)
 		}
-		if len(task.TargetRefs) == 0 || len(task.TargetRefs) > 20 {
-			return fmt.Errorf("%w: every task must include between one and twenty authorized targets", ErrPlanInvalid)
+		if len(task.TargetRefs) == 0 {
+			return fmt.Errorf("%w: every task must include at least one authorized target", ErrPlanInvalid)
+		}
+		if err := validateAISelectedCapabilities(task.RequiredCapabilities); err != nil {
+			return fmt.Errorf("%w: task capability selection is invalid: %v", ErrPlanInvalid, err)
 		}
 		seenTargets := make(map[string]struct{}, len(task.TargetRefs))
 		for _, targetRef := range task.TargetRefs {
@@ -244,19 +256,9 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 			}
 			seenTargets[canonical] = struct{}{}
 		}
-		domainCapability, ok := domainPassiveCapability(domain)
-		if !ok {
-			return fmt.Errorf("%w: domain has no registered passive review capability", ErrPlanInvalid)
-		}
-		capabilityFound := false
-		for _, capability := range task.RequiredCapabilities {
-			if capability == domainCapability {
-				capabilityFound = true
-			}
-		}
-		if !capabilityFound {
-			return fmt.Errorf("%w: task must include domain capability %s", ErrPlanInvalid, domainCapability)
-		}
+		// Capability selection is intentionally AI-led. Validate that every
+		// selected capability is registered and executable below; do not impose
+		// a per-domain passive-review baseline or fixed scan sequence.
 		if _, ok := priorityValue(task.Priority); !ok {
 			return fmt.Errorf("%w: unsupported task priority", ErrPlanInvalid)
 		}
@@ -297,6 +299,8 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 					      (effect_class = 'READ_ONLY' AND risk_class = 'R0')
 					      OR
 					      (effect_class = 'CONTROLLED_ACTIVE' AND risk_class = 'R1')
+					      OR
+					      (effect_class = 'STATE_CHANGE' AND risk_class = 'R2')
 					  )
 				)
 			`, key).Scan(&registered)
@@ -304,7 +308,7 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 				return fmt.Errorf("validate capability %s: %w", key, err)
 			}
 			if !registered {
-				return fmt.Errorf("%w: capability %s is not enabled for the supported R0/R1 planning scope", ErrPlanInvalid, key)
+				return fmt.Errorf("%w: capability %s is not enabled for the supported V1.0 execution risk envelope", ErrPlanInvalid, key)
 			}
 		}
 		dependencies[tempID] = append([]string(nil), task.Dependencies...)
@@ -331,23 +335,21 @@ func authorizationTargetReference(scope AuthorizationTarget) string {
 	return strings.ToUpper(strings.TrimSpace(scope.TargetType)) + ":" + strings.TrimSpace(scope.NormalizedValue)
 }
 
-func domainPassiveCapability(domain string) (string, bool) {
-	switch domain {
-	case "WEB":
-		return "web.passive_surface_review", true
-	case "API":
-		return "api.schema_review", true
-	case "CLOUD":
-		return "cloud.configuration_review", true
-	case "MOBILE_APP":
-		return "mobile.app_structure_review", true
-	case "MINI_PROGRAM":
-		return "mini_program.surface_review", true
-	case "LLM":
-		return "llm.application_surface_review", true
-	default:
-		return "", false
+func validateAISelectedCapabilities(capabilities []string) error {
+	if len(capabilities) == 0 {
+		return errors.New("at least one registered capability must be selected")
 	}
+	seen := make(map[string]struct{}, len(capabilities))
+	for _, capability := range capabilities {
+		if capability == "" || strings.TrimSpace(capability) != capability {
+			return errors.New("capability keys must be non-empty canonical values")
+		}
+		if _, duplicate := seen[capability]; duplicate {
+			return fmt.Errorf("capability %q is duplicated", capability)
+		}
+		seen[capability] = struct{}{}
+	}
+	return nil
 }
 
 func supportedDomain(domain string) bool {
@@ -419,13 +421,15 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 
 	var currentStatus string
 	var nextRevision int
-	var sourceCommandID string
+	var sourceCommandID, sourceControlTurnID string
 	err = tx.QueryRow(ctx, `
-		SELECT rr.status, COALESCE(rr.source_command_id::text, '')
+		SELECT rr.status,
+		       COALESCE(rr.source_command_id::text, ''),
+		       COALESCE(rr.source_control_turn_id::text, '')
 		FROM runtime_runs rr
 		WHERE rr.id = $1 AND rr.project_id = $2
 		FOR UPDATE OF rr
-	`, lease.Run.ID, lease.Run.ProjectID).Scan(&currentStatus, &sourceCommandID)
+	`, lease.Run.ID, lease.Run.ProjectID).Scan(&currentStatus, &sourceCommandID, &sourceControlTurnID)
 	if err != nil {
 		return PlanRevision{}, nil, fmt.Errorf("lock runtime run before saving plan: %w", err)
 	}
@@ -558,12 +562,10 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if baseBudget == nil {
 			baseBudget = make(map[string]int64)
 		}
-		for key, requested := range profileProposal.BudgetDefaults {
-			limit, exists := baseBudget[key]
-			if !exists || requested < 0 || requested > limit {
-				return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent budget exceeds base Definition", ErrPlanInvalid)
-			}
-			baseBudget[key] = requested
+		baseBudget = mergeAgentBudgetDefaults(baseBudget, r.defaultAgentBudget)
+		baseBudget, err = applyDynamicAgentBudgetOverrides(baseBudget, r.defaultAgentBudget, profileProposal.BudgetDefaults)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent budget: %v", ErrPlanInvalid, err)
 		}
 		budgetJSON, err := json.Marshal(baseBudget)
 		if err != nil {
@@ -659,16 +661,17 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if err := json.Unmarshal(profileBudgetJSON, &profileBudgetDefaults); err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("decode Agent execution budget for %s: %w", agentRole, err)
 		}
+		profileBudgetDefaults = mergeAgentBudgetDefaults(profileBudgetDefaults, r.defaultAgentBudget)
 		limits := executionBudgetFromProfile(profileBudgetDefaults)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO task_budgets (
 				task_id, project_id, max_duration_seconds, max_iterations,
 				max_tool_calls, max_model_calls, max_retries, max_concurrency,
 				max_output_bytes, max_cpu_millis, max_memory_bytes, max_disk_bytes
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 120000, 536870912, 104857600)
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		`, taskID, lease.Run.ProjectID, limits.MaxDurationSeconds, limits.MaxIterations,
 			limits.MaxToolCalls, limits.MaxModelCalls, limits.MaxRetries,
-			limits.MaxConcurrency, limits.MaxOutputBytes)
+			limits.MaxConcurrency, limits.MaxOutputBytes, limits.MaxCPUMillis, limits.MaxMemoryBytes, limits.MaxDiskBytes)
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
 		}
@@ -752,10 +755,46 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 	if nextRevision > 1 {
 		eventSummary = "AI 已根据运行结果和 Coverage 缺口生成新的计划修订。"
 	}
+	planEventPayload := map[string]any{
+		"run_id": lease.Run.ID, "revision_id": revisionID,
+		"revision_number": nextRevision, "task_count": len(planned),
+		"runtime_turn_id": turnID,
+	}
 	if err := appendRuntimeEvent(ctx, tx, lease.Run.ProjectID, lease.Run.EngagementID, "",
-		"PLAN_REVISION_CREATED", eventSummary,
-		map[string]any{"run_id": lease.Run.ID, "revision_id": revisionID, "revision_number": nextRevision, "task_count": len(planned), "runtime_turn_id": turnID}); err != nil {
+		"PLAN_REVISION_CREATED", eventSummary, planEventPayload); err != nil {
 		return PlanRevision{}, nil, err
+	}
+	if sourceControlTurnID != "" {
+		planSummary, marshalErr := json.Marshal(map[string]any{
+			"revision_id": revisionID,
+			"revision_number": nextRevision,
+			"plan_title": proposal.PlanTitle,
+			"objective": proposal.Objective,
+			"reasoning_summary": proposal.ReasoningSummary,
+			"task_count": len(planned),
+			"coverage_goals": proposal.CoverageGoals,
+			"blocked_questions": proposal.BlockedQuestions,
+			"completion_conditions": proposal.CompletionConditions,
+		})
+		if marshalErr != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode Manual Console plan summary: %w", marshalErr)
+		}
+		command, updateErr := tx.Exec(ctx, `
+			UPDATE control_turns
+			SET plan_summary = $2::jsonb
+			WHERE id = $1 AND project_id = $3
+			  AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
+		`, sourceControlTurnID, planSummary, lease.Run.ProjectID)
+		if updateErr != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist Manual Console AI plan summary: %w", updateErr)
+		}
+		if command.RowsAffected() != 1 {
+			return PlanRevision{}, nil, fmt.Errorf("%w: Manual Console Control Turn is no longer active", ErrAuthorizationLost)
+		}
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"PLAN_REVISION_CREATED", planEventPayload); err != nil {
+			return PlanRevision{}, nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM runtime_run_leases

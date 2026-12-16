@@ -327,6 +327,9 @@ type PlanningCapabilityDefinition struct {
 	Version string `json:"version"`
 	EffectClass string `json:"effect_class"`
 	RiskClass string `json:"risk_class"`
+	ToolKey string `json:"tool_key"`
+	ToolCategory string `json:"tool_category"`
+	ToolVersion string `json:"tool_version"`
 }
 
 type AuthorizationTarget struct {

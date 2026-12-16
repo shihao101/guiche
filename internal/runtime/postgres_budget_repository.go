@@ -54,6 +54,16 @@ func (r *PostgresRepository) ReserveBudget(
 		return BudgetReservation{}, fmt.Errorf("load existing budget reservation: %w", err)
 	}
 
+	// A missing counter means the operator did not configure a ceiling.
+	// Zero is the database's canonical unlimited value; usage is still recorded.
+	_, err = tx.Exec(ctx, `
+		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+		VALUES ($1, $2, $3, 0)
+		ON CONFLICT DO NOTHING
+	`, runID, projectID, resourceType)
+	if err != nil {
+		return BudgetReservation{}, fmt.Errorf("initialize unbounded runtime budget counter: %w", err)
+	}
 	var reserved int64
 	err = tx.QueryRow(ctx, `
 		UPDATE runtime_budget_counters counter
@@ -66,7 +76,7 @@ func (r *PostgresRepository) ReserveBudget(
 		  AND counter.runtime_run_id = run.id
 		  AND counter.project_id = run.project_id
 		  AND run.status IN ('INITIALIZING', 'PLANNING', 'RUNNING')
-		  AND counter.used_amount + counter.reserved_amount + $4 <= counter.max_amount
+		  AND (counter.max_amount = 0 OR counter.used_amount + counter.reserved_amount + $4 <= counter.max_amount)
 		RETURNING counter.reserved_amount
 	`, runID, projectID, resourceType, amount).Scan(&reserved)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -139,7 +149,7 @@ func (r *PostgresRepository) CommitBudget(ctx context.Context, reservationID str
 		WHERE runtime_run_id = $1
 		  AND resource_type = $2
 		  AND reserved_amount >= $3
-		  AND used_amount + $4 <= max_amount
+		  AND (max_amount = 0 OR used_amount + $4 <= max_amount)
 	`, runID, resourceType, reservedAmount, actualAmount)
 	if err != nil {
 		return fmt.Errorf("settle runtime budget counter: %w", err)

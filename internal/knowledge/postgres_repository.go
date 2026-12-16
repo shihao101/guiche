@@ -27,9 +27,7 @@ func (r *PostgresRepository) Search(ctx context.Context, input SearchInput) ([]S
 	if input.ProjectID == "" || input.UserID == "" || strings.TrimSpace(input.Query) == "" {
 		return nil, ErrInvalidInput
 	}
-	if input.Limit <= 0 || input.Limit > 20 {
-		input.Limit = 8
-	}
+	if input.Limit < 0 { return nil, ErrInvalidInput }
 	rows, err := r.pool.Query(ctx, `
 		SELECT chunk.id::text, document.id::text, source.id::text,
 		       source.name, source.scope_type, document.domain, document.category,
@@ -69,7 +67,7 @@ func (r *PostgresRepository) Search(ctx context.Context, input SearchInput) ([]S
 		         document.verified_at DESC NULLS LAST,
 		         document.document_version DESC,
 		         chunk.chunk_index
-		LIMIT $5
+		LIMIT NULLIF($5, 0)
 	`, input.UserID, input.ProjectID, input.Domain, input.Query, input.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("query scope-filtered Knowledge chunks: %w", err)

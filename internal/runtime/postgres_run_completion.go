@@ -114,13 +114,23 @@ func finalizeRuntimeRunAfterTaskCompletionInTx(ctx context.Context, tx pgx.Tx, l
 			})
 	}
 
+	// A missing REPLAN_COUNT counter means the operator did not configure a
+	// ceiling. Materialize the canonical zero/unlimited counter before use.
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+		VALUES ($1, $2, 'REPLAN_COUNT', 0)
+		ON CONFLICT DO NOTHING
+	`, lease.RuntimeRunID, lease.ProjectID); err != nil {
+		return fmt.Errorf("initialize unlimited Coverage re-plan counter: %w", err)
+	}
+
 	var replanNumber int64
 	if err := tx.QueryRow(ctx, `
 		UPDATE runtime_budget_counters
 		SET used_amount = used_amount + 1, updated_at = NOW()
 		WHERE runtime_run_id = $1 AND project_id = $2
 		  AND resource_type = 'REPLAN_COUNT'
-		  AND used_amount + reserved_amount + 1 <= max_amount
+		  AND (max_amount = 0 OR used_amount + reserved_amount + 1 <= max_amount)
 		RETURNING used_amount
 	`, lease.RuntimeRunID, lease.ProjectID).Scan(&replanNumber); err != nil {
 		if err != pgx.ErrNoRows {

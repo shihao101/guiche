@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +18,7 @@ var (
 	ErrForbidden = errors.New("Agent Console operation is not permitted")
 	ErrInvalidInput = errors.New("Agent Console input is invalid")
 	ErrTurnActive = errors.New("Conversation already has an active Command Turn")
+	ErrIdempotencyConflict = errors.New("Idempotency key was already used with different content")
 )
 
 type PostgresRepository struct {
@@ -70,9 +72,7 @@ func (r *PostgresRepository) ListConversations(
 	if ownerUserID == "" {
 		return nil, ErrInvalidInput
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 40
-	}
+	limit = normalizeAgentConsoleListLimit(limit, 40, 100)
 	rows, err := r.pool.Query(ctx, conversationSelect+`
 		WHERE conversation.owner_user_id = $1
 		  AND conversation.status = 'ACTIVE'
@@ -80,7 +80,7 @@ func (r *PostgresRepository) ListConversations(
 		ORDER BY conversation.last_message_at DESC NULLS LAST,
 		         conversation.updated_at DESC, conversation.id
 		LIMIT $3
-	`, ownerUserID, projectID, limit)
+`, ownerUserID, projectID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console Conversations: %w", err)
 	}
@@ -159,9 +159,7 @@ func (r *PostgresRepository) ListMessages(
 	ownerUserID, conversationID string,
 	limit int,
 ) ([]Message, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 80
-	}
+	limit = normalizeAgentConsoleListLimit(limit, 80, 200)
 	rows, err := r.pool.Query(ctx, `
 		SELECT message.id::text, message.conversation_id::text,
 		       message.role, message.content, message.content_type,
@@ -202,7 +200,8 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	input SendMessageInput,
 ) (Message, Turn, error) {
 	content := strings.TrimSpace(input.Content)
-	if ownerUserID == "" || input.ConversationID == "" || content == "" || len([]rune(content)) > 12000 {
+	input.IdempotencyKey = strings.TrimSpace(input.IdempotencyKey)
+	if ownerUserID == "" || input.ConversationID == "" || content == "" || len(input.IdempotencyKey) > 200 {
 		return Message{}, Turn{}, ErrInvalidInput
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -229,14 +228,63 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	if conversationStatus != "ACTIVE" || projectID == "" || engagementID == "" {
 		return Message{}, Turn{}, ErrInvalidInput
 	}
+	// A retried HTTP request resolves to the original human message and Turn.
+	// The conversation row lock serializes this lookup with concurrent sends.
+	if input.IdempotencyKey != "" {
+		existing, lookupErr := scanMessage(tx.QueryRow(ctx, `
+			SELECT id::text, conversation_id::text, role, content,
+			       content_type, metadata, created_at
+			FROM control_messages
+			WHERE conversation_id = $1
+			  AND sender_user_id = $2
+			  AND role = 'USER_MESSAGE'
+			  AND metadata->>'idempotency_key' = $3
+			FOR UPDATE
+		`, input.ConversationID, ownerUserID, input.IdempotencyKey))
+		if lookupErr == nil {
+			if existing.Content != content {
+				return Message{}, Turn{}, ErrIdempotencyConflict
+			}
+			existingTurn, turnErr := scanTurn(tx.QueryRow(ctx, turnSelect+`
+				WHERE turn.source_message_id = $1
+				  AND turn.conversation_id = $2
+				  AND conversation.owner_user_id = $3
+			`, existing.ID, input.ConversationID, ownerUserID))
+			if turnErr != nil {
+				return Message{}, Turn{}, fmt.Errorf("restore idempotent Control Turn: %w", turnErr)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return Message{}, Turn{}, fmt.Errorf("commit idempotent human message lookup: %w", err)
+			}
+			return existing, existingTurn, nil
+		}
+		if !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return Message{}, Turn{}, fmt.Errorf("lookup idempotent human message: %w", lookupErr)
+		}
+	}
 	var active bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM control_turns
 			WHERE conversation_id = $1
-			  AND status IN (
-				'RECEIVED', 'UNDERSTANDING', 'PLANNING',
-				'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED'
+			  AND (
+				EXISTS (
+					SELECT 1
+					FROM runtime_runs run
+					WHERE run.source_control_turn_id = control_turns.id
+					  AND run.status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED', 'BUDGET_EXHAUSTED')
+				)
+				OR (
+					NOT EXISTS (
+						SELECT 1 FROM runtime_runs run
+						WHERE run.source_control_turn_id = control_turns.id
+					)
+					AND status IN (
+						'RECEIVED', 'UNDERSTANDING', 'PLANNING',
+						'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED',
+						'WAITING_FOR_USER', 'CANCELLING'
+					)
+				)
 			  )
 		)
 	`, input.ConversationID).Scan(&active); err != nil {
@@ -277,6 +325,16 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	if err != nil {
 		return Message{}, Turn{}, fmt.Errorf("create human-origin Control Turn: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.ConversationID); err != nil {
+		return Message{}, Turn{}, fmt.Errorf("lock Conversation event sequence: %w", err)
+	}
+	var conversationSequence int64
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
+		FROM control_turn_events WHERE conversation_id = $1
+	`, input.ConversationID).Scan(&conversationSequence); err != nil {
+		return Message{}, Turn{}, fmt.Errorf("allocate initial Conversation event sequence: %w", err)
+	}
 	eventID, err := identity.NewUUID()
 	if err != nil {
 		return Message{}, Turn{}, err
@@ -288,9 +346,9 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	_, err = tx.Exec(ctx, `
 		INSERT INTO control_turn_events (
 			id, conversation_id, command_turn_id, event_type,
-			sequence_no, payload, occurred_at
-		) VALUES ($1, $2, $3, 'HUMAN_MESSAGE_RECEIVED', 1, $4, NOW())
-	`, eventID, input.ConversationID, turnID, eventPayload)
+			sequence_no, conversation_sequence_no, payload, occurred_at
+		) VALUES ($1, $2, $3, 'HUMAN_MESSAGE_RECEIVED', 1, $4, $5, NOW())
+	`, eventID, input.ConversationID, turnID, conversationSequence, eventPayload)
 	if err != nil {
 		return Message{}, Turn{}, fmt.Errorf("persist first Control Turn event: %w", err)
 	}
@@ -334,6 +392,10 @@ func (r *PostgresRepository) MarkTurnFailed(
 		  AND turn.conversation_id = conversation.id
 		  AND conversation.owner_user_id = $2
 		  AND turn.status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
+		  AND NOT EXISTS (
+		      SELECT 1 FROM runtime_runs run
+		      WHERE run.source_control_turn_id = turn.id
+		  )
 		RETURNING turn.conversation_id::text
 	`, turnID, ownerUserID).Scan(&conversationID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -342,11 +404,20 @@ func (r *PostgresRepository) MarkTurnFailed(
 	if err != nil {
 		return fmt.Errorf("mark Control Turn failed: %w", err)
 	}
-	var sequence int64
+	var sequence, conversationSequence int64
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(sequence_no), 0) + 1
 		FROM control_turn_events WHERE command_turn_id = $1
 	`, turnID).Scan(&sequence); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, conversationID); err != nil {
+		return err
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
+		FROM control_turn_events WHERE conversation_id = $1
+	`, conversationID).Scan(&conversationSequence); err != nil {
 		return err
 	}
 	eventID, err := identity.NewUUID()
@@ -357,9 +428,9 @@ func (r *PostgresRepository) MarkTurnFailed(
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO control_turn_events (
 			id, conversation_id, command_turn_id, event_type,
-			sequence_no, payload, occurred_at
-		) VALUES ($1, $2, $3, 'TURN_START_FAILED', $4, $5, NOW())
-	`, eventID, conversationID, turnID, sequence, payload); err != nil {
+			sequence_no, conversation_sequence_no, payload, occurred_at
+		) VALUES ($1, $2, $3, 'TURN_START_FAILED', $4, $5, $6, NOW())
+	`, eventID, conversationID, turnID, sequence, conversationSequence, payload); err != nil {
 		return fmt.Errorf("persist Control Turn start failure event: %w", err)
 	}
 	messageID, err := identity.NewUUID()
@@ -387,9 +458,7 @@ func (r *PostgresRepository) ListTurns(
 	ownerUserID, conversationID string,
 	limit int,
 ) ([]Turn, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 40
-	}
+	limit = normalizeAgentConsoleListLimit(limit, 40, 100)
 	rows, err := r.pool.Query(ctx, turnSelect+`
 		WHERE turn.conversation_id = $1
 		  AND conversation.owner_user_id = $2
@@ -442,15 +511,49 @@ func (r *PostgresRepository) ListAgentDispatches(
 	rows, err := r.pool.Query(ctx, `
 		SELECT dispatch.id::text, dispatch.command_turn_id::text,
 		       dispatch.agent_execution_id::text, dispatch.agent_type,
-		       dispatch.agent_name, dispatch.assigned_objective, dispatch.status,
-		       dispatch.started_at, dispatch.completed_at
+		       dispatch.agent_name, dispatch.assigned_objective,
+		       CASE WHEN agent.status = 'WAITING_APPROVAL'
+		            THEN 'WAITING_FOR_APPROVAL' ELSE agent.status END,
+		       dispatch.started_at, dispatch.completed_at,
+		       COALESCE(delegation.parent_agent_run_id::text, agent.parent_agent_run_id::text, '') AS parent_agent_execution_id,
+		       COALESCE(delegation.id::text, '') AS delegation_id,
+		       COALESCE(delegation.depth, 0)::integer AS depth,
+		       COALESCE(agent.resumes_agent_run_id::text, '') AS resumes_agent_execution_id,
+		       dispatch.created_at
 		FROM control_agent_dispatches dispatch
 		JOIN control_turns turn ON turn.id = dispatch.command_turn_id
 		JOIN control_conversations conversation ON conversation.id = turn.conversation_id
+		JOIN agent_runs agent
+		  ON agent.id = dispatch.agent_execution_id
+		 AND agent.project_id = dispatch.project_id
+		LEFT JOIN agent_delegations delegation
+		  ON delegation.child_task_id = agent.task_id
+		 AND delegation.project_id = agent.project_id
+		 AND delegation.runtime_run_id = agent.runtime_run_id
 		WHERE dispatch.command_turn_id = $1
 		  AND turn.conversation_id = $2
 		  AND conversation.owner_user_id = $3
-		ORDER BY dispatch.created_at, dispatch.id
+		UNION ALL
+		SELECT delegation.id::text, turn.id::text,
+		       COALESCE(delegation.child_agent_run_id::text, ''),
+		       'SPECIALIST', delegation.child_role, delegation.objective, delegation.status,
+		       COALESCE(delegation.accepted_at, delegation.created_at), delegation.completed_at,
+		       delegation.parent_agent_run_id::text, delegation.id::text,
+		       delegation.depth, ''::text, delegation.created_at
+		FROM agent_delegations delegation
+		JOIN runtime_runs run
+		  ON run.id = delegation.runtime_run_id AND run.project_id = delegation.project_id
+		JOIN control_turns turn ON turn.id = run.source_control_turn_id
+		JOIN control_conversations conversation ON conversation.id = turn.conversation_id
+		WHERE turn.id = $1
+		  AND turn.conversation_id = $2
+		  AND conversation.owner_user_id = $3
+		  AND NOT EXISTS (
+		      SELECT 1 FROM control_agent_dispatches existing
+		      WHERE existing.command_turn_id = turn.id
+		        AND existing.agent_execution_id = delegation.child_agent_run_id
+		  )
+		ORDER BY created_at, id
 	`, turnID, conversationID, ownerUserID)
 	if err != nil {
 		return nil, fmt.Errorf("list Control Agent Dispatches: %w", err)
@@ -459,9 +562,12 @@ func (r *PostgresRepository) ListAgentDispatches(
 	items := make([]AgentDispatch, 0)
 	for rows.Next() {
 		var item AgentDispatch
+		var createdAt time.Time
 		if err := rows.Scan(&item.ID, &item.CommandTurnID, &item.AgentExecutionID,
 			&item.AgentType, &item.AgentName, &item.AssignedObjective,
-			&item.Status, &item.StartedAt, &item.CompletedAt); err != nil {
+			&item.Status, &item.StartedAt, &item.CompletedAt,
+			&item.ParentAgentExecutionID, &item.DelegationID, &item.Depth,
+			&item.ResumesAgentExecutionID, &createdAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -587,7 +693,42 @@ func scanTurn(row interface{ Scan(...any) error }) (Turn, error) {
 	if err := json.Unmarshal(plan, &item.PlanSummary); err != nil {
 		return Turn{}, err
 	}
+	item.Status = effectiveControlTurnStatus(item.Status, item.RuntimeStatus)
 	return item, nil
+}
+
+func effectiveControlTurnStatus(turnStatus, runtimeStatus string) string {
+	switch runtimeStatus {
+	case "CREATED", "QUEUED":
+		return "QUEUED"
+	case "INITIALIZING":
+		return "DISPATCHING"
+	case "PLANNING":
+		return "PLANNING"
+	case "RUNNING":
+		return "RUNNING"
+	case "WAITING_APPROVAL":
+		return "WAITING_FOR_APPROVAL"
+	case "WAITING_USER":
+		return "WAITING_FOR_USER"
+	case "PAUSED":
+		return "PAUSED"
+	case "CANCELLING":
+		return "CANCELLING"
+	case "SUCCEEDED":
+		return "COMPLETED"
+	case "FAILED", "BUDGET_EXHAUSTED":
+		return "FAILED"
+	case "CANCELLED":
+		return "CANCELLED"
+	default:
+		if runtimeStatus != "" {
+			// Unknown future Runtime states are treated conservatively as active
+			// until they are explicitly classified as terminal above.
+			return "RUNNING"
+		}
+		return turnStatus
+	}
 }
 
 func clipInstruction(value string, max int) string {
@@ -596,4 +737,21 @@ func clipInstruction(value string, max int) string {
 		return string(runes[:max])
 	}
 	return string(runes)
+}
+
+
+func normalizeAgentConsoleListLimit(limit, fallback, maximum int) int {
+	if fallback <= 0 {
+		fallback = 40
+	}
+	if maximum < fallback {
+		maximum = fallback
+	}
+	if limit <= 0 {
+		return fallback
+	}
+	if limit > maximum {
+		return maximum
+	}
+	return limit
 }

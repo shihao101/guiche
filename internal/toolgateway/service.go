@@ -33,6 +33,7 @@ type Service struct {
 	evidence *evidence.Service
 	policy   *policy.Engine
 	registry *Registry
+	executionBudgetDefaults map[string]int64
 }
 
 type toolDefinition struct {
@@ -56,6 +57,15 @@ func NewService(pool *pgxpool.Pool, evidenceStore *evidence.Service, engine *pol
 		return nil, errors.New("Tool Gateway requires PostgreSQL, Evidence Store, Policy Engine and Tool Registry")
 	}
 	return &Service{pool: pool, evidence: evidenceStore, policy: engine, registry: registry}, nil
+}
+
+func (s *Service) SetExecutionBudgetDefaults(defaults map[string]int64) {
+	s.executionBudgetDefaults = make(map[string]int64, len(defaults))
+	for key, value := range defaults {
+		if value >= 0 {
+			s.executionBudgetDefaults[key] = value
+		}
+	}
 }
 
 func (s *Service) Execute(ctx context.Context, request Request) (Result, error) {
@@ -151,15 +161,21 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey}, fmt.Errorf("%w: %v", ErrBudgetExhausted, budgetErr)
 	}
 
-	maxDuration := definition.MaxDuration
-	if maxDuration <= 0 || maxDuration > 30 {
-		maxDuration = 15
-	}
+	maxDuration := int64(definition.MaxDuration)
 	maxOutput := definition.MaxOutput
-	if maxOutput <= 0 || maxOutput > evidence.MaxEvidenceBytes {
-		maxOutput = 262144
+	if value, ok := s.executionBudgetDefaults["max_duration_seconds"]; ok {
+		maxDuration = value
 	}
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(maxDuration)*time.Second)
+	if value, ok := s.executionBudgetDefaults["max_output_bytes"]; ok {
+		maxOutput = value
+	}
+	request.MaxDuration = durationFromSeconds(maxDuration)
+	request.MaxOutputBytes = maxOutput
+	runCtx := ctx
+	cancel := func() {}
+	if request.MaxDuration > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, request.MaxDuration)
+	}
 	defer cancel()
 	started := time.Now()
 	if err := s.markToolRunStarted(runCtx, runID); err != nil {
@@ -176,7 +192,7 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey, Duration: duration},
 			fmt.Errorf("execute builtin tool %s: %w", definition.ToolKey, executeErr)
 	}
-	if int64(len(output)) > maxOutput {
+	if maxOutput > 0 && int64(len(output)) > maxOutput {
 		_ = s.markToolRunFailed(ctx, runID, duration, errors.New("tool output exceeded the registered byte limit"))
 		_ = s.commitToolBudget(ctx, reservation)
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey, Duration: duration}, errors.New("tool output exceeded the registered byte limit")
@@ -213,8 +229,7 @@ func validateRequest(request Request) error {
 	if request.RequestID == "" || request.RuntimeRunID == "" || request.ProjectID == "" ||
 		request.EngagementID == "" || request.TaskID == "" || request.AgentRunID == "" ||
 		request.OwnerUserID == "" || request.AuthorizationID == "" ||
-		request.CapabilityKey == "" || len(request.TargetRefs) == 0 ||
-		len(request.TargetRefs) > 20 || len(request.Evidence) > 100 {
+		request.CapabilityKey == "" || len(request.TargetRefs) == 0 {
 		return ErrInvalidRequest
 	}
 	return nil
@@ -331,9 +346,7 @@ func (s *Service) markToolRunStarted(ctx context.Context, id string) error {
 
 func (s *Service) markToolRunFailed(ctx context.Context, id string, duration time.Duration, cause error) error {
 	summary := cause.Error()
-	if len(summary) > 1000 {
-		summary = summary[:1000]
-	}
+	
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin Tool Run failure: %w", err)
@@ -455,10 +468,20 @@ func (s *Service) reserveToolBudget(ctx context.Context, request Request, toolRu
 		return budgetReservation{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	// Runtime Run budgets are sparse: an omitted or zero Operator ceiling is
+	// materialized as zero/unlimited on first use. ON CONFLICT preserves any
+	// positive ceiling explicitly configured for this Run.
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+		VALUES ($1, $2, 'TOOL_CALLS', 0)
+		ON CONFLICT DO NOTHING
+	`, request.RuntimeRunID, request.ProjectID); err != nil {
+		return budgetReservation{}, fmt.Errorf("initialize unlimited Tool-call counter: %w", err)
+	}
 	command, err := tx.Exec(ctx, `
 		UPDATE task_budgets
 		SET used_tool_calls = used_tool_calls + 1, updated_at = NOW()
-		WHERE task_id = $1 AND project_id = $2 AND used_tool_calls < max_tool_calls
+		WHERE task_id = $1 AND project_id = $2 AND (max_tool_calls = 0 OR used_tool_calls < max_tool_calls)
 	`, request.TaskID, request.ProjectID)
 	if err != nil || command.RowsAffected() != 1 {
 		return budgetReservation{}, ErrBudgetExhausted
@@ -468,7 +491,7 @@ func (s *Service) reserveToolBudget(ctx context.Context, request Request, toolRu
 		SET reserved_amount = reserved_amount + 1, updated_at = NOW()
 		WHERE runtime_run_id = $1 AND project_id = $2
 		  AND resource_type = 'TOOL_CALLS'
-		  AND used_amount + reserved_amount + 1 <= max_amount
+		  AND (max_amount = 0 OR used_amount + reserved_amount + 1 <= max_amount)
 	`, request.RuntimeRunID, request.ProjectID)
 	if err != nil || command.RowsAffected() != 1 {
 		_, _ = tx.Exec(ctx, "UPDATE task_budgets SET used_tool_calls = GREATEST(used_tool_calls - 1, 0) WHERE task_id = $1 AND project_id = $2", request.TaskID, request.ProjectID)
@@ -515,7 +538,7 @@ func (s *Service) commitToolBudget(ctx context.Context, reservation budgetReserv
 		SET reserved_amount = reserved_amount - $3,
 		    used_amount = used_amount + $3, updated_at = NOW()
 		WHERE runtime_run_id = $1 AND resource_type = $2
-		  AND reserved_amount >= $3 AND used_amount + $3 <= max_amount
+		  AND reserved_amount >= $3 AND (max_amount = 0 OR used_amount + $3 <= max_amount)
 	`, runID, resourceType, amount)
 	if err != nil {
 		return err
@@ -791,4 +814,15 @@ func mustJSON(value any) []byte {
 		return []byte("{}")
 	}
 	return raw
+}
+
+func durationFromSeconds(seconds int64) time.Duration {
+	if seconds <= 0 {
+		return 0
+	}
+	maxSeconds := int64((1<<63 - 1) / int64(time.Second))
+	if seconds > maxSeconds {
+		return time.Duration(1<<63 - 1)
+	}
+	return time.Duration(seconds) * time.Second
 }

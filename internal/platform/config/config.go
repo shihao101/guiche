@@ -28,6 +28,9 @@ type Config struct {
 	WriteTimeout        time.Duration
 	IdleTimeout         time.Duration
 	ShutdownTimeout     time.Duration
+	AgentBudgetDefaults map[string]int64
+	RuntimeBudgetDefaults map[string]int64
+	ToolBudgetDefaults map[string]int64
 }
 
 type lookupEnv func(string) (string, bool)
@@ -63,8 +66,74 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		WriteTimeout:        30 * time.Second,
 		IdleTimeout:         60 * time.Second,
 		ShutdownTimeout:     20 * time.Second,
+		AgentBudgetDefaults: make(map[string]int64),
+		RuntimeBudgetDefaults: make(map[string]int64),
+		ToolBudgetDefaults: make(map[string]int64),
 	}
 
+	budgetSettings := map[string]string{
+		"max_duration_seconds": "GQ_AGENT_MAX_DURATION_SECONDS",
+		"max_iterations": "GQ_AGENT_MAX_ITERATIONS",
+		"max_tool_calls": "GQ_AGENT_MAX_TOOL_CALLS",
+		"max_model_calls": "GQ_AGENT_MAX_MODEL_CALLS",
+		"max_retries": "GQ_AGENT_MAX_RETRIES",
+		"max_concurrency": "GQ_AGENT_MAX_CONCURRENCY",
+		"max_output_bytes": "GQ_AGENT_MAX_OUTPUT_BYTES",
+		"max_cpu_millis": "GQ_AGENT_MAX_CPU_MILLIS",
+		"max_memory_bytes": "GQ_AGENT_MAX_MEMORY_BYTES",
+		"max_disk_bytes": "GQ_AGENT_MAX_DISK_BYTES",
+		"max_model_tokens_per_call": "GQ_AGENT_MAX_MODEL_TOKENS_PER_CALL",
+		"max_plan_output_tokens": "GQ_AGENT_MAX_PLAN_OUTPUT_TOKENS",
+		"max_analysis_output_tokens": "GQ_AGENT_MAX_ANALYSIS_OUTPUT_TOKENS",
+	}
+	for key, envName := range budgetSettings {
+		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
+			value, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if parseErr != nil || value < 0 {
+				return Config{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", envName)
+			}
+			cfg.AgentBudgetDefaults[key] = value
+		}
+	}
+
+
+	 runtimeBudgetSettings := map[string]string{
+		"TOTAL_RUNTIME_SECONDS": "GQ_RUNTIME_MAX_TOTAL_SECONDS",
+		"MODEL_CALLS": "GQ_RUNTIME_MAX_MODEL_CALLS",
+		"MODEL_TOKENS": "GQ_RUNTIME_MAX_MODEL_TOKENS",
+		"TOOL_CALLS": "GQ_RUNTIME_MAX_TOOL_CALLS",
+		"AGENT_COUNT": "GQ_RUNTIME_MAX_AGENT_COUNT",
+		"AGENT_DEPTH": "GQ_RUNTIME_MAX_AGENT_DEPTH",
+		"REPLAN_COUNT": "GQ_RUNTIME_MAX_REPLAN_COUNT",
+		"RETRY_COUNT": "GQ_RUNTIME_MAX_RETRY_COUNT",
+		"CONCURRENCY": "GQ_RUNTIME_MAX_CONCURRENCY",
+		"OUTPUT_BYTES": "GQ_RUNTIME_MAX_OUTPUT_BYTES",
+		"PLANNING_MODEL_TOKENS_PER_CALL": "GQ_RUNTIME_PLANNING_MODEL_TOKENS_PER_CALL",
+		"PLANNING_OUTPUT_TOKENS": "GQ_RUNTIME_PLANNING_OUTPUT_TOKENS",
+	}
+	for key, envName := range runtimeBudgetSettings {
+		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
+			value, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if parseErr != nil || value < 0 {
+				return Config{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", envName)
+			}
+			cfg.RuntimeBudgetDefaults[key] = value
+		}
+	}
+
+	toolBudgetSettings := map[string]string{
+		"max_duration_seconds": "GQ_TOOL_MAX_DURATION_SECONDS",
+		"max_output_bytes": "GQ_TOOL_MAX_OUTPUT_BYTES",
+	}
+	for key, envName := range toolBudgetSettings {
+		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
+			value, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if parseErr != nil || value < 0 {
+				return Config{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", envName)
+			}
+			cfg.ToolBudgetDefaults[key] = value
+		}
+	}
 	var err error
 	if cfg.ReadHeaderTimeout, err = durationOr(lookup, "GQ_READ_HEADER_TIMEOUT", cfg.ReadHeaderTimeout); err != nil {
 		return Config{}, err
@@ -103,6 +172,20 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.ServiceName) == "" {
 		return fmt.Errorf("GQ_SERVICE_NAME must not be empty")
+	}
+	if c.AgentBudgetDefaults["max_model_tokens_per_call"] > 0 &&
+		(c.AgentBudgetDefaults["max_plan_output_tokens"] > c.AgentBudgetDefaults["max_model_tokens_per_call"] ||
+			c.AgentBudgetDefaults["max_analysis_output_tokens"] > c.AgentBudgetDefaults["max_model_tokens_per_call"]) {
+		return fmt.Errorf("Agent per-phase output token budgets must not exceed GQ_AGENT_MAX_MODEL_TOKENS_PER_CALL")
+	}
+	if c.RuntimeBudgetDefaults["PLANNING_MODEL_TOKENS_PER_CALL"] > 0 &&
+		c.RuntimeBudgetDefaults["PLANNING_OUTPUT_TOKENS"] > c.RuntimeBudgetDefaults["PLANNING_MODEL_TOKENS_PER_CALL"] {
+		return fmt.Errorf("GQ_RUNTIME_PLANNING_OUTPUT_TOKENS must not exceed GQ_RUNTIME_PLANNING_MODEL_TOKENS_PER_CALL")
+	}
+	if c.RuntimeBudgetDefaults["MODEL_TOKENS"] > 0 &&
+		(c.RuntimeBudgetDefaults["PLANNING_MODEL_TOKENS_PER_CALL"] > c.RuntimeBudgetDefaults["MODEL_TOKENS"] ||
+			c.AgentBudgetDefaults["max_model_tokens_per_call"] > c.RuntimeBudgetDefaults["MODEL_TOKENS"]) {
+		return fmt.Errorf("per-call model token reservations must not exceed GQ_RUNTIME_MAX_MODEL_TOKENS")
 	}
 	if len(c.ModelEncryptionKey) > 0 && len(c.ModelEncryptionKey) != 32 {
 		return fmt.Errorf("GQ_MODEL_ENCRYPTION_KEY_HEX must be a 64-character hex encoding of 32 bytes")

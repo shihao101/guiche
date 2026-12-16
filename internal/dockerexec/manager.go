@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -97,18 +98,21 @@ func (m *Manager) Prepare(ctx context.Context, input ExecutionInput) (ExecutionI
 	return input, nil
 }
 
-// Execute runs one reviewed, source-controlled TCP fingerprint profile.
-// No Agent-authored shell command, executable, flag or port expression is accepted.
+// Execute runs one authorized TCP fingerprint assessment with AI-selected,
+// schema-validated port and scan settings. Executable and argv construction
+// remain source-controlled; no arbitrary command or Nmap script is accepted.
 func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
 	if m == nil || m.engine == nil { return ExecutionResult{}, ErrDisabled }
 	if err := validatePreparedExecution(input); err != nil { return ExecutionResult{}, err }
-	profile := input.Profile
-	if profile == "" { profile = "tcp-top100" }
-	command, commandTarget, err := buildCommandWithProfile(input.ToolKey, input.ResolvedIP, profile)
+	command, commandTarget, err := buildCommandWithOptions(input)
 	if err != nil { return ExecutionResult{}, err }
 
 	started := time.Now().UTC()
-	runCtx, cancel := context.WithTimeout(ctx, m.config.ExecutionTimeout)
+	runCtx := ctx
+	cancel := func() {}
+	if timeout := effectiveExecutionTimeout(m.config.ExecutionTimeout, input.MaxDurationSeconds); timeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, timeout)
+	}
 	defer cancel()
 	if err := m.ensureRuntime(runCtx); err != nil { return ExecutionResult{}, err }
 
@@ -138,7 +142,9 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	})
 	if err != nil { return ExecutionResult{}, fmt.Errorf("create isolated Kali container: %w", err) }
 	result := ExecutionResult{
-		ToolKey: input.ToolKey, Profile: profile, Target: input.Target, ResolvedIP: commandTarget,
+		ToolKey: input.ToolKey, Ports: input.Ports, ServiceDetection: input.ServiceDetection,
+		TimingTemplate: input.TimingTemplate, MaxRetries: input.MaxRetries,
+		HostTimeoutSeconds: input.HostTimeoutSeconds, Target: input.Target, ResolvedIP: commandTarget,
 		ContainerID: containerID, StartedAt: started,
 	}
 	defer func() {
@@ -157,9 +163,10 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 		stopCancel()
 		return result, fmt.Errorf("wait for Kali tool process: %w", err)
 	}
-	stdout, stderr, err := m.engine.ContainerLogs(runCtx, containerID, m.config.OutputLimit)
+	outputLimit := effectiveOutputLimit(m.config.OutputLimit, input.MaxOutputBytes)
+	stdout, stderr, err := m.engine.ContainerLogs(runCtx, containerID, outputLimit)
 	if err != nil { return result, err }
-	if int64(len(stdout)+len(stderr)) > m.config.OutputLimit { return result, ErrOutputLimit }
+	if outputLimit > 0 && int64(len(stdout)+len(stderr)) > outputLimit { return result, ErrOutputLimit }
 	result.ExitCode = exitCode
 	result.Stdout = string(stdout)
 	result.Stderr = string(stderr)
@@ -201,8 +208,19 @@ func validateExecutionRequest(input ExecutionInput) error {
 		}
 	}
 	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" ||
-		(input.Profile != "" && input.Profile != "tcp-top100" && input.Profile != "tcp-top1000") ||
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
+		return ErrInvalidExecution
+	}
+	if _, err := normalizeTCPPortExpression(input.Ports); err != nil {
+		return ErrInvalidExecution
+	}
+	if input.TimingTemplate != nil && (*input.TimingTemplate < 0 || *input.TimingTemplate > 4) {
+		return ErrInvalidExecution
+	}
+	if input.MaxRetries != nil && *input.MaxRetries < 0 {
+		return ErrInvalidExecution
+	}
+	if input.HostTimeoutSeconds < 0 || input.MaxDurationSeconds < 0 || input.MaxOutputBytes < 0 {
 		return ErrInvalidExecution
 	}
 	if _, _, err := parseAuthorizedTargetRef(input.TargetRef, input.Target); err != nil {
@@ -229,29 +247,89 @@ func validatePreparedExecution(input ExecutionInput) error {
 	return nil
 }
 
-func buildCommand(toolKey, target string) ([]string, string, error) {
-	return buildCommandWithProfile(toolKey, target, "tcp-top100")
+func NormalizeTCPPortExpression(expression string) (string, error) {
+	return normalizeTCPPortExpression(expression)
 }
 
-// buildCommandWithProfile maps a small, reviewed profile enum to fixed Nmap
-// argv. It never accepts model-authored flags, port expressions or executables.
-func buildCommandWithProfile(toolKey, target, profile string) ([]string, string, error) {
-	if toolKey != "builtin.kali.nmap_tcp_fingerprint" {
+func normalizeTCPPortExpression(expression string) (string, error) {
+	if expression == "all" {
+		return "-", nil
+	}
+	value := expression
+	if strings.HasPrefix(value, "T:") {
+		value = strings.TrimPrefix(value, "T:")
+	}
+	if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, " \t\r\n") {
+		return "", ErrInvalidExecution
+	}
+	for _, item := range strings.Split(value, ",") {
+		if item == "" || strings.Count(item, "-") > 1 {
+			return "", ErrInvalidExecution
+		}
+		parts := strings.Split(item, "-")
+		start, err := strconv.Atoi(parts[0])
+		if err != nil || start < 1 || start > 65535 {
+			return "", ErrInvalidExecution
+		}
+		end := start
+		if len(parts) == 2 {
+			end, err = strconv.Atoi(parts[1])
+			if err != nil || end < start || end > 65535 {
+				return "", ErrInvalidExecution
+			}
+		}
+	}
+	return value, nil
+}
+
+func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
+	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" {
 		return nil, "", ErrInvalidExecution
 	}
-	ip := net.ParseIP(target)
+	ip := net.ParseIP(input.ResolvedIP)
 	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {
 		return nil, "", ErrInvalidExecution
 	}
-	normalized := ip.To4().String()
-	ports, hostTimeout := "100", "25s"
-	switch profile {
-	case "tcp-top100":
-	case "tcp-top1000":
-		ports, hostTimeout = "1000", "60s"
-	default:
-		return nil, "", ErrInvalidExecution
+	ports, err := normalizeTCPPortExpression(input.Ports)
+	if err != nil {
+		return nil, "", err
 	}
-	command := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", ports, "--max-retries", "1", "--host-timeout", hostTimeout, "--reason", "-oX", "-", normalized}
+	normalized := ip.To4().String()
+	command := []string{"nmap", "-n", "-Pn", "-sT", "-p", ports}
+	if input.ServiceDetection {
+		command = append(command, "-sV")
+	}
+	if input.TimingTemplate != nil {
+		command = append(command, "-T"+strconv.Itoa(*input.TimingTemplate))
+	}
+	if input.MaxRetries != nil {
+		command = append(command, "--max-retries", strconv.FormatInt(*input.MaxRetries, 10))
+	}
+	if input.HostTimeoutSeconds > 0 {
+		command = append(command, "--host-timeout", strconv.FormatInt(input.HostTimeoutSeconds, 10)+"s")
+	}
+	command = append(command, "--reason", "-oX", "-", normalized)
 	return command, normalized, nil
+}
+
+
+func effectiveExecutionTimeout(configured time.Duration, requestedSeconds int64) time.Duration {
+	requested := time.Duration(0)
+	if requestedSeconds > 0 {
+		maxSeconds := int64((1<<63 - 1) / int64(time.Second))
+		if requestedSeconds > maxSeconds {
+			requested = time.Duration(1<<63 - 1)
+		} else {
+			requested = time.Duration(requestedSeconds) * time.Second
+		}
+	}
+	if configured <= 0 { return requested }
+	if requested <= 0 || configured < requested { return configured }
+	return requested
+}
+
+func effectiveOutputLimit(configured, requested int64) int64 {
+	if configured <= 0 { return requested }
+	if requested <= 0 || configured < requested { return configured }
+	return requested
 }

@@ -37,11 +37,12 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 		return errors.New("worker supervisor requires repository, identity, host, process and run function")
 	}
 	if config.LeaseSeconds == 0 { config.LeaseSeconds = 30 }
-	if config.LeaseSeconds < 5 || config.LeaseSeconds > 300 { return errors.New("worker supervisor lease must be between 5 and 300 seconds") }
-	if config.HeartbeatInterval <= 0 { config.HeartbeatInterval = time.Duration(config.LeaseSeconds/3)*time.Second }
-	if config.HeartbeatInterval < 10*time.Millisecond { config.HeartbeatInterval = 10*time.Millisecond }
+	if config.LeaseSeconds < 1 { return errors.New("worker supervisor lease must be positive") }
+	if config.HeartbeatInterval <= 0 { config.HeartbeatInterval = leaseHeartbeatInterval(config.LeaseSeconds) }
+	if config.HeartbeatInterval <= 0 { return errors.New("worker supervisor heartbeat interval must be positive") }
 	if config.RestartMinDelay <= 0 { config.RestartMinDelay = time.Second }
-	if config.RestartMaxDelay < config.RestartMinDelay { config.RestartMaxDelay = 30*time.Second }
+	if config.RestartMaxDelay <= 0 { config.RestartMaxDelay = 30*time.Second }
+	if config.RestartMaxDelay < config.RestartMinDelay { return errors.New("worker restart maximum delay must not be less than its minimum delay") }
 	if config.Logger == nil { config.Logger = slog.Default() }
 
 	registration := WorkerInstanceRegistration{
@@ -144,8 +145,11 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 			case <-timer.C:
 			}
 			if delay < config.RestartMaxDelay {
-				delay *= 2
-				if delay > config.RestartMaxDelay { delay = config.RestartMaxDelay }
+				if delay > config.RestartMaxDelay/2 {
+					delay = config.RestartMaxDelay
+				} else {
+					delay *= 2
+				}
 			}
 		}
 	}

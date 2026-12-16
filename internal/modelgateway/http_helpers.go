@@ -9,11 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"unicode"
 	"time"
 )
-
-const maxProviderResponseBytes = 4 << 20
 
 type ClientFactory func(Provider) (*http.Client, *url.URL, error)
 
@@ -66,15 +66,16 @@ func doJSON(ctx context.Context, client *http.Client, method, target, apiKey str
 		return nil, fmt.Errorf("provider network request failed after %s: %w", time.Since(started).Round(time.Millisecond), err)
 	}
 	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, maxProviderResponseBytes+1))
+	raw, err := io.ReadAll(response.Body)
 	if err != nil {
 		return response.Header, errors.New("read provider response failed")
 	}
-	if len(raw) > maxProviderResponseBytes {
-		return response.Header, errors.New("provider response exceeded the 4 MiB limit")
-	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return response.Header, &ProviderHTTPError{StatusCode: response.StatusCode, Category: classifyProviderStatus(response.StatusCode)}
+		return response.Header, &ProviderHTTPError{
+			StatusCode: response.StatusCode,
+			Category: classifyProviderStatus(response.StatusCode),
+			Summary: providerErrorSummary(raw),
+		}
 	}
 	if destination != nil {
 		if err := json.Unmarshal(raw, destination); err != nil {
@@ -88,10 +89,49 @@ func doJSON(ctx context.Context, client *http.Client, method, target, apiKey str
 type ProviderHTTPError struct {
 	StatusCode int
 	Category   string
+	Summary    string
 }
 
 func (e *ProviderHTTPError) Error() string {
-	return fmt.Sprintf("provider request failed: %s (HTTP %d)", e.Category, e.StatusCode)
+	message := fmt.Sprintf("provider request failed: %s (HTTP %d)", e.Category, e.StatusCode)
+	if e.Summary != "" {
+		return message + ": " + e.Summary
+	}
+	return message
+}
+
+var (
+	providerBearerSecretPattern = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]+`)
+	providerInlineSecretPattern = regexp.MustCompile(`(?i)["']?(api[_-]?key|access[_-]?token|token|secret|password)["']?\s*[:=]\s*("[^"]*"|'[^']*'|[^,\s}]+)`)
+)
+
+func providerErrorSummary(raw []byte) string {
+	var payload map[string]any
+	summary := ""
+	if json.Unmarshal(raw, &payload) == nil {
+		for _, key := range []string{"error", "message", "detail"} {
+			if value, ok := payload[key].(string); ok && strings.TrimSpace(value) != "" {
+				summary = value
+				break
+			}
+		}
+	}
+	if summary == "" {
+		summary = string(raw)
+	}
+	summary = providerBearerSecretPattern.ReplaceAllString(summary, "Bearer [REDACTED]")
+	summary = providerInlineSecretPattern.ReplaceAllString(summary, "$1=[REDACTED]")
+	summary = strings.Map(func(value rune) rune {
+		if unicode.IsControl(value) && value != '\t' {
+			return ' '
+		}
+		return value
+	}, summary)
+	summary = strings.TrimSpace(summary)
+	if runes := []rune(summary); len(runes) > 512 {
+		summary = string(runes[:512]) + "…"
+	}
+	return summary
 }
 
 func classifyProviderStatus(status int) string {
@@ -121,8 +161,8 @@ func validateGenerateRequest(request GenerateRequest) error {
 		request.Model.ProviderID == "" || request.Model.ModelID == "" || len(request.Messages) == 0 {
 		return errors.New("model request must include request, project, task profile, model and messages")
 	}
-	if request.MaxOutputTokens < 0 || request.MaxOutputTokens > 131072 {
-		return errors.New("max output token limit is invalid")
+	if request.MaxOutputTokens < 0 {
+		return errors.New("max output token limit must not be negative")
 	}
 	if request.Temperature != nil && (*request.Temperature < 0 || *request.Temperature > 2) {
 		return errors.New("temperature must be between 0 and 2")

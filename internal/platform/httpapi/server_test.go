@@ -25,6 +25,11 @@ func testConfig() config.Config {
 	}
 }
 
+func TestMemoryRoutesRegisterWithoutPatternConflict(t *testing.T) {
+	mux := http.NewServeMux()
+	registerMemoryRoutes(mux, nil, nil, nil, nil)
+}
+
 func TestLiveEndpoint(t *testing.T) {
 	t.Parallel()
 	api := New(testConfig(), BuildInfo{}, slog.New(slog.NewTextHandler(io.Discard, nil)))

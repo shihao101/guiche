@@ -49,12 +49,10 @@ func NewProviderHTTPClient(protocol Protocol, baseURL string) (*http.Client, err
 	if err != nil {
 		return nil, err
 	}
-	dialer := &net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
+	dialer := &net.Dialer{KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
 		Proxy:                 nil,
 		ForceAttemptHTTP2:     true,
-		TLSHandshakeTimeout:   8 * time.Second,
-		ResponseHeaderTimeout: 20 * time.Second,
 		IdleConnTimeout:       60 * time.Second,
 		MaxIdleConns:          16,
 		MaxIdleConnsPerHost:   4,
@@ -93,7 +91,6 @@ func NewProviderHTTPClient(protocol Protocol, baseURL string) (*http.Client, err
 	}
 	return &http.Client{
 		Transport: transport,
-		Timeout:   45 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

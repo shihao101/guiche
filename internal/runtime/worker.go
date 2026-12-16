@@ -105,7 +105,7 @@ func (w *OrchestratorWorker) planWithHeartbeat(parent context.Context, lease Run
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
-	heartbeatInterval := time.Duration(w.leaseSeconds/3) * time.Second
+	heartbeatInterval := leaseHeartbeatInterval(w.leaseSeconds)
 	if heartbeatInterval < time.Second {
 		heartbeatInterval = time.Second
 	}

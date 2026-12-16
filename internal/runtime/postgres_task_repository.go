@@ -14,7 +14,7 @@ import (
 )
 
 func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string, leaseTTLSeconds int) (*TaskLease, error) {
-	if workerID == "" || leaseTTLSeconds < 5 || leaseTTLSeconds > 300 {
+	if workerID == "" || leaseTTLSeconds < 1 {
 		return nil, errors.New("worker ID and task lease TTL between 5 and 300 seconds are required")
 	}
 	token, err := identity.NewOpaqueToken(32)
@@ -31,6 +31,8 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	var lease TaskLease
 	var profileVersion string
 	var targetsJSON, capabilitiesJSON, agentCapabilitiesJSON, profileSnapshotJSON, profileBudgetJSON []byte
+	budgetDefaultsJSON, budgetErr := json.Marshal(r.defaultAgentBudget)
+	if budgetErr != nil { return nil, fmt.Errorf("encode configured Agent budget defaults: %w", budgetErr) }
 	err = tx.QueryRow(ctx, `
 		SELECT task.id::text, COALESCE(task.parent_task_id::text,''), COALESCE(parent_agent.id::text,''),
 		       task.task_type, task.project_id::text, task.runtime_run_id::text,
@@ -44,13 +46,19 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				'description', profile.description, 'dynamic_instructions', profile.dynamic_instructions,
 				'input_schema', profile.input_schema, 'output_schema', profile.output_schema,
 				'budget_defaults', jsonb_build_object(
-				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
-				'max_iterations', COALESCE(budget.max_iterations, 4),
-				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
-				'max_model_calls', COALESCE(budget.max_model_calls, 8),
-				'max_retries', COALESCE(budget.max_retries, 2),
-				'max_concurrency', COALESCE(budget.max_concurrency, 1),
-				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+				'max_duration_seconds', COALESCE(($1::jsonb->>'max_duration_seconds')::bigint, budget.max_duration_seconds),
+				'max_iterations', COALESCE(($1::jsonb->>'max_iterations')::bigint, budget.max_iterations),
+				'max_tool_calls', COALESCE(($1::jsonb->>'max_tool_calls')::bigint, budget.max_tool_calls),
+				'max_model_calls', COALESCE(($1::jsonb->>'max_model_calls')::bigint, budget.max_model_calls),
+				'max_retries', COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries),
+				'max_concurrency', COALESCE(($1::jsonb->>'max_concurrency')::bigint, budget.max_concurrency),
+				'max_output_bytes', COALESCE(($1::jsonb->>'max_output_bytes')::bigint, budget.max_output_bytes),
+				'max_cpu_millis', COALESCE(($1::jsonb->>'max_cpu_millis')::bigint, budget.max_cpu_millis),
+				'max_memory_bytes', COALESCE(($1::jsonb->>'max_memory_bytes')::bigint, budget.max_memory_bytes),
+				'max_disk_bytes', COALESCE(($1::jsonb->>'max_disk_bytes')::bigint, budget.max_disk_bytes),
+				'max_model_tokens_per_call', ($1::jsonb->>'max_model_tokens_per_call')::bigint,
+				'max_plan_output_tokens', ($1::jsonb->>'max_plan_output_tokens')::bigint,
+				'max_analysis_output_tokens', ($1::jsonb->>'max_analysis_output_tokens')::bigint
 			), 'is_dynamic', profile.is_dynamic,
 				'base_profile_id', profile.base_profile_id,
 				'base_definition', COALESCE(base_profile.name, profile.name),
@@ -58,13 +66,19 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				'required_capabilities', CASE WHEN profile.is_dynamic THEN profile.requested_capabilities ELSE task.required_capabilities END,
 				'allowed_skills', profile.allowed_skills
 			), jsonb_build_object(
-				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
-				'max_iterations', COALESCE(budget.max_iterations, 4),
-				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
-				'max_model_calls', COALESCE(budget.max_model_calls, 8),
-				'max_retries', COALESCE(budget.max_retries, 2),
-				'max_concurrency', COALESCE(budget.max_concurrency, 1),
-				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+				'max_duration_seconds', COALESCE(($1::jsonb->>'max_duration_seconds')::bigint, budget.max_duration_seconds),
+				'max_iterations', COALESCE(($1::jsonb->>'max_iterations')::bigint, budget.max_iterations),
+				'max_tool_calls', COALESCE(($1::jsonb->>'max_tool_calls')::bigint, budget.max_tool_calls),
+				'max_model_calls', COALESCE(($1::jsonb->>'max_model_calls')::bigint, budget.max_model_calls),
+				'max_retries', COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries),
+				'max_concurrency', COALESCE(($1::jsonb->>'max_concurrency')::bigint, budget.max_concurrency),
+				'max_output_bytes', COALESCE(($1::jsonb->>'max_output_bytes')::bigint, budget.max_output_bytes),
+				'max_cpu_millis', COALESCE(($1::jsonb->>'max_cpu_millis')::bigint, budget.max_cpu_millis),
+				'max_memory_bytes', COALESCE(($1::jsonb->>'max_memory_bytes')::bigint, budget.max_memory_bytes),
+				'max_disk_bytes', COALESCE(($1::jsonb->>'max_disk_bytes')::bigint, budget.max_disk_bytes),
+				'max_model_tokens_per_call', ($1::jsonb->>'max_model_tokens_per_call')::bigint,
+				'max_plan_output_tokens', ($1::jsonb->>'max_plan_output_tokens')::bigint,
+				'max_analysis_output_tokens', ($1::jsonb->>'max_analysis_output_tokens')::bigint
 			)
 		FROM tasks task
 		JOIN runtime_runs run ON run.id = task.runtime_run_id
@@ -103,7 +117,10 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		) parent_agent ON TRUE
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.next_attempt_at <= NOW()
-		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
+		  AND (
+			COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries, 0) <= 0
+			OR task.attempt_count <= COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries, 0)
+		  )
 		  AND (
 			task.status IN ('READY', 'CREATED')
 			OR (
@@ -133,7 +150,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		ORDER BY task.priority DESC, task.created_at, task.id
 		LIMIT 1
 		FOR UPDATE OF task SKIP LOCKED
-	`).Scan(
+	`, budgetDefaultsJSON).Scan(
 		&lease.TaskID, &lease.ParentTaskID, &lease.ParentAgentRunID, &lease.TaskType,
 		&lease.ProjectID, &lease.RuntimeRunID, &lease.EngagementID,
 		&lease.ControlTurnID, &lease.OwnerUserID, &lease.TaskTitle, &lease.TaskDomain, &lease.TaskRole,
@@ -195,6 +212,14 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		if err != nil {
 			return nil, fmt.Errorf("mark previous Agent Run timed out: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE control_agent_dispatches
+			SET status = 'FAILED', completed_at = COALESCE(completed_at, NOW())
+			WHERE agent_execution_id = $1 AND project_id = $2
+			  AND status IN ('CREATED', 'QUEUED', 'RUNNING')
+		`, previousAgentRunID, lease.ProjectID); err != nil {
+			return nil, fmt.Errorf("close expired Agent Console Dispatch: %w", err)
+		}
 	}
 
 	err = tx.QueryRow(ctx, `
@@ -248,11 +273,14 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		}
 		var rowsAffected int64
 		if lease.ResumeFromAgentRunID != "" {
+			// Advance the current child execution pointer only along the direct
+			// resumes_agent_run_id chain. The database trigger verifies that the
+			// new Agent Run belongs to this exact child Task and Runtime.
 			command, updateErr := tx.Exec(ctx, `
-				UPDATE agent_delegations SET status='RUNNING'
-				WHERE child_task_id=$1 AND child_agent_run_id=$2
-				  AND project_id=$3 AND runtime_run_id=$4 AND status='RUNNING'
-			`, lease.TaskID, lease.ResumeFromAgentRunID, lease.ProjectID, lease.RuntimeRunID)
+				UPDATE agent_delegations SET child_agent_run_id=$1,status='RUNNING'
+				WHERE child_task_id=$2 AND child_agent_run_id=$3
+				  AND project_id=$4 AND runtime_run_id=$5 AND status='RUNNING'
+			`, agentRunID, lease.TaskID, lease.ResumeFromAgentRunID, lease.ProjectID, lease.RuntimeRunID)
 			err = updateErr
 			if updateErr == nil { rowsAffected = command.RowsAffected() }
 		} else {
@@ -304,6 +332,17 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				"domain": lease.TaskDomain,
 			}); err != nil {
 			return nil, err
+		}
+		if lease.ResumeFromAgentRunID != "" {
+			if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+				"AGENT_ATTEMPT_RESUMED", map[string]any{
+					"task_id": lease.TaskID,
+					"previous_agent_run_id": lease.ResumeFromAgentRunID,
+					"agent_run_id": agentRunID,
+					"lease_generation": lease.Generation,
+				}); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -360,6 +399,14 @@ func reserveAgentBudgetsInTx(
 		{resource: "AGENT_COUNT", target: &countID},
 		{resource: "CONCURRENCY", target: &concurrencyID},
 	} {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+			VALUES ($1, $2, $3, 0)
+			ON CONFLICT DO NOTHING
+		`, runID, projectID, item.resource)
+		if err != nil {
+			return fmt.Errorf("initialize unlimited Agent %s counter: %w", item.resource, err)
+		}
 		id, err := identity.NewUUID()
 		if err != nil {
 			return err
@@ -370,7 +417,7 @@ func reserveAgentBudgetsInTx(
 			    reserved_amount = CASE WHEN $3 = 'CONCURRENCY' THEN reserved_amount + 1 ELSE reserved_amount END,
 			    updated_at = NOW()
 			WHERE runtime_run_id = $1 AND project_id = $2 AND resource_type = $3
-			  AND used_amount + reserved_amount + 1 <= max_amount
+			  AND (max_amount = 0 OR used_amount + reserved_amount + 1 <= max_amount)
 		`, runID, projectID, item.resource)
 		if err != nil {
 			return fmt.Errorf("reserve Agent %s budget: %w", item.resource, err)
@@ -448,7 +495,7 @@ func releaseAgentConcurrencyInTx(ctx context.Context, tx pgx.Tx, runID, projectI
 	return nil
 }
 func (r *PostgresRepository) HeartbeatTask(ctx context.Context, lease TaskLease, leaseTTLSeconds int) (TaskLease, error) {
-	if leaseTTLSeconds < 5 || leaseTTLSeconds > 300 {
+	if leaseTTLSeconds < 1 {
 		return TaskLease{}, errors.New("task heartbeat TTL must be between 5 and 300 seconds")
 	}
 	hash := sha256.Sum256([]byte(lease.Token))
@@ -684,6 +731,53 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
 		return err
 	}
+	// Serialize completion/failure with ProposeAgentDelegation, which locks
+	// these same parent rows before checking that the Task and Agent Run are active.
+	if err := lockAgentTaskRunTx(ctx, tx, lease); err != nil {
+		return err
+	}
+	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
+		return err
+	}
+	if err := settleAgentInboxForTaskCompletionTx(ctx, tx, lease); err != nil {
+		return err
+	}
+	var unresolvedDelegations int
+	err = tx.QueryRow(ctx, `
+		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,depth,path) AS (
+			SELECT id,resumes_agent_run_id,0,ARRAY[id]
+			FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.depth+1,parent_lineage.path || previous.id
+			FROM agent_runs previous
+			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(parent_lineage.path)
+		),
+		delegation_tree(id,depth,path) AS (
+			SELECT id,0,ARRAY[id] FROM agent_delegations
+			WHERE project_id=$1 AND runtime_run_id=$2
+			  AND parent_agent_run_id IN (SELECT id FROM parent_lineage)
+			UNION ALL
+			SELECT child.id,parent.depth+1,parent.path || child.id
+			FROM agent_delegations child
+			JOIN delegation_tree parent ON child.parent_delegation_id=parent.id
+			WHERE child.project_id=$1 AND child.runtime_run_id=$2
+			  AND NOT child.id=ANY(parent.path)
+		)
+		SELECT COUNT(*)
+		FROM agent_delegations delegation
+		WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
+		  AND delegation.id IN (SELECT id FROM delegation_tree)
+		  AND delegation.status NOT IN ('COMPLETED','FAILED','BLOCKED','CANCELLED','REJECTED')
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID).Scan(&unresolvedDelegations)
+	if err != nil {
+		return fmt.Errorf("verify child Agent delegations before Task completion: %w", err)
+	}
+	if unresolvedDelegations > 0 {
+		return fmt.Errorf("%w: %d child delegation(s) remain non-terminal",
+			ErrAgentDelegationPending, unresolvedDelegations)
+	}
 	resultJSON, err := json.Marshal(output)
 	if err != nil {
 		return fmt.Errorf("encode Agent Task output: %w", err)
@@ -691,6 +785,19 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	findingCount, coverageCount, err := persistTaskAgentResults(ctx, tx, lease, output)
 	if err != nil {
 		return fmt.Errorf("persist Agent findings, coverage and execution lineage: %w", err)
+	}
+	if lease.ControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_EVIDENCE_AND_FINDINGS_PERSISTED", map[string]any{
+				"task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID,
+				"evidence_count": len(output.EvidenceIDs),
+				"candidate_finding_count": findingCount,
+				"coverage_update_count": coverageCount,
+				"output_status": output.Status,
+			}); err != nil {
+			return fmt.Errorf("publish Agent Evidence and Finding persistence to Console: %w", err)
+		}
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE tasks
@@ -709,10 +816,15 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		return fmt.Errorf("persist completed Agent Run: %w", err)
 	}
 	if lease.TaskType == "AGENT_DELEGATION" {
+		taskEvidenceIDs, evidenceErr := listTaskEvidenceIDsTx(ctx, tx, lease.ProjectID, lease.TaskID)
+		if evidenceErr != nil {
+			return fmt.Errorf("load child Task Evidence for delegation result: %w", evidenceErr)
+		}
+		delegationEvidenceIDs := appendUnique(appendUnique(nil, output.EvidenceIDs...), taskEvidenceIDs...)
 		delegationSummary, marshalErr := json.Marshal(map[string]any{
-			"status": "COMPLETED", "summary": output.Summary,
+			"status": "COMPLETED", "task_output_status": output.Status, "summary": output.Summary,
 			"candidate_finding_count": findingCount, "coverage_update_count": coverageCount,
-			"evidence_ids": output.EvidenceIDs,
+			"evidence_ids": delegationEvidenceIDs,
 		})
 		if marshalErr != nil { return marshalErr }
 		command, updateErr := tx.Exec(ctx, `
@@ -723,6 +835,34 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		`, delegationSummary, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
 		if updateErr != nil { return fmt.Errorf("complete parent Agent delegation: %w", updateErr) }
 		if command.RowsAffected() != 1 { return ErrAgentMessageUnavailable }
+		var delegationID, childRole, parentTaskID string
+		if err := tx.QueryRow(ctx, `
+			SELECT id::text,child_role,parent_task_id::text
+			FROM agent_delegations
+			WHERE child_task_id=$1 AND project_id=$2 AND runtime_run_id=$3
+		`, lease.TaskID, lease.ProjectID, lease.RuntimeRunID).Scan(&delegationID, &childRole, &parentTaskID); err != nil {
+			return fmt.Errorf("load completed Agent delegation lineage: %w", err)
+		}
+		delegationEventPayload := map[string]any{
+			"delegation_id": delegationID,
+			"child_task_id": lease.TaskID,
+			"parent_task_id": parentTaskID,
+			"child_role": childRole,
+			"agent_run_id": lease.AgentRunID,
+			"candidate_finding_count": findingCount,
+			"coverage_update_count": coverageCount,
+			"summary": safeControlInstruction(output.Summary),
+		}
+		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+			"AGENT_DELEGATION_COMPLETED", "专家 Agent 已完成委派并返回结果。", delegationEventPayload, lease.AgentRunID); err != nil {
+			return err
+		}
+		if lease.ControlTurnID != "" {
+			if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+				"AGENT_DELEGATION_COMPLETED", delegationEventPayload); err != nil {
+				return fmt.Errorf("publish completed Agent delegation to Console: %w", err)
+			}
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE control_agent_dispatches
@@ -815,18 +955,24 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
 		return err
 	}
-	if lease.TaskType != "AGENT_DELEGATION" && retryableTaskFailureCode(errorCode) {
+	if err := lockAgentTaskRunTx(ctx, tx, lease); err != nil {
+		return err
+	}
+	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
+		return err
+	}
+	if shouldRetryTaskFailure(lease.TaskType, errorCode) {
 		var attemptCount, maxRetries int
 		if err := tx.QueryRow(ctx, `
-			SELECT task.attempt_count, COALESCE(budget.max_retries, 0)
+			SELECT task.attempt_count, COALESCE(budget.max_retries, $3)
 			FROM tasks task
 			LEFT JOIN task_budgets budget ON budget.task_id=task.id AND budget.project_id=task.project_id
 			WHERE task.id=$1 AND task.project_id=$2
 			FOR UPDATE OF task
-		`, lease.TaskID, lease.ProjectID).Scan(&attemptCount, &maxRetries); err != nil {
+		`, lease.TaskID, lease.ProjectID, lease.AgentBudget.MaxRetries).Scan(&attemptCount, &maxRetries); err != nil {
 			return fmt.Errorf("load Task retry budget: %w", err)
 		}
-		if attemptCount <= maxRetries {
+		if maxRetries <= 0 || attemptCount <= maxRetries {
 			_, err = tx.Exec(ctx, `
 				UPDATE tasks SET status='READY',
 					result_summary=jsonb_build_object('error_code',$3::text,'summary',$4::text,'retry_scheduled',TRUE),
@@ -861,6 +1007,15 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 					"error_code":errorCode,"attempt_count":attemptCount,"max_retries":maxRetries}); err != nil {
 				return err
 			}
+			if lease.ControlTurnID != "" {
+				if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+					"AGENT_TASK_RETRY_SCHEDULED", map[string]any{
+						"task_id": lease.TaskID, "agent_run_id": lease.AgentRunID,
+						"error_code": errorCode, "attempt_count": attemptCount, "max_retries": maxRetries,
+					}); err != nil {
+					return err
+				}
+			}
 			if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit scheduled Task retry: %w", err) }
 			return nil
 		}
@@ -891,12 +1046,71 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		return fmt.Errorf("fail Control Agent Dispatch: %w", err)
 	}
 	if lease.TaskType == "AGENT_DELEGATION" {
+		// A failed intermediate Agent cannot leave an unaccepted proposed
+		// specialist orphaned; accepted descendants remain visible to the
+		// ancestor's recursive wait and can still return useful Evidence.
+		if _, err := tx.Exec(ctx, `
+			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth,path) AS (
+				SELECT id,resumes_agent_run_id,0,ARRAY[id] FROM agent_runs
+				WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+				UNION ALL
+				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1,lineage.path || previous.id
+				FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(lineage.path)
+			)
+			UPDATE agent_delegations delegation
+			SET status='CANCELLED',
+			    result_summary=jsonb_build_object('status','CANCELLED',
+			        'summary','Parent Agent failed before accepting the proposed specialist work.',
+			        'evidence_ids','[]'::jsonb),
+			    error_code='PARENT_AGENT_FAILED',
+			    error_summary='Parent Agent failed before accepting the proposed specialist work.',
+			    completed_at=NOW(),reserved_budget='{}'::jsonb
+			WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
+			  AND delegation.parent_agent_run_id IN (SELECT id FROM lineage)
+			  AND delegation.status='PROPOSED'
+		`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID); err != nil {
+			return fmt.Errorf("cancel unaccepted child delegations after Agent failure: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth,path) AS (
+				SELECT id,resumes_agent_run_id,0,ARRAY[id] FROM agent_runs
+				WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+				UNION ALL
+				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1,lineage.path || previous.id
+				FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(lineage.path)
+			)
+			UPDATE agent_messages
+			SET status='EXPIRED',lease_owner=NULL,lease_until=NULL,
+			    last_error_code='AGENT_RUN_FAILED',
+			    last_error_summary='The receiving or sending Agent Run failed.'
+			WHERE project_id=$1 AND runtime_run_id=$2
+			  AND status IN ('PENDING','PROCESSING')
+			  AND (sender_agent_run_id IN (SELECT id FROM lineage)
+			       OR receiver_agent_run_id IN (SELECT id FROM lineage))
+		`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID); err != nil {
+			return fmt.Errorf("expire messages for failed Agent Run lineage: %w", err)
+		}
 		_, err = tx.Exec(ctx, `
-			UPDATE agent_delegations
-			SET status='FAILED',result_summary=jsonb_build_object('status','FAILED','error_code',$1::text,'summary',$2::text),
+			UPDATE agent_delegations AS delegation
+			SET status='FAILED',
+			    result_summary=jsonb_build_object(
+			        'status','FAILED','error_code',$1::text,'summary',$2::text,
+			        'evidence_ids',COALESCE((
+			            SELECT jsonb_agg(child_evidence.id)
+			            FROM (
+			                SELECT evidence_record.id::text AS id
+			                FROM evidence evidence_record
+			                WHERE evidence_record.project_id=delegation.project_id
+			                  AND evidence_record.task_id=delegation.child_task_id
+			                ORDER BY evidence_record.collected_at,evidence_record.id
+			            ) child_evidence
+			        ),'[]'::jsonb)
+			    ),
 			    error_code=$1,error_summary=$2,completed_at=NOW(),reserved_budget='{}'::jsonb
-			WHERE child_task_id=$3 AND project_id=$4 AND runtime_run_id=$5
-			  AND status IN ('ACCEPTED','QUEUED','RUNNING')
+			WHERE delegation.child_task_id=$3 AND delegation.project_id=$4 AND delegation.runtime_run_id=$5
+			  AND delegation.status IN ('ACCEPTED','QUEUED','RUNNING')
 		`, errorCode, errorSummary, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
 		if err != nil { return fmt.Errorf("fail parent Agent delegation: %w", err) }
 		if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.AgentRunID); err != nil { return err }
@@ -904,6 +1118,15 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 			"AGENT_DELEGATION_FAILED", "Delegated specialist Agent failed; the parent Agent may adjust its strategy.",
 			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID, "agent_run_id": lease.AgentRunID, "error_code": errorCode}, lease.AgentRunID); err != nil { return err }
+		if lease.ControlTurnID != "" {
+			if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+				"AGENT_DELEGATION_FAILED", map[string]any{
+					"task_id": lease.TaskID, "agent_run_id": lease.AgentRunID,
+					"error_code": errorCode, "summary": safeControlInstruction(errorSummary),
+				}); err != nil {
+				return err
+			}
+		}
 		if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit delegated Agent failure: %w", err) }
 		return nil
 	}
@@ -916,8 +1139,58 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err != nil {
 		return fmt.Errorf("mark Runtime Run failed: %w", err)
 	}
-	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID); err != nil {
+	var cancelledWork map[string]int
+	if lease.ControlTurnID != "" {
+		var agentRuns, tasks, delegations, messages, toolRuns, approvals int
+		if err := tx.QueryRow(ctx, `
+			SELECT
+			 (SELECT COUNT(*) FROM agent_runs WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status NOT IN ('COMPLETED','FAILED','CANCELLED','QUARANTINED','TIMED_OUT')),
+			 (SELECT COUNT(*) FROM tasks WHERE runtime_run_id=$1 AND project_id=$2
+			  AND id<>$3 AND status NOT IN ('COMPLETED','FAILED','CANCELLED')),
+			 (SELECT COUNT(*) FROM agent_delegations WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')),
+			 (SELECT COUNT(*) FROM agent_messages WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status IN ('PENDING','PROCESSING')),
+			 (SELECT COUNT(*) FROM tool_runs WHERE project_id=$2 AND task_id IN
+			  (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2 AND id<>$3)
+			  AND status IN ('REQUESTED','POLICY_CHECKING','WAITING_APPROVAL','QUEUED','RUNNING')),
+			 (SELECT COUNT(*) FROM approval_requests WHERE project_id=$2 AND status='PENDING'
+			  AND task_id IN (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2 AND id<>$3))
+		`, lease.RuntimeRunID, lease.ProjectID, lease.TaskID).Scan(
+			&agentRuns, &tasks, &delegations, &messages, &toolRuns, &approvals); err != nil {
+			return fmt.Errorf("count remaining Agent work before failure propagation: %w", err)
+		}
+		cancelledWork = map[string]int{
+			"agent_run_count": agentRuns, "task_count": tasks,
+			"delegation_count": delegations, "message_count": messages,
+			"tool_run_count": toolRuns, "approval_count": approvals,
+		}
+	}
+	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID,
+		"RUNTIME_RUN_ABORTED", "Another task failed; remaining Agent work was cancelled."); err != nil {
 		return err
+	}
+	if lease.ControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_WORK_CANCELLED", map[string]any{
+				"agent_run_count": cancelledWork["agent_run_count"],
+				"task_count": cancelledWork["task_count"],
+				"delegation_count": cancelledWork["delegation_count"],
+				"message_count": cancelledWork["message_count"],
+				"tool_run_count": cancelledWork["tool_run_count"],
+				"approval_count": cancelledWork["approval_count"],
+				"cause": "RUNTIME_RUN_ABORTED",
+			}); err != nil {
+			return err
+		}
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_TASK_FAILED", map[string]any{
+				"task_id": lease.TaskID, "agent_run_id": lease.AgentRunID,
+				"error_code": errorCode, "summary": safeControlInstruction(errorSummary),
+			}); err != nil {
+			return err
+		}
 	}
 	if err := completeManualConsoleTurnInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID,
 		"FAILED", "人工指令执行失败："+safeControlInstruction(errorSummary)); err != nil {
@@ -935,13 +1208,95 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	return nil
 }
 
+func shouldRetryTaskFailure(taskType, errorCode string) bool {
+	if !retryableTaskFailureCode(errorCode) {
+		return false
+	}
+	// Delegated Agents normally report failures to their parent for AI
+	// replanning; inbox races are different because the unprocessed message
+	// may contain an instruction required to continue the child Task.
+	return taskType != "AGENT_DELEGATION" || errorCode == "AGENT_INBOX_PENDING"
+}
+
 func retryableTaskFailureCode(code string) bool {
 	switch code {
-	case "AGENT_MODEL_UNAVAILABLE", "AGENT_PLAN_MODEL_FAILED", "AGENT_ANALYSIS_MODEL_FAILED":
+	case "AGENT_MODEL_UNAVAILABLE", "AGENT_PLAN_MODEL_FAILED", "AGENT_ANALYSIS_MODEL_FAILED", "AGENT_DELEGATION_WAIT_FAILED", "AGENT_INBOX_PENDING":
 		return true
 	default:
 		return false
 	}
+}
+
+func settleAgentInboxForTaskCompletionTx(ctx context.Context, tx pgx.Tx, lease TaskLease) error {
+	// Inbox messages must be acknowledged by the decision loop through
+	// AcknowledgeAgentMessage, which fences both the lease owner and generation.
+	// A bulk completion-time ACK could consume a newer delivery this Agent never processed.
+	var pending int
+	err := tx.QueryRow(ctx, `
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth,path) AS (
+			SELECT id,resumes_agent_run_id,0,ARRAY[id] FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1,lineage.path || previous.id
+			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(lineage.path)
+		)
+		SELECT COUNT(*) FROM agent_messages message
+		WHERE message.project_id=$1 AND message.runtime_run_id=$2
+		  AND message.receiver_agent_run_id IN (SELECT id FROM lineage)
+		  AND message.status IN ('PENDING','PROCESSING') AND message.expires_at>NOW()
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID).Scan(&pending)
+	if err != nil {
+		return fmt.Errorf("check pending Agent inbox messages before Task completion: %w", err)
+	}
+	if pending > 0 {
+		return fmt.Errorf("%w: %d message(s) remain pending or leased", ErrAgentInboxPending, pending)
+	}
+	return nil
+}
+
+func listTaskEvidenceIDsTx(ctx context.Context, tx pgx.Tx, projectID, taskID string) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id::text
+		FROM evidence
+		WHERE project_id=$1 AND task_id=$2
+		ORDER BY collected_at,id
+	`, projectID, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("query child Task Evidence IDs: %w", err)
+	}
+	defer rows.Close()
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+func lockAgentTaskRunTx(ctx context.Context, tx pgx.Tx, lease TaskLease) error {
+	var lockedAgentRunID string
+	err := tx.QueryRow(ctx, `
+		SELECT agent.id::text
+		FROM agent_runs agent
+		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
+		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
+		WHERE agent.id=$1 AND agent.project_id=$2 AND agent.runtime_run_id=$3 AND task.id=$4
+		FOR UPDATE OF agent,task,run
+	`, lease.AgentRunID, lease.ProjectID, lease.RuntimeRunID, lease.TaskID).Scan(&lockedAgentRunID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrTaskLeaseLost
+	}
+	if err != nil {
+		return fmt.Errorf("lock Agent Task and Runtime Run: %w", err)
+	}
+	return nil
 }
 
 func verifyTaskLease(ctx context.Context, tx pgx.Tx, lease TaskLease, tokenHash []byte) error {

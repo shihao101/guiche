@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -331,6 +333,7 @@ func TestValidateAgentPlanAcceptsBoundedDelegationAndRelatedMessages(t *testing.
 			ProposedBudget: map[string]int64{
 				"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,
 				"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096,
+				"max_cpu_millis":10000,"max_memory_bytes":16777216,"max_disk_bytes":8388608,
 			},
 			CompletionCriteria: []string{"Return evidence-linked observations."},
 		}},
@@ -363,7 +366,7 @@ func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
 		TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/openapi.json"},
 		DependencyTaskIDs:[]string{},ContextReferences:[]map[string]any{},
 		ExpectedOutput:map[string]any{"schema":"agent_result_v1"},
-		ProposedBudget:map[string]int64{"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096},
+		ProposedBudget:map[string]int64{"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096,"max_cpu_millis":10000,"max_memory_bytes":16777216,"max_disk_bytes":8388608},
 		CompletionCriteria:[]string{"Return evidence-linked observations."},
 	}
 	cloneValid := func() agentDelegationCall {
@@ -376,7 +379,7 @@ func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
 		{name:"unknown role",plan:agentPlan{DelegationRequests:[]agentDelegationCall{{ChildRole:"Unknown Specialist"}}}},
 		{name:"capability escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.RequiredCapabilities=[]string{"builtin.shell"}; return v }()}}},
 		{name:"target escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.TargetRefs=[]string{"DOMAIN:outside.example"}; return v }()}}},
-		{name:"budget escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.ProposedBudget["max_tool_calls"]=13; return v }()}}},
+		{name:"negative budget",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.ProposedBudget["max_tool_calls"]=-1; return v }()}}},
 		{name:"unrelated message recipient",plan:agentPlan{MessagesToSend:[]agentMessageCall{{ReceiverAgentRunID:"agent-unrelated",MessageType:AgentMessageProgressUpdate,ContentSchema:"agent_message_v1",Content:map[string]any{"summary":"claim"}}}}},
 	}
 	for _, tc := range cases {
@@ -384,5 +387,70 @@ func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
 			if tc.name=="unknown role" { tc.plan.DelegationRequests[0]=cloneValid(); tc.plan.DelegationRequests[0].ChildRole="Unknown Specialist" }
 			if err:=validateAgentPlan(task,nil,tc.plan);err==nil { t.Fatal("out-of-scope collaboration request was accepted") }
 		})
+	}
+}
+
+func TestAgentPlanPreservesAllDelegationOutcomesForDynamicReplanning(t *testing.T) {
+	t.Parallel()
+	results := make([]agentToolResult, 0, 15)
+	for index := 0; index < 14; index++ {
+		status := "COMPLETED"
+		if index == 0 { status = "FAILED" }
+		results = append(results, agentToolResult{
+			CapabilityKey: "AGENT_DELEGATION",
+			DelegationID: fmt.Sprintf("delegation-%02d", index),
+			ParentDelegationID: "parent-delegation",
+			ChildAgentRunID: fmt.Sprintf("child-agent-%02d", index),
+			Status: status,
+			EvidenceIDs: []string{fmt.Sprintf("evidence-%02d", index)},
+			Output: json.RawMessage(`{"summary":"specialist result"}`),
+		})
+	}
+	results = append(results, agentToolResult{CapabilityKey: "api.schema_review", Status: "COMPLETED"})
+	task := AgentTaskContext{
+		Run: RuntimeRun{ID: "run-1", ProjectID: "project-1", Objective: "Review authorized API evidence"},
+		AgentRunID: "parent-agent",
+		Task: PlannedTask{ID: "task-1", Title: "API review", Domain: "API", TargetRefs: []string{"API_ENDPOINT:https://api.example.test/openapi.json"}},
+	}
+	request, err := buildAgentPlanRequest(task, ModelReference{ProviderID: "provider-1", ModelID: "model-1"},
+		"request-replan", nil, nil, nil, 2, results)
+	if err != nil { t.Fatalf("buildAgentPlanRequest: %v", err) }
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(request.Messages[1].Content), &payload); err != nil { t.Fatal(err) }
+	constraints, ok := payload["constraints"].([]any)
+	if !ok { t.Fatalf("Planner constraints are missing: %#v", payload["constraints"]) }
+	constraintText := strings.Join(func() []string {
+		values := make([]string, 0, len(constraints))
+		for _, value := range constraints { if text, ok := value.(string); ok { values = append(values, text) } }
+		return values
+	}(), "\n")
+	if !strings.Contains(constraintText, "Review delegation_outcomes for every specialist terminal status") ||
+		!strings.Contains(constraintText, "do not apply a fixed per-round fanout ceiling") {
+		t.Fatal("Planner constraints do not explain complete specialist outcomes and per-round fanout")
+	}
+	outcomes, ok := payload["delegation_outcomes"].([]any)
+	if !ok || len(outcomes) != 14 {
+		t.Fatalf("delegation outcome count = %d, want all 14 outcomes", len(outcomes))
+	}
+	first, ok := outcomes[0].(map[string]any)
+	if !ok || first["status"] != "FAILED" || first["delegation_id"] != "delegation-00" {
+		t.Fatalf("earliest failed specialist outcome was lost: %#v", outcomes[0])
+	}
+	evidenceIDs, ok := first["evidence_ids"].([]any)
+	if !ok || len(evidenceIDs) != 1 || evidenceIDs[0] != "evidence-00" {
+		t.Fatalf("partial Evidence reference missing from dedicated delegation outcomes: %#v", first["evidence_ids"])
+	}
+	prior, ok := payload["prior_tool_results"].([]any)
+	if !ok || len(prior) != 15 {
+		t.Fatalf("unconfigured general prior_tool_results count = %d, want all 15 results", len(prior))
+	}
+}
+
+func TestValidateAgentPlanBoundsSpecialistFanoutByConfiguredAgentBudget(t *testing.T) {
+	t.Parallel()
+	plan := agentPlan{DelegationRequests: make([]agentDelegationCall, 3)}
+	task := AgentTaskContext{Run: RuntimeRun{BudgetPolicy: map[string]int64{"AGENT_COUNT": 2}}}
+	if err := validateAgentPlan(task, nil, plan); !errors.Is(err, ErrBudgetExhausted) {
+		t.Fatalf("plan exceeding configured Agent count budget = %v, want ErrBudgetExhausted", err)
 	}
 }

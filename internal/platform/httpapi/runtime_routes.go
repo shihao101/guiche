@@ -38,6 +38,7 @@ func registerRuntimeRoutes(mux *http.ServeMux, authentication *auth.Service, rep
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs/{runID}", routes.getRun)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs/{runID}/execution", routes.getRunExecution)
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/runs/{runID}/delegations/{delegationID}/cancel", routes.cancelDelegation)
+	mux.HandleFunc("POST /api/v1/projects/{projectID}/runs/{runID}/cancel", routes.cancelRun)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/runs", routes.listRuns)
 }
 
@@ -129,6 +130,53 @@ func (h *runtimeRoutes) getRunExecution(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+
+type cancelRunRequest struct {
+	Reason string `json:"reason"`
+}
+
+type runtimeRunCancellationRepository interface {
+	CancelRun(context.Context, string, string, string, string) (runtime.RuntimeRun, error)
+}
+
+func (h *runtimeRoutes) cancelRun(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.session(w, r, true)
+	if !ok {
+		return
+	}
+	var input cancelRunRequest
+	if !decodeAuthJSON(w, r, &input) {
+		return
+	}
+	input.Reason = strings.TrimSpace(input.Reason)
+	if input.Reason == "" || len(input.Reason) > 1200 {
+		writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "取消原因必须为 1–1200 个字符", r)
+		return
+	}
+	repository, ok := h.repository.(runtimeRunCancellationRepository)
+	if !ok {
+		writeAPIError(w, http.StatusNotImplemented, "FEATURE_UNAVAILABLE", "Runtime Run 取消暂不可用", r)
+		return
+	}
+	run, err := repository.CancelRun(r.Context(), session.UserID, r.PathValue("projectID"), r.PathValue("runID"), input.Reason)
+	if err != nil {
+		switch {
+		case errors.Is(err, runtime.ErrRunNotFound), errors.Is(err, runtime.ErrRunNotAuthorized):
+			writeAPIError(w, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Runtime Run 不存在或不可访问", r)
+		case errors.Is(err, runtime.ErrRunNotActive):
+			writeAPIError(w, http.StatusConflict, "RUN_TERMINAL", "已结束的 Runtime Run 不能取消", r)
+		case errors.Is(err, runtime.ErrPlanInvalid):
+			writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Runtime Run 取消参数无效", r)
+		default:
+			h.writeInternal(w, r, "cancel Runtime Run", err)
+		}
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, map[string]any{
+		"data": run,
+		"meta": requestMeta(r),
+	})
+}
 
 type cancelDelegationRequest struct {
 	Reason string `json:"reason"`

@@ -43,10 +43,18 @@ func run() error {
 	if err != nil {
 		return errors.New("GQ_EXECUTOR_DATABASE_URL is invalid")
 	}
-	poolConfig.MaxConns = 4
-	poolConfig.MinConns = 1
-	poolConfig.MaxConnLifetime = 15 * time.Minute
-	poolConfig.MaxConnIdleTime = 3 * time.Minute
+	poolMaxConns, err := envInt32("GQ_EXECUTOR_DB_MAX_CONNS", 4)
+	if err != nil || poolMaxConns < 1 { return errors.New("GQ_EXECUTOR_DB_MAX_CONNS must be positive") }
+	poolMinConns, err := envInt32("GQ_EXECUTOR_DB_MIN_CONNS", 1)
+	if err != nil || poolMinConns < 0 || poolMinConns > poolMaxConns { return errors.New("GQ_EXECUTOR_DB_MIN_CONNS must be non-negative and no greater than GQ_EXECUTOR_DB_MAX_CONNS") }
+	poolMaxLifetime, err := envDuration("GQ_EXECUTOR_DB_MAX_CONN_LIFETIME", 15*time.Minute)
+	if err != nil { return err }
+	poolMaxIdle, err := envDuration("GQ_EXECUTOR_DB_MAX_CONN_IDLE_TIME", 3*time.Minute)
+	if err != nil { return err }
+	poolConfig.MaxConns = poolMaxConns
+	poolConfig.MinConns = poolMinConns
+	poolConfig.MaxConnLifetime = poolMaxLifetime
+	poolConfig.MaxConnIdleTime = poolMaxIdle
 
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer startupCancel()
@@ -142,4 +150,20 @@ func run() error {
 	}
 	logger.Info("Guiche isolated Kali executor stopped")
 	return nil
+}
+
+func envInt32(key string, fallback int32) (int32, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil { return 0, fmt.Errorf("%s must be a 32-bit integer", key) }
+	return int32(value), nil
+}
+
+func envDuration(key string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := time.ParseDuration(raw)
+	if err != nil || value < 0 { return 0, fmt.Errorf("%s must be a non-negative duration", key) }
+	return value, nil
 }

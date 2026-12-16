@@ -9,6 +9,12 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
   let loginRequests = 0;
   let projectSkillBindingEnabled = false;
   let projectSkillBindingUpdates = 0;
+  let memoryCandidateDecision: string | null = null;
+  const memoryReviewDecisions: string[] = [];
+  let skillArchiveUploadCount = 0;
+  let skillArchiveContentType = "";
+  let skillArchiveBodyBytes = 0;
+  let skillArchiveImported = false;
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
@@ -17,10 +23,60 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "请登录" } }) });
       return;
     }
+    if (pathname === "/api/v1/admin/skills" && request.method() === "POST") {
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: {
+        id: "40000000-0000-4000-8000-000000000009", name: "custom-zip-review", domain: "WEB",
+        description: "Imported from an inert Skill ZIP package.", source_type: "USER_GLOBAL",
+        trust_level: "T3", status: "DISABLED", version: "1.0.0", validator_status: "VALID",
+        content_hash: "c".repeat(64), resource_count: 2
+      } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills/archive" && request.method() === "POST") {
+      skillArchiveUploadCount++;
+      skillArchiveContentType = request.headers()["content-type"] ?? "";
+      skillArchiveBodyBytes = request.postDataBuffer()?.byteLength ?? 0;
+      skillArchiveImported = true;
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: {
+        id: "40000000-0000-4000-8000-000000000009", name: "custom-zip-review", domain: "WEB",
+        description: "Imported from an inert Skill ZIP package.", source_type: "USER_GLOBAL",
+        trust_level: "T3", status: "DISABLED", version: "1.0.0", validator_status: "VALID",
+        content_hash: "c".repeat(64), resource_count: 2
+      } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills/40000000-0000-4000-8000-000000000009/versions" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "41000000-0000-4000-8000-000000000009", version: "1.0.0", validator_status: "VALID",
+          content_hash: "c".repeat(64), resource_count: 2, created_at: "2026-12-16T08:00:00Z" }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills/40000000-0000-4000-8000-000000000009/versions/41000000-0000-4000-8000-000000000009/files" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { relative_path: "references/authentication.md", resource_type: "REFERENCE", media_type: "text/markdown", size_bytes: 72, content_hash: "d".repeat(64) },
+        { relative_path: "scripts/review.py", resource_type: "SCRIPT", media_type: "text/x-python", size_bytes: 38, content_hash: "e".repeat(64) }
+      ] } }) });
+      return;
+    }
     if (pathname === "/api/v1/admin/skills") {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
-        { id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", description: "Project-scoped review guidance.", source_type: "USER_GLOBAL", trust_level: "T3", status: "ACTIVE", version: "1.0.0", validator_status: "VALID", content_hash: "a".repeat(64) }
+        { id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", description: "Project-scoped review guidance.", source_type: "USER_GLOBAL", trust_level: "T3", status: "ACTIVE", version: "1.0.0", validator_status: "VALID", content_hash: "a".repeat(64) },
+        ...(skillArchiveImported ? [{ id:"40000000-0000-4000-8000-000000000009", name:"custom-zip-review", domain:"WEB", description:"Imported from an inert Skill ZIP package.", source_type:"USER_GLOBAL", trust_level:"T3", status:"DISABLED", version:"1.0.0", validator_status:"VALID", content_hash:"c".repeat(64), resource_count:2 }] : [])
       ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills/limits") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
+        max_skill_file_bytes: 0,
+        max_skill_context_bytes: 0,
+        max_skill_archive_bytes: 0,
+        max_skill_unpacked_bytes: 0,
+        max_skills_per_agent: 0,
+        max_skill_files: 0,
+        max_skill_path_depth: 0,
+        zero_means_unlimited: true
+      } }) });
       return;
     }
     if (pathname === "/api/v1/admin/agent-profiles") {
@@ -37,6 +93,41 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
         { id: "50000000-0000-4000-8000-000000000002", workspace_id: "50000000-0000-4000-8000-000000000001", name: "E2E Project" }
       ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/memory" && request.method() === "GET") {
+      const candidateMemory = {
+        id: "b1000000-0000-4000-8000-000000000001",
+        scope_type: "PROJECT", scope_id: "50000000-0000-4000-8000-000000000002",
+        project_id: "50000000-0000-4000-8000-000000000002",
+        memory_type: "PROJECT_CONTEXT", title: "E2E candidate memory",
+        content: "The project uses a documented authentication boundary.",
+        source_type: "LLM_SUMMARY", source_reference: "run:e2e-memory",
+        confidence: 0.82, trust_level: "T4",
+        status: memoryCandidateDecision === "APPROVED" ? "ACTIVE" : "CANDIDATE",
+        version: memoryCandidateDecision === "APPROVED" ? 2 : 1,
+        created_at: "2026-12-16T08:00:00Z", updated_at: "2026-12-16T08:00:00Z"
+      };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
+        items: [
+          { ...candidateMemory, id: "b1000000-0000-4000-8000-000000000002", title: "Existing project memory", status: "ACTIVE", version: 1 },
+          ...(memoryCandidateDecision === "APPROVED" ? [candidateMemory] : [])
+        ],
+        pending_candidates: memoryCandidateDecision === null ? [{
+          id: "c1000000-0000-4000-8000-000000000001",
+          reason: "Preserve a reusable project-level observation after evidence review.",
+          review_status: "PENDING",
+          created_at: "2026-12-16T08:00:00Z",
+          memory: candidateMemory
+        }] : []
+      } }) });
+      return;
+    }
+    if (pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/memory/candidates/c1000000-0000-4000-8000-000000000001/review" && request.method() === "POST") {
+      const input = request.postDataJSON() as { decision: string; reason?: string };
+      memoryCandidateDecision = input.decision;
+      memoryReviewDecisions.push(input.decision);
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { decision: input.decision } }) });
       return;
     }
     if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.endsWith("/runs") && request.method() === "GET") {
@@ -157,6 +248,8 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
     captchaRequests: () => captchaRequests,
     loginRequests: () => loginRequests,
     projectSkillBindingUpdates: () => projectSkillBindingUpdates,
+    memoryReviewDecisions: () => [...memoryReviewDecisions],
+    skillArchiveUpload: () => ({ count: skillArchiveUploadCount, contentType: skillArchiveContentType, bodyBytes: skillArchiveBodyBytes }),
   };
 }
 
@@ -174,9 +267,15 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
   await page.getByRole("button", { name: "AI 对话控制台" }).click();
   await expect(page.getByText("AI 对话控制台").first()).toBeVisible();
+  await page.getByRole("button", { name: "工作台" }).click();
+  await page.getByLabel("工作台 AI 指令").fill("请分析当前项目中尚未覆盖的 API 身份认证边界。");
+  await page.getByRole("button", { name: "进入对话控制台" }).click();
+  await expect(page.getByLabel("人工指令输入框")).toHaveValue("请分析当前项目中尚未覆盖的 API 身份认证边界。");
 
-  await page.getByRole("button", { name: "切换到浅色主题" }).click();
-  await expect(page.getByRole("button", { name: "切换到深色主题" })).toBeVisible();
+  await page.getByRole("button", { name: "切换到深色主题" }).click();
+  await expect(page.getByRole("button", { name: "切换到浅色主题" })).toBeVisible();
+  const loginAndWorkspaceTheme = await page.locator(".app-shell").evaluate(element => getComputedStyle(element).backgroundColor);
+  expect(loginAndWorkspaceTheme).not.toBe("");
 
   await page.getByRole("button", { name: "工作台" }).click();
   await page.getByRole("button", { name: /查看项目工作区/ }).click();
@@ -202,6 +301,116 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await expect(page.locator(".login-shell")).toHaveClass(/theme-dark/);
+  const loginBackground = await page.locator(".login-shell").evaluate(element => getComputedStyle(element).backgroundColor);
+  expect(loginBackground).toBe("rgb(17, 24, 39)");
+});
+
+test("Skill ZIP upload stores inert resources and exposes version inventory", async ({ page }) => {
+  const backend = await mockBackend(page);
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", /^(light|dark)$/);
+  const loginSurface = await page.locator(".login-shell").evaluate((element) => getComputedStyle(element).backgroundColor);
+  const documentSurface = await page.locator("body").evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(documentSurface).toBe(loginSurface);
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  await page.getByLabel("Skill ZIP 文件").setInputFiles({
+    name: "custom-zip-review.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from("synthetic ZIP browser upload fixture")
+  });
+  await page.getByRole("button", { name: "校验并导入 ZIP" }).click();
+  await expect(page.getByRole("status")).toContainText("Skill ZIP 已校验");
+  expect(backend.skillArchiveUpload()).toMatchObject({ count: 1, bodyBytes: expect.any(Number) });
+  expect(backend.skillArchiveUpload().bodyBytes).toBeGreaterThan(0);
+  expect(backend.skillArchiveUpload().contentType).toContain("multipart/form-data");
+  const importedSkill = page.locator(".capability-card").filter({ hasText: "custom-zip-review" });
+  await expect(importedSkill).toContainText("已禁用");
+  await importedSkill.getByRole("button", { name: "查看版本历史" }).click();
+  await expect(importedSkill).toContainText("v1.0.0");
+  await expect(importedSkill).toContainText("2 个资源文件");
+  await importedSkill.getByRole("button", { name: "查看资源清单" }).click();
+  await expect(importedSkill).toContainText("references/authentication.md");
+  await expect(importedSkill).toContainText("scripts/review.py");
+  await expect(importedSkill).toContainText("仅存储 · 未执行");
+});
+
+test("Project Memory relationships require an explanation and retain removal history", async ({ page }) => {
+  await mockBackend(page);
+  const projectID = "50000000-0000-4000-8000-000000000002";
+  const relationshipRows: Array<Record<string, unknown>> = [];
+  await page.route("**/api/v1/projects/*/memory**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (request.method() === "GET" && path === "/api/v1/projects/" + projectID + "/memory") {
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({data:{
+        items:[
+          {id:"50000000-0000-4000-8000-000000000001",scope_type:"PROJECT",scope_id:projectID,project_id:projectID,memory_type:"AUTHENTICATION",title:"Session ownership",content:"Sessions belong to one user context.",source_type:"USER_INPUT",source_reference:"user note",confidence:0.9,trust_level:"T2",status:"ACTIVE",version:1,metadata:{},created_at:"2026-12-16T08:00:00Z",updated_at:"2026-12-16T08:00:00Z"},
+          {id:"50000000-0000-4000-8000-000000000002",scope_type:"PROJECT",scope_id:projectID,project_id:projectID,memory_type:"AUTHENTICATION",title:"Token rotation",content:"Tokens rotate after authentication changes.",source_type:"USER_INPUT",source_reference:"user note",confidence:0.8,trust_level:"T2",status:"ACTIVE",version:1,metadata:{},created_at:"2026-12-16T08:01:00Z",updated_at:"2026-12-16T08:01:00Z"}
+        ],
+        pending_candidates:[]
+      }})});
+      return;
+    }
+    const relationshipRead = path === "/api/v1/projects/" + projectID + "/memory/50000000-0000-4000-8000-000000000001/relationships";
+    const relationshipCreate = path === "/api/v1/projects/" + projectID + "/memory/50000000-0000-4000-8000-000000000001/relationships" && request.method() === "POST";
+    const statusUpdate = path === "/api/v1/projects/" + projectID + "/memory/relationships/60000000-0000-4000-8000-000000000001/status" && request.method() === "PATCH";
+    if (relationshipCreate) {
+      const body = request.postDataJSON() as Record<string,string>;
+      relationshipRows.push({
+        id:"60000000-0000-4000-8000-000000000001",project_id:projectID,
+        source_memory_id:"50000000-0000-4000-8000-000000000001",source_title:"Session ownership",
+        target_memory_id:body.target_memory_id,target_title:"Token rotation",
+        relationship_type:body.relationship_type,reason:body.reason,status:"ACTIVE",
+        created_by:"20000000-0000-4000-8000-000000000001",created_at:"2026-12-16T08:02:00Z",
+        updated_at:"2026-12-16T08:02:00Z"
+      });
+      await route.fulfill({status:201,contentType:"application/json",body:JSON.stringify({data:relationshipRows[0]})});
+      return;
+    }
+    if (statusUpdate) {
+      const body = request.postDataJSON() as Record<string,string>;
+      relationshipRows[0] = {...relationshipRows[0],status:body.status,change_reason:body.reason,updated_at:"2026-12-16T08:03:00Z"};
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({data:{relationship_id:"60000000-0000-4000-8000-000000000001",status:body.status}})});
+      return;
+    }
+    if (relationshipRead) {
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({data:{items:relationshipRows}})});
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", {name:/登录/}).click();
+  await page.getByRole("button", {name:"记忆管理"}).click();
+  await expect(page.getByRole("heading",{name:"分层记忆管理"})).toBeVisible();
+
+  await page.locator("#memory-project-id").selectOption(projectID);
+  // Project changes trigger the Memory read automatically; wait for the
+  // selected project's records rather than clicking a removed manual-load action.
+  await expect(page.getByText("Session ownership").first()).toBeVisible();
+  await page.getByLabel("源记忆").selectOption("50000000-0000-4000-8000-000000000001");
+  await page.getByLabel("目标记忆").selectOption("50000000-0000-4000-8000-000000000002");
+  await page.getByLabel("关系类型").selectOption("SUPERSEDES");
+  await page.getByLabel("建立关联原因").fill("The newer token rotation note supersedes the earlier session note.");
+  await page.getByRole("button",{name:"建立关联"}).click();
+  await expect(page.getByRole("status")).toContainText("关联已建立");
+  await expect(page.getByText("SUPERSEDES · 有效", { exact: true })).toBeVisible();
+  await page.getByLabel("移除原因").fill("The two notes were later shown to describe separate contexts.");
+  await page.getByRole("button",{name:"移除关联"}).click();
+  await expect(page.getByRole("status")).toContainText("关联已移除");
+  await expect(page.getByText("SUPERSEDES · 已移除", { exact: true })).toBeVisible();
 });
 
 test("project Skill binding is an explicit project-scoped opt-in", async ({ page }) => {
@@ -231,6 +440,30 @@ test("project Skill binding is an explicit project-scoped opt-in", async ({ page
   await expect(activeSkill.getByRole("button", { name: "绑定到项目" })).toBeVisible();
   expect(backend.projectSkillBindingUpdates()).toBe(2);
 });
+test("Project Memory manager lists scoped records and reviews AI candidates", async ({ page }) => {
+  const backend = await mockBackend(page);
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await page.getByRole("button", { name: "记忆管理" }).click();
+  await expect(page.getByRole("heading", { name: "分层记忆管理" })).toBeVisible();
+  await expect(page.getByLabel("当前项目")).toContainText("E2E Workspace / E2E Project");
+  const candidateCard = page.locator(".capability-card").filter({ hasText: "E2E candidate memory" }).first();
+  await expect(candidateCard).toBeVisible();
+  await expect(candidateCard).toContainText("待审核");
+  await expect(candidateCard).toContainText("T4");
+  await candidateCard.getByLabel("审核备注（可选）").fill("Reviewed against project context and retained as non-evidence Memory.");
+  await candidateCard.getByRole("button", { name: "批准并启用" }).click();
+  await expect(page.getByRole("status")).toContainText("候选记忆已批准");
+  await expect(page.getByText("当前项目没有待审核记忆")).toBeVisible();
+  const approvedCard = page.locator(".memory-record-list .capability-card").filter({ hasText: "E2E candidate memory" }).last();
+  await expect(approvedCard).toContainText("已启用");
+  expect(backend.memoryReviewDecisions()).toEqual(["APPROVED"]);
+});
+
 test("Runtime workspace renders Agent Message provenance and complete checkpoint history", async ({ page }) => {
   await mockBackend(page, false, true);
   await page.goto("/");
@@ -323,6 +556,18 @@ test("real PostgreSQL-backed Go API login, Skill lifecycle and Tool catalog", as
   expect(toolInventoryResponse.status).toBe(200);
   expect(toolInventoryResponse.payload.data.items.length).toBeGreaterThan(0);
 
+  const skillLimitsResponse = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/skills/limits", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(skillLimitsResponse.status).toBe(200);
+  expect(skillLimitsResponse.payload.data).toMatchObject({
+    zero_means_unlimited: true
+  });
+  expect(typeof skillLimitsResponse.payload.data.max_skill_file_bytes).toBe("number");
+  expect(typeof skillLimitsResponse.payload.data.max_skill_context_bytes).toBe("number");
+  expect(typeof skillLimitsResponse.payload.data.max_skills_per_agent).toBe("number");
+
   await page.getByRole("button", { name: "技能管理" }).click();
   await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
   const invalidSkillDocument = `---
@@ -359,7 +604,7 @@ Use only explicitly authorized Evidence and preserve source references.
   await skillCard.getByRole("button", { name: "启用 Skill" }).click();
   await expect(skillCard.getByText("已启用")).toBeVisible();
   const webProfile = page.locator(".capability-card").filter({ hasText: "WEB_SECURITY_SPECIALIST" });
-  await webProfile.getByLabel("允许的 Skill 名称（逗号分隔，最多 8 项）").fill("web-passive-surface-review, evidence-analysis, e2e-browser-skill");
+  await webProfile.getByLabel(/允许的 Skill 名称/).fill("web-passive-surface-review, evidence-analysis, e2e-browser-skill");
   await webProfile.getByRole("button", { name: "保存白名单" }).click();
   await expect(page.getByRole("status")).toContainText("白名单已保存");
   await skillCard.getByRole("button", { name: "停用 Skill" }).click();
@@ -497,4 +742,101 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   await skillRow.getByRole("button", { name: "解除项目绑定" }).click();
   await expect(skillRow.getByRole("button", { name: "绑定到项目" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Skill 已从当前项目解除绑定");
+
+  // Verify the actual PostgreSQL-backed Memory review lifecycle in the same
+  // synthetic Project, including CSRF rejection and both terminal decisions.
+  const workspaceProjects = await page.evaluate(async () => {
+    const workspaceResponse = await fetch("/api/v1/workspaces", { credentials: "same-origin" });
+    const workspacePayload = await workspaceResponse.json() as { data?: { items?: Array<{ id: string }> } };
+    const results: Array<{ id: string; name: string }> = [];
+    for (const workspace of workspacePayload.data?.items ?? []) {
+      const response = await fetch("/api/v1/projects?workspace_id=" + encodeURIComponent(workspace.id), { credentials: "same-origin" });
+      const payload = await response.json() as { data?: { items?: Array<{ id: string; name: string }> } };
+      results.push(...(payload.data?.items ?? []));
+    }
+    return results;
+  });
+  const memoryProject = workspaceProjects.find(item => item.name === "Guiche Project Skill E2E");
+  expect(memoryProject).toBeDefined();
+  const memoryListResponse = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  }, memoryProject!.id);
+  expect(memoryListResponse.status).toBe(200);
+  expect(memoryListResponse.payload.data.pending_candidates.length).toBeGreaterThanOrEqual(2);
+  expect(memoryListResponse.payload.data.pending_candidates.every((item: { memory: { project_id: string; scope_type: string } }) =>
+    item.memory.project_id === memoryProject!.id && item.memory.scope_type === "PROJECT")).toBe(true);
+
+  const memoryReviewCSRFBypass = await page.evaluate(async ({ projectID, candidateID }) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) +
+      "/memory/candidates/" + encodeURIComponent(candidateID) + "/review", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision: "APPROVED", reason: "The request must be rejected without CSRF." })
+    });
+    return response.status;
+  }, {
+    projectID: memoryProject!.id,
+    candidateID: memoryListResponse.payload.data.pending_candidates[0].id
+  });
+  expect(memoryReviewCSRFBypass).toBe(403);
+
+  await page.getByRole("button", { name: "记忆管理" }).click();
+  await expect(page.getByRole("heading", { name: "分层记忆管理" })).toBeVisible();
+  const memoryProjectSelect = page.getByLabel("当前项目");
+  await expect(memoryProjectSelect).toContainText("Guiche Project Skill E2E");
+  await memoryProjectSelect.selectOption(memoryProject!.id);
+
+  const approvalCard = page.locator(".memory-candidate-list .capability-card").filter({ hasText: "E2E seeded project memory - approve" });
+  await expect(approvalCard).toBeVisible();
+  await expect(approvalCard).toContainText("T4 · 低可信");
+  await approvalCard.getByLabel("审核备注（可选）").fill("Approved as contextual memory only; not a security finding or Evidence.");
+  await approvalCard.getByRole("button", { name: "批准并启用" }).click();
+  await expect(page.getByRole("status")).toContainText("候选记忆已批准");
+  const approvedMemoryCard = page.locator(".memory-record-list .capability-card").filter({ hasText: "E2E seeded project memory - approve" }).last();
+  await expect(approvedMemoryCard).toContainText("已启用");
+  await approvedMemoryCard.getByRole("button", { name: "查看版本历史" }).click();
+  await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v1");
+  await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v2");
+  await approvedMemoryCard.getByLabel("有效期（留空表示长期有效）").fill("2027-01-01T10:00");
+  await approvedMemoryCard.getByLabel("有效期调整原因").fill("Set a reviewed retention boundary for this contextual memory.");
+  await approvedMemoryCard.getByRole("button", { name: "保存有效期" }).click();
+  await expect(page.getByRole("status")).toContainText("记忆有效期已更新");
+  let expirationState = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    const payload = await response.json() as { data?: { items?: Array<{ title: string; valid_until?: string | null }> } };
+    return payload.data?.items?.find(item => item.title === "E2E seeded project memory - approve")?.valid_until ?? null;
+  }, memoryProject!.id);
+  expect(expirationState).toBeTruthy();
+  await approvedMemoryCard.getByLabel("有效期（留空表示长期有效）").fill("");
+  await approvedMemoryCard.getByLabel("有效期调整原因").fill("Clear the retention boundary after review.");
+  await approvedMemoryCard.getByRole("button", { name: "保存有效期" }).click();
+  await expect(page.getByRole("status")).toContainText("记忆有效期已清除");
+  expirationState = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    const payload = await response.json() as { data?: { items?: Array<{ title: string; valid_until?: string | null }> } };
+    return payload.data?.items?.find(item => item.title === "E2E seeded project memory - approve")?.valid_until ?? null;
+  }, memoryProject!.id);
+  expect(expirationState).toBeNull();
+  await approvedMemoryCard.getByLabel("记忆状态变更原因").fill("Archive after human review; retain the immutable decision history.");
+  await approvedMemoryCard.getByRole("button", { name: "归档" }).click();
+  await expect(page.getByRole("status")).toContainText("记忆已归档");
+  await expect(approvedMemoryCard).toContainText("已归档");
+  await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v3");
+
+  const rejectionCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - reject" });
+  await expect(rejectionCard).toBeVisible();
+  await rejectionCard.getByLabel("审核备注（可选）").fill("Rejected as stale and not suitable for future context.");
+  await rejectionCard.getByRole("button", { name: "拒绝候选" }).click();
+  await expect(page.getByRole("status")).toContainText("候选记忆已拒绝");
+  await expect(page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - reject" }).last()).toContainText("已失效");
+
+  const reviewedMemory = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    const payload = await response.json() as { data?: { items?: Array<{ title: string; status: string }> } };
+    return payload.data?.items ?? [];
+  }, memoryProject!.id);
+  expect(reviewedMemory.find(item => item.title === "E2E seeded project memory - approve")?.status).toBe("ARCHIVED");
+  expect(reviewedMemory.find(item => item.title === "E2E seeded project memory - reject")?.status).toBe("INVALIDATED");
+  await expect(page.getByText("当前项目没有待审核记忆")).toBeVisible();
 });

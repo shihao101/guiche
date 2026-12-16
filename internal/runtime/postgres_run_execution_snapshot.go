@@ -70,7 +70,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		FROM tasks task
 		WHERE task.runtime_run_id=$1 AND task.project_id=$2
 		ORDER BY task.priority DESC, task.created_at, task.id
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run tasks: %w", err) }
 	for taskRows.Next() {
@@ -115,7 +115,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		) checkpoint ON TRUE
 		WHERE agent.runtime_run_id=$1 AND agent.project_id=$2
 		ORDER BY agent.created_at, agent.id
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Agent executions: %w",err) }
 	agentIndexes := make(map[string]int)
@@ -144,7 +144,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 			       started_at, completed_at
 			FROM agent_execution_steps
 			WHERE agent_run_id=$1 AND project_id=$2
-			ORDER BY step_number LIMIT 200
+			ORDER BY step_number
 		`, item.ID, projectID)
 		if err != nil { agentRows.Close(); return result, fmt.Errorf("list Agent execution steps: %w",err) }
 		for stepRows.Next() {
@@ -209,7 +209,7 @@ checkpointRows, err := r.pool.Query(ctx, `
 		FROM agent_delegations
 		WHERE runtime_run_id=$1 AND project_id=$2
 		ORDER BY created_at, id
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Agent delegations: %w",err) }
 	for delegationRows.Next() {
@@ -245,7 +245,7 @@ checkpointRows, err := r.pool.Query(ctx, `
 		JOIN agent_profiles receiver_profile ON receiver_profile.id=receiver.agent_profile_id
 		WHERE message.runtime_run_id=$1 AND message.project_id=$2
 		ORDER BY message.created_at, message.id
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Agent messages: %w", err) }
 	for messageRows.Next() {
@@ -290,7 +290,7 @@ checkpointRows, err := r.pool.Query(ctx, `
 		JOIN tasks task ON task.id=tr.task_id AND task.project_id=tr.project_id
 		WHERE task.runtime_run_id=$1 AND tr.project_id=$2
 		ORDER BY tr.created_at, tr.id
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Tool Runs: %w", err) }
 	for toolRows.Next() {
@@ -322,7 +322,7 @@ checkpointRows, err := r.pool.Query(ctx, `
 		JOIN tasks task ON task.id=evidence.task_id AND task.project_id=evidence.project_id
 		WHERE task.runtime_run_id=$1 AND evidence.project_id=$2
 		ORDER BY evidence.collected_at, evidence.id
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Evidence: %w",err) }
 	for evidenceRows.Next() {
@@ -347,7 +347,7 @@ checkpointRows, err := r.pool.Query(ctx, `
 		JOIN tasks task ON task.id=evidence.task_id AND task.project_id=evidence.project_id
 		WHERE task.runtime_run_id=$1 AND finding.project_id=$2
 		ORDER BY finding.created_at, finding.id::text
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Findings: %w",err) }
 	for findingRows.Next() {
@@ -384,7 +384,7 @@ checkpointRows, err := r.pool.Query(ctx, `
 		JOIN tasks task ON task.id=coverage.latest_task_id AND task.project_id=coverage.project_id
 		WHERE task.runtime_run_id=$1 AND coverage.project_id=$2
 		ORDER BY coverage.updated_at, coverage.id
-		LIMIT 500
+		
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Coverage: %w",err) }
 	for coverageRows.Next() {

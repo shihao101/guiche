@@ -1,13 +1,16 @@
 package toolgateway
 
 import (
+	"context"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -147,4 +150,31 @@ func TestInspectTLSConnectionReportsExpiredWeakLeafCertificate(t *testing.T) {
 	if !ok || metadata["san_count"] != 1 {
 		t.Fatalf("unexpected certificate metadata: %#v", review["certificate"])
 	}
+}
+
+
+func TestWebPassiveMetadataDoesNotFollowCrossTargetRedirect(t *testing.T) {
+	var destinationHits atomic.Int32
+	destination := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		destinationHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer destination.Close()
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		http.Redirect(w, request, destination.URL, http.StatusFound)
+	}))
+	defer source.Close()
+	handler := &WebPassiveMetadataHandler{
+		clientFactory: func(string) (*http.Client, error) { return source.Client(), nil },
+	}
+	output, err := handler.Execute(context.Background(), Request{TargetRefs: []string{"URL:" + source.URL}})
+	if err != nil { t.Fatalf("execute passive metadata: %v", err) }
+	var result map[string]any
+	if err := json.Unmarshal(output, &result); err != nil { t.Fatalf("decode output: %v", err) }
+	response, ok := result["response"].(map[string]any)
+	if !ok || response["status_code"] != float64(http.StatusFound) {
+		t.Fatalf("expected original redirect response, got %#v", result["response"])
+	}
+	if destinationHits.Load() != 0 { t.Fatalf("followed cross-target redirect (%d requests)", destinationHits.Load()) }
+	if response["raw_body_excerpt_returned"] != false { t.Fatalf("raw response excerpt unexpectedly returned: %#v", response) }
 }

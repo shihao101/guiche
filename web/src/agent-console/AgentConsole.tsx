@@ -14,8 +14,8 @@ import type {
 import "./agent-console.css";
 
 const activeTurnStatuses = new Set([
-  "RECEIVED", "UNDERSTANDING", "PLANNING", "WAITING_FOR_APPROVAL",
-  "DISPATCHING", "RUNNING", "PAUSED",
+  "RECEIVED", "UNDERSTANDING", "PLANNING", "QUEUED", "WAITING_FOR_APPROVAL",
+  "DISPATCHING", "RUNNING", "PAUSED", "WAITING_FOR_USER", "CANCELLING",
 ]);
 
 function formatTime(value?: string): string {
@@ -33,8 +33,12 @@ function statusLabel(value: string): string {
     UNDERSTANDING: "理解指令", PLANNING: "规划中", WAITING_FOR_APPROVAL: "等待审批",
     DISPATCHING: "正在分派", RUNNING: "执行中", PAUSED: "已暂停",
     WAITING_FOR_USER: "等待你补充", COMPLETED: "已完成", FAILED: "失败",
-    CANCELLED: "已取消", QUEUED: "排队中", INITIALIZING: "初始化",
+    CANCELLED: "已取消", CANCELLING: "正在取消", QUEUED: "排队中", INITIALIZING: "初始化",
     SUCCEEDED: "成功", TIMED_OUT: "超时", CREATED: "已创建",
+    COMPLETING: "正在归并结果",
+    PROPOSED: "已提出委派", ACCEPTED: "已接受委派", REJECTED: "委派已拒绝",
+    WAITING_MODEL: "等待模型响应", WAITING_TOOL: "等待工具执行",
+    QUARANTINED: "已隔离", BLOCKED: "受策略阻止",
   };
   return labels[value] ?? value;
 }
@@ -43,12 +47,27 @@ function eventLabel(value: string): string {
   const labels: Record<string, string> = {
     HUMAN_MESSAGE_RECEIVED: "收到人工指令",
     RUNTIME_RUN_CREATED: "Runtime 已创建",
+    PLAN_REVISION_CREATED: "AI 已生成或更新执行计划",
+    REPLAN_QUEUED: "AI 根据执行结果安排动态重规划",
     MANUAL_CONSOLE_RUN_CREATED: "人工指令进入规划",
+    TURN_START_FAILED: "指令启动失败",
     AGENT_DISPATCH_QUEUED: "Agent 已分派",
     AGENT_RUN_STARTED: "Agent 开始执行",
     AGENT_RUN_COMPLETED: "Agent 执行完成",
+    AGENT_ATTEMPT_RESUMED: "Agent 已从上次执行检查点恢复",
+    AGENT_TASK_RETRY_SCHEDULED: "Agent 失败后已安排重试",
     AGENT_TASK_COMPLETED: "任务完成并保存证据",
+    AGENT_EVIDENCE_AND_FINDINGS_PERSISTED: "证据与漏洞候选/裁决结果已持久化",
     AGENT_TASK_FAILED: "Agent 任务失败",
+    AGENT_DELEGATION_FAILED: "专家 Agent 执行失败，父 Agent 可重新规划",
+    AGENT_MESSAGE_SENT: "Agent 发送协作消息",
+    AGENT_DELEGATION_PROPOSED: "提出专家 Agent 委派",
+    AGENT_DELEGATION_ACCEPTED: "专家 Agent 委派已接受",
+    AGENT_DELEGATION_REJECTED: "专家 Agent 委派已拒绝",
+    AGENT_DELEGATION_COMPLETED: "专家 Agent 委派已完成",
+    AGENT_DELEGATION_CANCELLED: "专家 Agent 委派树已取消",
+    AGENT_WORK_CANCELLED: "Runtime 已取消未完成的 Agent 工作",
+    AGENT_CHECKPOINT_SAVED: "Agent 恢复检查点已保存",
     TURN_COMPLETED: "本轮指令完成",
     TURN_FAILED: "本轮指令失败",
     TURN_CANCELLED: "本轮指令已取消",
@@ -56,7 +75,57 @@ function eventLabel(value: string): string {
   return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
 }
 
-export function AgentConsole() {
+function eventDetail(item: ConsoleTurnEvent): string | null {
+  const payload = item.payload ?? {};
+  const stringValue = (key: string) => typeof payload[key] === "string" ? String(payload[key]) : "";
+  const countValue = (key: string) => typeof payload[key] === "number" ? String(payload[key]) : "0";
+  switch (item.event_type) {
+    case "PLAN_REVISION_CREATED":
+      return `修订 #${countValue("revision_number")} · ${countValue("task_count")} 个任务`;
+    case "REPLAN_QUEUED":
+      return `第 ${countValue("replan_count")} 次重规划 · 剩余 Coverage ${countValue("actionable_coverage_count")} 项`;
+    case "AGENT_DISPATCH_QUEUED":
+      return `${stringValue("agent_name") || "Agent"} · ${stringValue("domain")}`;
+    case "AGENT_RUN_STARTED":
+      return stringValue("agent_name") || "";
+    case "AGENT_MESSAGE_SENT":
+      return `${stringValue("message_type") || "协作消息"} · ${stringValue("sender_agent_run_id")} → ${stringValue("receiver_agent_run_id")}`;
+    case "AGENT_RUN_COMPLETED":
+      return `Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
+    case "AGENT_DELEGATION_PROPOSED":
+      return `${stringValue("child_role") || "专家 Agent"} · 深度 ${countValue("depth")} · ${stringValue("delegation_id")}`;
+    case "AGENT_DELEGATION_ACCEPTED":
+      return `${stringValue("child_role") || "专家 Agent"} · 子 Task ${stringValue("child_task_id")}`;
+    case "AGENT_DELEGATION_COMPLETED":
+      return `${stringValue("child_role") || "专家 Agent"} · Finding ${countValue("candidate_finding_count")} · Coverage ${countValue("coverage_update_count")} · ${stringValue("summary")}`;
+    case "AGENT_DELEGATION_REJECTED":
+      return `${stringValue("child_role") || "专家 Agent"} · ${stringValue("reason")}`;
+    case "AGENT_DELEGATION_CANCELLED":
+      return `取消 ${countValue("cancelled_delegation_count")} 个委派 · ${countValue("cancelled_task_count")} 个 Task`;
+    case "AGENT_WORK_CANCELLED":
+      return `Agent ${countValue("agent_run_count")} · Task ${countValue("task_count")} · 委派 ${countValue("delegation_count")} · Tool ${countValue("tool_run_count")} · 审批 ${countValue("approval_count")}`;
+    case "AGENT_EVIDENCE_AND_FINDINGS_PERSISTED":
+      return `Evidence ${countValue("evidence_count")} · Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
+    case "AGENT_TASK_RETRY_SCHEDULED":
+      return `第 ${countValue("attempt_count")} 次尝试 · ${stringValue("error_code") || "可重试错误"}`;
+    case "AGENT_ATTEMPT_RESUMED":
+      return `恢复自 Agent ${stringValue("previous_agent_run_id") || "未知 Attempt"}`;
+    case "AGENT_CHECKPOINT_SAVED":
+      return `检查点 #${countValue("checkpoint_number")} · ${stringValue("checkpoint_type") || "恢复点"} · Agent ${stringValue("agent_run_id")}`;
+    case "AGENT_DELEGATION_FAILED":
+    case "AGENT_TASK_FAILED":
+      return `${stringValue("error_code") || "执行失败"} · ${stringValue("summary")}`;
+    default:
+      return null;
+  }
+}
+
+interface AgentConsoleProps {
+  initialDraft: string;
+  onInitialDraftConsumed: () => void;
+}
+
+export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentConsoleProps) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceID, setWorkspaceID] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -73,29 +142,51 @@ export function AgentConsole() {
   const [conversationTitle, setConversationTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [connectionState, setConnectionState] = useState<"connecting" | "connected" | "reconnecting">("connecting");
   const messageEndRef = useRef<HTMLDivElement | null>(null);
   const eventCursorRef = useRef(0);
+  const conversationLoadRef = useRef(0);
+  const selectedConversationRef = useRef("");
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSubmissionRef = useRef<{ conversationID: string; content: string; key: ReturnType<Crypto["randomUUID"]> } | null>(null);
+  selectedConversationRef.current = conversationID;
+
+  useEffect(() => {
+    if (!initialDraft.trim()) return;
+    setDraft(initialDraft);
+    onInitialDraftConsumed();
+  }, [initialDraft, onInitialDraftConsumed]);
 
   const selectedProject = projects.find((item) => item.id === projectID) ?? null;
   const selectedEngagement = engagements.find((item) => item.id === engagementID) ?? null;
   const selectedConversation = conversations.find((item) => item.id === conversationID) ?? null;
   const currentTurn = turns.find((item) => activeTurnStatuses.has(item.status)) ?? turns[turns.length - 1] ?? null;
   const isTurnActive = Boolean(turns.some((item) => activeTurnStatuses.has(item.status)));
+  const currentPlanSummary = currentTurn?.plan_summary ?? {};
+  const planCoverageGoals = Array.isArray(currentPlanSummary.coverage_goals)
+    ? currentPlanSummary.coverage_goals.filter((goal): goal is string => typeof goal === "string")
+    : [];
+  const planBlockedQuestions = Array.isArray(currentPlanSummary.blocked_questions)
+    ? currentPlanSummary.blocked_questions.filter((question): question is string => typeof question === "string")
+    : [];
 
   const loadConversationData = useCallback(async (id: string) => {
+    const generation = ++conversationLoadRef.current;
     const [loadedMessages, loadedTurns] = await Promise.all([
       api.listConsoleMessages(id),
       api.listConsoleTurns(id),
     ]);
+    if (generation !== conversationLoadRef.current) return;
     setMessages(loadedMessages);
     setTurns(loadedTurns);
     const active = loadedTurns.find((item) => activeTurnStatuses.has(item.status));
     const latest = active ?? loadedTurns[loadedTurns.length - 1];
     if (latest) {
       const dispatches = await api.listConsoleAgents(id, latest.id);
+      if (generation !== conversationLoadRef.current) return;
       setAgents(dispatches);
     } else {
       setAgents([]);
@@ -161,6 +252,7 @@ export function AgentConsole() {
 
   useEffect(() => {
     if (!conversationID) {
+      conversationLoadRef.current += 1;
       setMessages([]);
       setTurns([]);
       setAgents([]);
@@ -171,6 +263,7 @@ export function AgentConsole() {
     let active = true;
     setError(null);
     setConnectionState("connecting");
+    setEvents([]);
     eventCursorRef.current = 0;
     void loadConversationData(conversationID).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : "加载会话失败。");
@@ -182,30 +275,47 @@ export function AgentConsole() {
     if (!conversationID) return;
     const source = new EventSource(api.consoleEventsURL(conversationID, eventCursorRef.current));
     setConnectionState("connecting");
-    const eventNames = [
-      "HUMAN_MESSAGE_RECEIVED", "RUNTIME_RUN_CREATED", "MANUAL_CONSOLE_RUN_CREATED",
-      "AGENT_DISPATCH_QUEUED", "AGENT_RUN_STARTED", "AGENT_RUN_COMPLETED",
-      "AGENT_TASK_COMPLETED", "AGENT_TASK_FAILED", "TURN_COMPLETED", "TURN_FAILED", "TURN_CANCELLED",
-    ];
     const handleEvent = (event: MessageEvent<string>) => {
       try {
         const item = JSON.parse(event.data) as ConsoleTurnEvent;
         if (item.sequence <= eventCursorRef.current) return;
         eventCursorRef.current = item.sequence;
-        setEvents((current) => [...current, item].slice(-120));
+        setEvents((current) => [...current, item]);
         setConnectionState("connected");
-        void loadConversationData(conversationID).catch(() => undefined);
+        // Replay may deliver a full page of historical events. Coalesce the
+        // resulting snapshot refreshes instead of issuing one API fan-out per event.
+        if (refreshTimerRef.current !== null) clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = setTimeout(() => {
+          refreshTimerRef.current = null;
+          if (selectedConversationRef.current === conversationID) {
+            void loadConversationData(conversationID).catch(() => undefined);
+          }
+        }, 100);
       } catch {
         setError("收到无法解析的活动事件。");
       }
     };
-    source.onopen = () => setConnectionState("connected");
+    source.onopen = () => {
+      setConnectionState("connected");
+      setError((current) => current === "实时事件回放失败，正在尝试重新连接。" ? null : current);
+      // Reconcile the persisted snapshot after initial connect and every
+      // automatic EventSource reconnect, including intervals with no events.
+      void loadConversationData(conversationID).catch(() => undefined);
+    };
+    const handleStreamError = () => {
+      setError("实时事件回放失败，正在尝试重新连接。");
+      setConnectionState("reconnecting");
+    };
+    source.addEventListener("stream_error", handleStreamError);
     source.onerror = () => setConnectionState("reconnecting");
-    for (const name of eventNames) {
-      source.addEventListener(name, handleEvent as EventListener);
-    }
+    source.onmessage = handleEvent;
     return () => {
+      source.removeEventListener("stream_error", handleStreamError);
       source.close();
+      if (refreshTimerRef.current !== null) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
     };
   }, [conversationID, loadConversationData]);
 
@@ -237,22 +347,57 @@ export function AgentConsole() {
   const sendMessage = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
     const content = draft.trim();
-    if (!conversationID || !content || sending || isTurnActive) return;
+    const targetConversationID = conversationID;
+    if (!targetConversationID || !content || sending || isTurnActive) return;
     setSending(true);
     setError(null);
+    const pending = pendingSubmissionRef.current;
+    const submission = pending && pending.conversationID === targetConversationID && pending.content === content
+      ? pending
+      : { conversationID: targetConversationID, content, key: globalThis.crypto.randomUUID() };
+    pendingSubmissionRef.current = submission;
     try {
-      const result = await api.sendConsoleMessage(conversationID, content);
+      const result = await api.sendConsoleMessage(targetConversationID, content, submission.key);
+      if (pendingSubmissionRef.current?.key === submission.key) pendingSubmissionRef.current = null;
+      if (selectedConversationRef.current !== targetConversationID) return;
       setMessages((current) => [...current, result.message]);
       setTurns((current) => [...current, result.turn]);
       setDraft("");
-      setConversations((current) => current.map((item) => item.id === conversationID
+      setConversations((current) => current.map((item) => item.id === targetConversationID
         ? { ...item, last_message_at: new Date().toISOString() } : item));
-      const dispatches = await api.listConsoleAgents(conversationID, result.turn.id);
-      setAgents(dispatches);
+      const dispatches = await api.listConsoleAgents(targetConversationID, result.turn.id);
+      if (selectedConversationRef.current === targetConversationID) setAgents(dispatches);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "提交人工指令失败。");
     } finally {
       setSending(false);
+    }
+  };
+
+  const cancelCurrentRun = async () => {
+    const targetConversationID = conversationID;
+    const targetTurn = currentTurn;
+    if (!selectedProject || !targetConversationID || !targetTurn?.runtime_run_id || cancelling || !isTurnActive) return;
+    setCancelling(true);
+    setError(null);
+    try {
+      const run = await api.cancelRuntimeRun(
+        selectedProject.id,
+        targetTurn.runtime_run_id,
+        "Operator requested cancellation from the AI Agent Console.",
+      );
+      if (selectedConversationRef.current !== targetConversationID) return;
+      const turnStatus = run.status === "SUCCEEDED" ? "COMPLETED"
+        : run.status === "FAILED" || run.status === "BUDGET_EXHAUSTED" ? "FAILED"
+        : run.status === "CANCELLED" ? "CANCELLED" : "CANCELLING";
+      setTurns((current) => current.map((item) => item.id === targetTurn.id
+        ? { ...item, status: turnStatus, runtime_status: run.status }
+        : item));
+      await loadConversationData(targetConversationID);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "取消当前 Runtime 执行失败。");
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -356,11 +501,23 @@ export function AgentConsole() {
               <strong>{selectedConversation?.title ?? "选择或新建一个对话"}</strong>
               <span>{selectedProject?.name ?? "未选择项目"} · {selectedEngagement?.name ?? "未选择测试活动"}</span>
             </div>
-            {currentTurn && (
-              <span className={"agent-console-turn-status " + (isTurnActive ? "active" : "terminal")}>
-                {statusLabel(currentTurn.status)}
-              </span>
-            )}
+            <div className="agent-console-turn-controls">
+              {currentTurn && (
+                <span className={"agent-console-turn-status " + (isTurnActive ? "active" : "terminal")}>
+                  {statusLabel(currentTurn.status)}
+                </span>
+              )}
+              {isTurnActive && currentTurn?.runtime_run_id && (
+                <button
+                  type="button"
+                  className="agent-console-cancel-button"
+                  onClick={() => void cancelCurrentRun()}
+                  disabled={cancelling}
+                >
+                  {cancelling ? "正在取消…" : "停止执行"}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="agent-console-messages">
@@ -437,16 +594,54 @@ export function AgentConsole() {
             )}
           </section>
 
+          {currentTurn && Object.keys(currentPlanSummary).length > 0 && (
+            <section className="agent-console-execution-card">
+              <div className="agent-console-card-title">AI 当前计划</div>
+              <strong>{String(currentPlanSummary.plan_title ?? "执行计划")}</strong>
+              {typeof currentPlanSummary.objective === "string" && (
+                <p>{currentPlanSummary.objective as string}</p>
+              )}
+              {typeof currentPlanSummary.reasoning_summary === "string" && (
+                <small>{currentPlanSummary.reasoning_summary as string}</small>
+              )}
+              <small>
+                修订 #{String(currentPlanSummary.revision_number ?? "—")}
+                {" · "}
+                {String(currentPlanSummary.task_count ?? 0)} 个任务
+              </small>
+              {planCoverageGoals.length > 0 && (
+                <div>
+                  <small>计划覆盖目标</small>
+                  <ul>
+                    {planCoverageGoals.map((goal, index) => <li key={`${index}-${goal}`}>{goal}</li>)}
+                  </ul>
+                </div>
+              )}
+              {planBlockedQuestions.length > 0 && (
+                <div>
+                  <small>待澄清问题</small>
+                  <ul>
+                    {planBlockedQuestions.map((question, index) => <li key={`${index}-${question}`}>{question}</li>)}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="agent-console-agent-section">
             <div className="agent-console-card-title">Agent Dispatch</div>
             {latestAgentByName.length === 0 ? (
               <div className="agent-console-hint">Agent 尚未分派。</div>
             ) : latestAgentByName.map((agent) => (
-              <div className="agent-console-agent-row" key={agent.id}>
+              <div className="agent-console-agent-row" key={agent.id} style={{ paddingLeft: agent.depth > 0 ? `${agent.depth * 14}px` : undefined }}>
                 <div className="agent-console-agent-avatar">✳</div>
                 <div className="agent-console-agent-copy">
                   <strong>{agent.agent_name}</strong>
                   <span>{agent.assigned_objective}</span>
+                  <small>{agent.depth > 0 ? `第 ${agent.depth} 层专家 · 父 Agent ${agent.parent_agent_execution_id ?? "待启动"}` : "主 Agent"}</small>
+                  {agent.resumes_agent_execution_id && (
+                    <small>恢复自 Agent {agent.resumes_agent_execution_id}</small>
+                  )}
                 </div>
                 <span className="agent-console-agent-state">{statusLabel(agent.status)}</span>
               </div>
@@ -459,12 +654,13 @@ export function AgentConsole() {
               <div className="agent-console-hint">等待第一条执行事件…</div>
             ) : (
               <div className="agent-console-event-list">
-                {events.slice(-24).map((item) => (
+                {events.map((item) => (
                   <div className="agent-console-event-row" key={item.id}>
                     <span className="agent-console-event-dot" />
                     <div>
                       <strong>{eventLabel(item.event_type)}</strong>
                       <small>{formatTime(item.occurred_at)} · #{item.sequence}</small>
+                      {eventDetail(item) && <small>{eventDetail(item)}</small>}
                     </div>
                   </div>
                 ))}

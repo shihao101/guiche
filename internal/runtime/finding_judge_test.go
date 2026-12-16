@@ -160,7 +160,7 @@ func TestBuildFindingJudgeRequestSeparatesUntrustedEvidenceFromInstructions(t *t
 	if err != nil {
 		t.Fatalf("buildFindingJudgeRequest: %v", err)
 	}
-	if request.TaskProfile != "FINDING_JUDGMENT" || request.MaxOutputTokens != 4000 || len(request.Messages) != 2 {
+	if request.TaskProfile != "FINDING_JUDGMENT" || request.MaxOutputTokens != int(task.AgentBudget.MaxAnalysisOutputTokens) || len(request.Messages) != 2 {
 		t.Fatalf("unexpected Finding Judge request metadata: %+v", request)
 	}
 	system := request.Messages[0].Content

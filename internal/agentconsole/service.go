@@ -149,6 +149,12 @@ func (s *Service) SendMessage(
 	if err != nil {
 		return CreatedTurn{}, err
 	}
+	// A previous attempt may have persisted a terminal start failure before a
+	// Runtime Run existed. Replaying the same idempotency key returns that
+	// durable outcome; a fresh key is required to create a new Control Turn.
+	if turn.Status == "FAILED" && turn.RuntimeRunID == "" {
+		return CreatedTurn{Message: message, Turn: turn}, nil
+	}
 	run, err := s.runs.StartManualConsoleRun(ctx, userID, runtime.StartManualConsoleRunInput{
 		ControlTurnID: turn.ID,
 		Objective: message.Content,
@@ -160,7 +166,12 @@ func (s *Service) SendMessage(
 	}
 	turn.RuntimeRunID = run.ID
 	turn.RuntimeStatus = string(run.Status)
-	turn.Status = "PLANNING"
+	// StartManualConsoleRun advances a newly received Turn to PLANNING.
+	// For an idempotent retry, preserve the authoritative persisted lifecycle
+	// state instead of regressing RUNNING or a terminal Turn back to PLANNING.
+	if turn.Status == "RECEIVED" {
+		turn.Status = "PLANNING"
+	}
 	return CreatedTurn{
 		Message: message,
 		Turn: turn,

@@ -34,7 +34,6 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, userID, projectID str
 			)
 		  )
 		ORDER BY rr.created_at DESC, rr.id DESC
-		LIMIT 100
 	`, projectID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list visible Runtime Runs: %w", err)

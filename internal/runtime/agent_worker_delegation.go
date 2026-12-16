@@ -13,6 +13,11 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 )
 
+type agentDelegationCancellationRepository interface {
+	CancelAgentDelegation(context.Context, string, string, string, string) error
+	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
+}
+
 type agentDelegationRuntimeRepository interface {
 	ProposeAgentDelegation(context.Context, AgentDelegationProposal) (AgentDelegation, error)
 	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
@@ -24,6 +29,7 @@ type agentDelegationRuntimeRepository interface {
 	SendAgentMessage(context.Context, AgentMessageInput) (AgentMessage, error)
 	ReceiveAgentMessages(context.Context, string, string, string, string, int) ([]AgentMessage, error)
 	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
+	ExtendAgentMessageLease(context.Context, string, string, string, string, string, int64) error
 	NackAgentMessage(context.Context, string, string, string, string, string, int64, string, string) error
 }
 
@@ -89,15 +95,25 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 	if !ok {
 		return ErrAgentCollaborationInvalid
 	}
-	wanted := make(map[string]struct{}, len(delegationIDs))
-	for _, id := range delegationIDs { wanted[id] = struct{}{} }
+	maxDepth := int(task.Run.BudgetPolicy["AGENT_DEPTH"])
+	// Zero means no configured depth ceiling; positive values bound nested delegation traversal.
+	orderedWanted := expandAgentDelegationTree(delegationIDs, nil, maxDepth)
 	for {
 		items, err := repository.ListAgentDelegationsForParent(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
-		if err != nil { return fmt.Errorf("read specialist delegation status: %w", err) }
+		if err != nil {
+			return fmt.Errorf("read specialist delegation status: %w", err)
+		}
+		orderedWanted = expandAgentDelegationTree(orderedWanted, items, maxDepth)
+		wanted := make(map[string]struct{}, len(orderedWanted))
+		for _, id := range orderedWanted {
+			wanted[id] = struct{}{}
+		}
 		found := make(map[string]AgentDelegation, len(items))
 		pending := false
 		for _, item := range items {
-			if _, ok := wanted[item.ID]; !ok { continue }
+			if _, ok := wanted[item.ID]; !ok {
+				continue
+			}
 			found[item.ID] = item
 			switch item.Status {
 			case "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "REJECTED":
@@ -105,25 +121,20 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 				pending = true
 			}
 		}
+		// A requested delegation must remain visible under its parent Agent.
+		// Waiting for an ID that no longer exists cannot make progress and would
+		// otherwise occupy a worker until the Task timeout.
+		if missing := missingAgentDelegationIDs(orderedWanted, found); len(missing) > 0 {
+			return fmt.Errorf("requested Agent delegations are missing from parent state: %s", strings.Join(missing, ","))
+		}
 		if len(found) == len(wanted) && !pending {
-			for _, id := range delegationIDs {
+			for _, id := range orderedWanted {
 				appendDelegationResult(toolResults, blocked, found[id])
 			}
 			return nil
 		}
 		if err := ctx.Err(); err != nil {
-			// Parent cancellation must not orphan accepted/running specialists.
-			// Use a bounded cleanup context because the task context is already done.
-			for _, delegationID := range delegationIDs {
-				cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-				cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID,
-					delegationID, "Parent Agent execution was cancelled before delegated work completed.")
-				cleanupCancel()
-				if cancelErr != nil {
-					w.logger.Error("failed to cancel delegated Agent after parent cancellation",
-						"delegation_id", delegationID, "error", cancelErr)
-				}
-			}
+			w.cancelDelegatedAgentsAfterParentCancellation(repository, task, delegationIDs)
 			return err
 		}
 
@@ -134,13 +145,76 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 			w.logger.WarnContext(ctx, "delegated child execution returned an error",
 				"parent_task_id", lease.TaskID, "error", childErr)
 		}
-		if worked { continue }
-		timer := time.NewTimer(250 * time.Millisecond)
+		if worked {
+			continue
+		}
+		pollInterval := w.pollInterval
+		if pollInterval <= 0 {
+			pollInterval = time.Second
+		}
+		timer := time.NewTimer(pollInterval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+			w.cancelDelegatedAgentsAfterParentCancellation(repository, task, delegationIDs)
 			return ctx.Err()
 		case <-timer.C:
+		}
+	}
+}
+
+func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
+	repository agentDelegationCancellationRepository,
+	task AgentTaskContext,
+	delegationIDs []string,
+) {
+	// The task context is already cancelled; use one independent deadline for
+	// the complete fan-out so shutdown latency stays bounded regardless of the
+	// number of delegated specialists.
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cleanupCancel()
+	cancelReason := "Parent Agent execution was cancelled before delegated work completed."
+	cancelOne := func(delegationID string) {
+		if err := cleanupCtx.Err(); err != nil {
+			return
+		}
+		if cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID, delegationID, cancelReason);
+			cancelErr != nil && !errors.Is(cancelErr, ErrAgentMessageUnavailable) {
+			w.logger.Error("failed to cancel delegated Agent after parent cancellation",
+				"delegation_id", delegationID, "error", cancelErr)
+		}
+	}
+	for _, delegationID := range appendUnique(nil, delegationIDs...) {
+		cancelOne(delegationID)
+	}
+	// A nested proposal may have been committing while the first cancellation
+	// sweep was collecting descendants. Re-read the authoritative recursive
+	// tree after the parent Agent is stopped and cancel any late descendants.
+	for {
+		if err := cleanupCtx.Err(); err != nil {
+			w.logger.Warn("stopped delegated Agent cancellation after cleanup deadline",
+				"error", err)
+			return
+		}
+		items, err := repository.ListAgentDelegationsForParent(cleanupCtx, task.Run.ProjectID, task.Run.ID, task.AgentRunID)
+		if err != nil {
+			w.logger.Error("failed to re-read delegated Agent tree after cancellation",
+				"parent_agent_run_id", task.AgentRunID, "error", err)
+			return
+		}
+		activeIDs := make([]string, 0)
+		for _, item := range items {
+			switch item.Status {
+			case "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "REJECTED":
+			default:
+				activeIDs = appendUnique(activeIDs, item.ID)
+			}
+		}
+		if len(activeIDs) == 0 {
+			return
+		}
+		for _, delegationID := range activeIDs {
+			cancelOne(delegationID)
 		}
 	}
 }
@@ -205,8 +279,13 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 	messages := make([]AgentMessage,0)
 	seen := make(map[string]struct{})
 	for _, receiverAgentRunID := range lineage {
-		items, receiveErr := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, 20)
-		if receiveErr != nil { return nil, receiveErr }
+		items, receiveErr := repository.ReceiveAgentMessages(ctx, task.Run.ProjectID, task.Run.ID, receiverAgentRunID, lease.WorkerID, w.inboxMessageLimit)
+		if receiveErr != nil {
+			// Earlier lineage inboxes may already have been leased. Release those
+			// claims before returning so a partial read does not delay redelivery.
+			w.nackAgentMessagesWithTimeout(lease, task, messages, "AGENT_INBOX_PARTIAL_READ_FAILED", receiveErr.Error())
+			return messages, receiveErr
+		}
 		for _, message := range items {
 			if _, exists := seen[message.ID]; exists { continue }
 			seen[message.ID]=struct{}{}
@@ -216,11 +295,49 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 	return messages,nil
 }
 
+func (w *AgentTaskWorker) startAgentMessageLeaseRenewal(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) context.CancelFunc {
+	if len(messages) == 0 {
+		return func() {}
+	}
+	renewalCtx, cancel := context.WithCancel(ctx)
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewalCtx.Done():
+				return
+			case <-ticker.C:
+				repository, ok := w.repository.(agentDelegationRuntimeRepository)
+				if !ok {
+					return
+				}
+				for _, message := range messages {
+					if err := repository.ExtendAgentMessageLease(renewalCtx, task.Run.ProjectID, task.Run.ID,
+						message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration); err != nil &&
+						!errors.Is(err, ErrAgentMessageUnavailable) && renewalCtx.Err() == nil {
+						w.logger.WarnContext(renewalCtx, "failed to renew Agent inbox message lease",
+							"message_id", message.ID, "error", err)
+					}
+				}
+			}
+		}
+	}()
+	return cancel
+}
+
+func (w *AgentTaskWorker) nackAgentMessagesWithTimeout(lease TaskLease, task AgentTaskContext, messages []AgentMessage, code, summary string) {
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	w.nackAgentMessages(cleanupCtx, lease, task, messages, code, summary)
+}
+
 func (w *AgentTaskWorker) nackAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage, code, summary string) {
 	repository, ok := w.repository.(agentDelegationRuntimeRepository)
 	if !ok { return }
 	for _, message := range messages {
-		if err := repository.NackAgentMessage(ctx, task.Run.ProjectID, task.Run.ID, message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration, code, safeSummary(summary)); err != nil {
+		if err := repository.NackAgentMessage(ctx, task.Run.ProjectID, task.Run.ID, message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration, code, safeSummary(summary)); err != nil &&
+			!errors.Is(err, ErrAgentMessageUnavailable) {
 			w.logger.WarnContext(ctx, "failed to schedule Agent message retry", "message_id", message.ID, "error", err)
 		}
 	}
@@ -276,13 +393,15 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 			blocked = appendUnique(blocked,"Agent message delegation reference is not a valid identifier.")
 			continue
 		}
-		idempotencyKey := call.IdempotencyKey
-		if idempotencyKey == "" {
-			sum := sha256.Sum256([]byte(lease.AgentRunID+"|"+call.ReceiverAgentRunID+"|"+string(call.MessageType)+"|"+string(content)))
-			idempotencyKey = "agent-msg-"+hex.EncodeToString(sum[:])
-		}
 		contentSchema := call.ContentSchema
 		if contentSchema == "" { contentSchema = "agent_message_v1" }
+		idempotencyKey := call.IdempotencyKey
+		if idempotencyKey == "" {
+			idempotencyKey = agentMessageIdempotencyKey(
+				lease.AgentRunID, call.ReceiverAgentRunID, call.DelegationID,
+				call.MessageType, contentSchema, content, trustJSON,
+			)
+		}
 		input := AgentMessageInput{
 			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
 			SenderAgentRunID: lease.AgentRunID, ReceiverAgentRunID: call.ReceiverAgentRunID,
@@ -302,6 +421,17 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 	return blocked
 }
 
+
+func agentMessageIdempotencyKey(senderAgentRunID, receiverAgentRunID, delegationID string, messageType AgentMessageType, contentSchema string, content, trustClassification []byte) string {
+	// Match the persisted same-payload contract. Identical message bodies with
+	// a different delegation, schema or trust classification are distinct.
+	sum := sha256.Sum256([]byte(strings.Join([]string{
+		senderAgentRunID, receiverAgentRunID, delegationID, string(messageType),
+		contentSchema, string(content), string(trustClassification),
+	}, "\x00")))
+	return "agent-msg-" + hex.EncodeToString(sum[:])
+}
+
 func validAgentUUID(value string) bool {
 	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
 		return false
@@ -310,27 +440,167 @@ func validAgentUUID(value string) bool {
 	return err == nil
 }
 
-func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, item AgentDelegation) {
-	for _, existing := range *toolResults {
-		if existing.DelegationID == item.ID { return }
-	}
-	output, _ := json.Marshal(item.ResultSummary)
-	if item.Status == "COMPLETED" {
-		*toolResults = append(*toolResults, agentToolResult{
-			CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
-			TargetRefs: item.TargetRefs, Status: "COMPLETED", Output: output,
-		})
-		return
-	}
-	reason := fmt.Sprintf("Delegated Agent %s finished with status %s.", item.ChildRole, item.Status)
-	if item.ResultSummary != nil {
-		if summary, ok := item.ResultSummary["summary"].(string); ok && summary != "" {
-			reason += " " + safeSummary(summary)
+func expandAgentDelegationTree(rootIDs []string, items []AgentDelegation, maxDepth int) []string {
+	ordered := appendUnique(nil, rootIDs...)
+	depthByID := make(map[string]int, len(ordered)+len(items))
+	wanted := make(map[string]struct{}, len(ordered)+len(items))
+	itemByID := make(map[string]AgentDelegation, len(items))
+	for _, item := range items {
+		if item.ID != "" {
+			itemByID[item.ID] = item
 		}
 	}
-	*blocked = appendUnique(*blocked, reason)
-	*toolResults = append(*toolResults, agentToolResult{
+	for _, id := range ordered {
+		wanted[id] = struct{}{}
+		// Root IDs normally identify the first-level delegation. When the
+		// persisted row is available, retain its authoritative depth so a
+		// resumed subtree cannot exceed the global nesting limit.
+		depth := 1
+		if item, ok := itemByID[id]; ok && item.Depth > 0 {
+			depth = item.Depth
+		}
+		depthByID[id] = depth
+	}
+	for {
+		changed := false
+		for _, item := range items {
+			if item.ID == "" || item.ParentDelegationID == "" {
+				continue
+			}
+			parentDepth, parentIncluded := depthByID[item.ParentDelegationID]
+			if !parentIncluded || (maxDepth > 0 && parentDepth >= maxDepth) {
+				continue
+			}
+			if _, included := wanted[item.ID]; included {
+				continue
+			}
+			depth := parentDepth + 1
+			if item.Depth > 0 && item.Depth != depth {
+				// Do not follow inconsistent ancestry metadata from a stale or
+				// corrupt row; the persisted depth must agree with the parent.
+				continue
+			}
+			wanted[item.ID] = struct{}{}
+			depthByID[item.ID] = depth
+			ordered = append(ordered, item.ID)
+			changed = true
+		}
+		if !changed {
+			return ordered
+		}
+	}
+}
+
+func hasAgentDelegationOutcome(results []agentToolResult) bool {
+	for _, result := range results {
+		if result.CapabilityKey == "AGENT_DELEGATION" && result.DelegationID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasUsableAgentDelegationResults(results []agentToolResult) bool {
+	for _, result := range results {
+		if result.CapabilityKey == "AGENT_DELEGATION" &&
+			(result.Status == "COMPLETED" || len(result.EvidenceIDs) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, item AgentDelegation) {
+	if item.ID == "" {
+		return
+	}
+	output, _ := json.Marshal(item.ResultSummary)
+	result := agentToolResult{
 		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
-		TargetRefs: item.TargetRefs, Status: "BLOCKED", BlockedReason: reason, Output: output,
-	})
+		ParentDelegationID: item.ParentDelegationID,
+		ParentAgentRunID: item.ParentAgentRunID,
+		ChildAgentRunID: item.ChildAgentRunID,
+		ChildTaskID: item.ChildTaskID,
+		AgentRole: item.ChildRole,
+		TargetRefs: append([]string(nil), item.TargetRefs...),
+		Status: item.Status, Output: output,
+		EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
+	}
+	if item.Status != "COMPLETED" {
+		reason := fmt.Sprintf("Delegated Agent %s finished with status %s.", item.ChildRole, item.Status)
+		if item.ResultSummary != nil {
+			if summary, ok := item.ResultSummary["summary"].(string); ok && summary != "" {
+				reason += " " + safeSummary(summary)
+			}
+		}
+		// Keep failure context structured so the parent AI can decide whether
+		// partial Evidence is sufficient instead of forcing a PARTIAL outcome.
+		result.BlockedReason = reason
+	}
+	// A checkpoint may contain an earlier non-terminal/failed snapshot for
+	// this delegation. Replace it with the authoritative latest database
+	// result; otherwise a resumed child that later succeeds remains invisible
+	// to the parent planner. Replaying the same terminal row is idempotent.
+	for index := range *toolResults {
+		if (*toolResults)[index].DelegationID == item.ID {
+			(*toolResults)[index] = result
+			return
+		}
+	}
+	*toolResults = append(*toolResults, result)
+}
+
+
+// missingAgentDelegationIDs returns requested IDs absent from the authoritative
+// parent delegation listing. The returned order follows the request for stable
+// diagnostics and deterministic tests.
+func missingAgentDelegationIDs(requested []string, found map[string]AgentDelegation) []string {
+	missing := make([]string, 0)
+	seen := make(map[string]struct{}, len(requested))
+	for _, id := range requested {
+		if id == "" {
+			continue
+		}
+		if _, duplicate := seen[id]; duplicate {
+			continue
+		}
+		seen[id] = struct{}{}
+		if _, exists := found[id]; !exists {
+			missing = append(missing, id)
+		}
+	}
+	return missing
+}
+
+
+// delegationResultEvidenceIDs extracts persisted child Evidence references.
+// It never trusts or copies Evidence content from the delegation summary.
+func delegationResultEvidenceIDs(summary map[string]any) []string {
+	raw, ok := summary["evidence_ids"]
+	if !ok {
+		return nil
+	}
+	values, ok := raw.([]any)
+	if !ok {
+		stringValues, valid := raw.([]string)
+		if !valid {
+			return nil
+		}
+		values = make([]any, len(stringValues))
+		for index, value := range stringValues {
+			values[index] = value
+		}
+	}
+	ids := make([]string, 0, len(values))
+	for _, value := range values {
+		id, valid := value.(string)
+		if !valid {
+			continue
+		}
+		id = strings.TrimSpace(id)
+		if id != "" {
+			ids = appendUnique(ids, id)
+		}
+	}
+	return ids
 }

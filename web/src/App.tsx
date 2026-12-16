@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { ProjectWorkspace } from "./projects/ProjectWorkspace";
@@ -8,11 +8,12 @@ import { AgentConsole } from "./agent-console/AgentConsole";
 import { WorkerFleetPanel } from "./admin/WorkerFleetPanel";
 import { ToolCapabilityCatalog } from "./admin/ToolCapabilityCatalog";
 import { SkillManager } from "./admin/SkillManager";
+import { MemoryManager } from "./memory/MemoryManager";
 
 const navigation = [
   { section: "工作空间", items: ["工作台", "项目空间", "AI 对话控制台"] },
   { section: "安全评估", items: ["资产中心", "测试任务", "Agent 运行", "漏洞与证据", "测试覆盖", "报告交付"] },
-  { section: "平台", items: ["技能管理", "工具与能力", "模型配置", "系统管理"] }
+  { section: "平台", items: ["技能管理", "记忆管理", "工具与能力", "模型配置", "系统管理"] }
 ];
 
 function Icon({ name }: { name: string }) {
@@ -52,13 +53,30 @@ function workspaceViewFor(page: string): ProjectWorkspaceView {
 
 function Dashboard() {
   const { user, logout } = useAuth();
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return window.localStorage.getItem("guiche-theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("guiche-theme", theme);
+    } catch {
+      // Theme persistence is a convenience; a restricted storage context must
+      // not prevent the authenticated workspace from rendering.
+    }
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [commandDraft, setCommandDraft] = useState("");
   const [activePage, setActivePage] = useState("工作台");
 
   return (
-    <div className={`app-shell theme-${theme}`}>
+    <div className={`app-shell theme-${theme} ${workspaceOpen ? "workspace-visible" : "workspace-collapsed"}`}>
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">鬼</div>
@@ -96,9 +114,9 @@ function Dashboard() {
         <div className="sidebar-bottom">
           <div className="connection-state">
             <span className="state-dot state-dot-muted" />
-            <span>PostgreSQL 认证服务已连接</span>
+            <span>已登录 · 会话有效</span>
           </div>
-          <div className="sidebar-version">GUICHE V1.0 · DEVELOPMENT</div>
+          <div className="sidebar-version">GUICHE · DEVELOPMENT</div>
         </div>
       </aside>
 
@@ -113,7 +131,7 @@ function Dashboard() {
             </div>
           </div>
           <div className="topbar-actions">
-            <span className="environment-pill"><span className="state-dot" />认证已连接</span>
+            <span className="environment-pill"><span className="state-dot" />会话有效</span>
             <button
               className="icon-button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -130,9 +148,11 @@ function Dashboard() {
           {activePage === "模型配置" ? (
             <ModelProviderSettings />
           ) : activePage === "AI 对话控制台" ? (
-            <AgentConsole />
+            <AgentConsole initialDraft={commandDraft} onInitialDraftConsumed={() => setCommandDraft("")} />
           ) : activePage === "技能管理" ? (
             <SkillManager />
+          ) : activePage === "记忆管理" ? (
+            <MemoryManager />
           ) : activePage === "系统管理" ? (
             <WorkerFleetPanel />
           ) : activePage === "工具与能力" ? (
@@ -140,7 +160,7 @@ function Dashboard() {
           ) : (
             <>
           <section className="welcome-block">
-            <div className="eyebrow"><span className="eyebrow-line" /> AI AUTONOMOUS SECURITY OPERATIONS</div>
+            <div className="eyebrow"><span className="eyebrow-line" /> AI 自主安全评估</div>
             <div className="welcome-heading-row">
               <div>
                 <h1>{activePage === "工作台" ? "AI 安全指挥中心" : activePage}</h1>
@@ -155,7 +175,7 @@ function Dashboard() {
           <section className="content-section">
             <div className="section-heading">
               <div>
-                <div className="section-kicker">PROJECT OPERATIONS</div>
+                <div className="section-kicker">项目运行</div>
                 <h2>{activePage === "工作台" ? "项目空间与安全评估" : activePage}</h2>
               </div>
               <span className="subtle-label">主目录 · 子项目</span>
@@ -166,27 +186,40 @@ function Dashboard() {
             </>
           )}
           <footer className="page-footer">
-            <span>鬼車 V1.0 · AI 主导决策 · Go 强制执行边界</span>
-            <span>开发初始化界面，不代表业务能力已验收</span>
+            <span>AI 主导决策 · Agent 执行 · LLM 证据判定</span>
+            <span>授权范围内的自主安全评估与证据管理</span>
           </footer>
         </div>
 
         {activePage !== "AI 对话控制台" && (
-          <div className="command-dock command-dock-entry">
+          <form className="command-dock command-dock-entry" onSubmit={(event) => {
+            event.preventDefault();
+            if (commandDraft.trim()) setActivePage("AI 对话控制台");
+          }}>
             <div className="command-dock-header">
               <span className="command-ai-mark">✳</span>
-              <strong>需要指挥 AI Agent？</strong>
-              <span>人工指令驱动 · 不会自动创建独立测试任务</span>
+              <strong>AI 指令</strong>
+              <span>人工消息驱动 · 不会自动创建独立测试任务</span>
             </div>
-            <button className="send-button" type="button" onClick={() => setActivePage("AI 对话控制台")}>打开 Agent 对话控制台 <span>↗</span></button>
-          </div>
+            <textarea
+              aria-label="工作台 AI 指令"
+              rows={2}
+              value={commandDraft}
+              onChange={(event) => setCommandDraft(event.target.value)}
+              placeholder="描述你希望 AI 调查的问题、目标或下一步工作…"
+            />
+            <div className="command-dock-footer">
+              <span>提交后进入对话控制台，由 AI 理解指令并决定是否开展工作。</span>
+              <button className="send-button" type="submit" disabled={!commandDraft.trim()}>进入对话控制台 <span>↗</span></button>
+            </div>
+          </form>
         )}
       </main>
 
       <aside className={`workspace-panel ${workspaceOpen ? "workspace-open" : ""}`}>
         <div className="workspace-panel-header">
           <div>
-            <div className="section-kicker">PROJECT WORKSPACE</div>
+            <div className="section-kicker">项目工作区</div>
             <h2>项目工作区快捷入口</h2>
           </div>
           <button className="icon-button workspace-close" onClick={() => setWorkspaceOpen(false)} aria-label="关闭项目工作区">×</button>

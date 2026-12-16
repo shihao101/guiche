@@ -27,8 +27,6 @@ var (
 	ErrEvidenceIntegrity  = errors.New("evidence file failed integrity verification")
 )
 
-const MaxEvidenceBytes = 16 << 20
-
 var evidenceFilePattern = regexp.MustCompile(`^evidence/[0-9a-f-]{36}\.blob$`)
 
 type PostgresRepository struct {
@@ -46,8 +44,7 @@ func (r *PostgresRepository) Save(ctx context.Context, input SaveInput) (Record,
 	input.Title = strings.TrimSpace(input.Title)
 	input.Summary = strings.TrimSpace(input.Summary)
 	input.SourceType = strings.ToUpper(strings.TrimSpace(input.SourceType))
-	if input.ProjectID == "" || input.Title == "" || len(input.Title) > 240 ||
-		len(input.Summary) > 5000 || len(input.Content) == 0 || len(input.Content) > MaxEvidenceBytes {
+	if input.ProjectID == "" || input.Title == "" || len(input.Content) == 0 {
 		return Record{}, ErrInvalidEvidence
 	}
 	if input.SourceType == "" {
@@ -207,13 +204,11 @@ func (r *PostgresRepository) ListForTask(ctx context.Context, projectID, taskID 
 	if projectID == "" || taskID == "" {
 		return nil, ErrInvalidEvidence
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 40
-	}
+	if limit < 0 { return nil, ErrInvalidEvidence }
 	rows, err := r.pool.Query(ctx, evidenceSelect+`
 		WHERE evidence.project_id = $1 AND evidence.task_id = $2
 		ORDER BY evidence.created_at DESC, evidence.id
-		LIMIT $3
+		LIMIT NULLIF($3, 0)
 	`, projectID, taskID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list task evidence: %w", err)
@@ -237,16 +232,14 @@ func (r *PostgresRepository) ListForEngagement(ctx context.Context, projectID, e
 	if projectID == "" || engagementID == "" {
 		return nil, ErrInvalidEvidence
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 60
-	}
+	if limit < 0 { return nil, ErrInvalidEvidence }
 	rows, err := r.pool.Query(ctx, evidenceSelect+`
 		WHERE evidence.project_id = $1
 		  AND evidence.engagement_id = $2
 		  AND evidence.integrity_state = 'VALID'
 		  AND evidence.redaction_state IN ('NOT_REQUIRED', 'REDACTED')
 		ORDER BY evidence.created_at DESC, evidence.id
-		LIMIT $3
+		LIMIT NULLIF($3, 0)
 	`, projectID, engagementID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Engagement evidence: %w", err)

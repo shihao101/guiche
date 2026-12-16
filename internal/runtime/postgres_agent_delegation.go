@@ -68,6 +68,13 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if parentStatus != "RUNNING" || taskStatus != "RUNNING" || runStatus != "RUNNING" {
 		return AgentDelegation{}, ErrAgentMessageUnavailable
 	}
+	var sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(source_control_turn_id::text, '')
+		FROM runtime_runs WHERE id=$1 AND project_id=$2
+	`, input.RuntimeRunID, input.ProjectID).Scan(&sourceControlTurnID); err != nil {
+		return AgentDelegation{}, fmt.Errorf("load Manual Console Turn for delegation proposal: %w", err)
+	}
 	var parentCapabilities, parentTargets []string
 	if err := json.Unmarshal(parentCapabilitiesJSON, &parentCapabilities); err != nil {
 		return AgentDelegation{}, fmt.Errorf("decode parent Agent capabilities: %w", err)
@@ -104,18 +111,33 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	var parentDepth int
 	var roleCycle bool
 	err = tx.QueryRow(ctx, `
-		WITH RECURSIVE ancestry AS (
-			SELECT id,parent_delegation_id,depth,child_role
-			FROM agent_delegations
-			WHERE child_agent_run_id IN ($1,(SELECT resumes_agent_run_id FROM agent_runs WHERE id=$1 AND runtime_run_id=$2 AND project_id=$3)) AND runtime_run_id=$2 AND project_id=$3
+		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,path) AS (
+			SELECT id,resumes_agent_run_id,ARRAY[id]
+			FROM agent_runs
+			WHERE id=$1 AND runtime_run_id=$2 AND project_id=$3
 			UNION ALL
-			SELECT parent.id,parent.parent_delegation_id,parent.depth,parent.child_role
+			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.path || previous.id
+			FROM agent_runs previous
+			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
+			WHERE previous.runtime_run_id=$2 AND previous.project_id=$3
+			  AND NOT previous.id=ANY(parent_lineage.path)
+		),
+		ancestry(id,parent_delegation_id,depth,child_role,path) AS (
+			SELECT id,parent_delegation_id,depth,child_role,ARRAY[id]
+			FROM agent_delegations
+			WHERE child_agent_run_id IN (SELECT id FROM parent_lineage)
+			  AND runtime_run_id=$2 AND project_id=$3
+			UNION ALL
+			SELECT parent.id,parent.parent_delegation_id,parent.depth,parent.child_role,child.path || parent.id
 			FROM agent_delegations parent
 			JOIN ancestry child ON parent.id=child.parent_delegation_id
 			WHERE parent.runtime_run_id=$2 AND parent.project_id=$3
+			  AND NOT parent.id=ANY(child.path)
 		)
 		SELECT COALESCE((SELECT id::text FROM agent_delegations
-			WHERE child_agent_run_id=$1 AND runtime_run_id=$2 AND project_id=$3),''),
+			WHERE child_agent_run_id IN (SELECT id FROM parent_lineage)
+			  AND runtime_run_id=$2 AND project_id=$3
+			ORDER BY created_at DESC,id DESC LIMIT 1),''),
 		       COALESCE(MAX(depth),0),
 		       COALESCE(BOOL_OR(child_role=$4),FALSE)
 		FROM ancestry
@@ -132,7 +154,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		return AgentDelegation{}, ErrAgentDelegationCycle
 	}
 	depth := parentDepth + 1
-	if depth > maxAgentDelegationDepth {
+	if maxDepth := int(r.defaultRunBudget["AGENT_DEPTH"]); maxDepth > 0 && depth > maxDepth {
 		return AgentDelegation{}, ErrAgentDelegationDepth
 	}
 	if input.ParentDelegationID == "" && parentDelegationID != "" {
@@ -154,12 +176,13 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 
 	var maxDuration, maxIterations, maxToolCalls, maxModelCalls int64
 	var maxRetries, maxConcurrency int64
-	var maxOutputBytes int64
+	var maxOutputBytes, maxCPUMillis, maxMemoryBytes, maxDiskBytes int64
 	var usedIterations, usedToolCalls, usedModelCalls, usedOutputBytes int64
 	var attemptCount int64
 	err = tx.QueryRow(ctx, `
 		SELECT budget.max_duration_seconds,budget.max_iterations,budget.max_tool_calls,
 		       budget.max_model_calls,budget.max_retries,budget.max_concurrency,budget.max_output_bytes,
+		       budget.max_cpu_millis,budget.max_memory_bytes,budget.max_disk_bytes,
 		       budget.used_iterations,budget.used_tool_calls,budget.used_model_calls,
 		       budget.used_output_bytes,task.attempt_count
 		FROM task_budgets budget
@@ -168,7 +191,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		FOR UPDATE OF budget,task
 	`, input.ParentTaskID, input.ProjectID).Scan(
 		&maxDuration, &maxIterations, &maxToolCalls, &maxModelCalls,
-		&maxRetries, &maxConcurrency, &maxOutputBytes,
+		&maxRetries, &maxConcurrency, &maxOutputBytes, &maxCPUMillis, &maxMemoryBytes, &maxDiskBytes,
 		&usedIterations, &usedToolCalls, &usedModelCalls, &usedOutputBytes, &attemptCount,
 	)
 	if err != nil {
@@ -176,6 +199,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	}
 	var reservedDuration, reservedIterations, reservedToolCalls, reservedModelCalls int64
 	var reservedRetries, reservedConcurrency, reservedOutputBytes int64
+	var reservedCPUMillis, reservedMemoryBytes, reservedDiskBytes int64
 	err = tx.QueryRow(ctx, `
 		SELECT
 		  COALESCE(SUM((proposed_budget->>'max_duration_seconds')::bigint),0),
@@ -184,13 +208,17 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		  COALESCE(SUM((proposed_budget->>'max_model_calls')::bigint),0),
 		  COALESCE(SUM((proposed_budget->>'max_retries')::bigint),0),
 		  COALESCE(SUM((proposed_budget->>'max_concurrency')::bigint),0),
-		  COALESCE(SUM((proposed_budget->>'max_output_bytes')::bigint),0)
+		  COALESCE(SUM((proposed_budget->>'max_output_bytes')::bigint),0),
+		  COALESCE(SUM((proposed_budget->>'max_cpu_millis')::bigint),0),
+		  COALESCE(SUM((proposed_budget->>'max_memory_bytes')::bigint),0),
+		  COALESCE(SUM((proposed_budget->>'max_disk_bytes')::bigint),0)
 		FROM agent_delegations
 		WHERE parent_agent_run_id=$1 AND project_id=$2 AND runtime_run_id=$3
 		  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
 	`, input.ParentAgentRunID, input.ProjectID, input.RuntimeRunID).Scan(
 		&reservedDuration, &reservedIterations, &reservedToolCalls,
 		&reservedModelCalls, &reservedRetries, &reservedConcurrency, &reservedOutputBytes,
+		&reservedCPUMillis, &reservedMemoryBytes, &reservedDiskBytes,
 	)
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("load existing child budget reservations: %w", err)
@@ -202,19 +230,38 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if attemptCount > 1 {
 		retriesUsed = attemptCount - 1
 	}
-	remaining := map[string]int64{
-		"max_duration_seconds": maxDuration - elapsedSeconds - reservedDuration,
-		"max_iterations": maxIterations - usedIterations - reservedIterations,
-		"max_tool_calls": maxToolCalls - usedToolCalls - reservedToolCalls,
-		"max_model_calls": maxModelCalls - usedModelCalls - reservedModelCalls,
-		"max_retries": maxRetries - retriesUsed - reservedRetries,
-		"max_concurrency": maxConcurrency - reservedConcurrency,
-		"max_output_bytes": maxOutputBytes - usedOutputBytes - reservedOutputBytes,
-	}
-	for key, requested := range input.ProposedBudget {
-		if requested > remaining[key] {
-			return AgentDelegation{}, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, requested, remaining[key])
+	remainingFor := func(maximum, used, reserved int64) int64 {
+		if maximum <= 0 {
+			return 0
 		}
+		return maximum - used - reserved
+	}
+	remaining := map[string]int64{
+		"max_duration_seconds": remainingFor(maxDuration, elapsedSeconds, reservedDuration),
+		"max_iterations": remainingFor(maxIterations, usedIterations, reservedIterations),
+		"max_tool_calls": remainingFor(maxToolCalls, usedToolCalls, reservedToolCalls),
+		"max_model_calls": remainingFor(maxModelCalls, usedModelCalls, reservedModelCalls),
+		"max_retries": remainingFor(maxRetries, retriesUsed, reservedRetries),
+		"max_concurrency": remainingFor(maxConcurrency, 0, reservedConcurrency),
+		"max_output_bytes": remainingFor(maxOutputBytes, usedOutputBytes, reservedOutputBytes),
+		"max_cpu_millis": remainingFor(maxCPUMillis, 0, reservedCPUMillis),
+		"max_memory_bytes": remainingFor(maxMemoryBytes, 0, reservedMemoryBytes),
+		"max_disk_bytes": remainingFor(maxDiskBytes, 0, reservedDiskBytes),
+	}
+parentMaximum := map[string]int64{
+		"max_duration_seconds": maxDuration, "max_iterations": maxIterations,
+		"max_tool_calls": maxToolCalls, "max_model_calls": maxModelCalls,
+		"max_retries": maxRetries, "max_concurrency": maxConcurrency,
+		"max_output_bytes": maxOutputBytes, "max_cpu_millis": maxCPUMillis,
+		"max_memory_bytes": maxMemoryBytes, "max_disk_bytes": maxDiskBytes,
+	}
+	input.ProposedBudget, err = normalizeAgentDelegationBudget(input.ProposedBudget, parentMaximum, remaining)
+	if err != nil {
+		return AgentDelegation{}, err
+	}
+	budgetJSON, err = json.Marshal(input.ProposedBudget)
+	if err != nil {
+		return AgentDelegation{}, fmt.Errorf("encode normalized Agent delegation budget: %w", err)
 	}
 
 	if len(input.DependencyTaskIDs) > 0 {
@@ -267,11 +314,20 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("persist Agent delegation proposal: %w", err)
 	}
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"parent_agent_run_id": input.ParentAgentRunID,
+		"child_role": input.ChildRole,
+		"depth": depth,
+	}
 	if err := appendRuntimeEvent(ctx, tx, input.ProjectID, parentEngagementID, input.ParentTaskID,
-		"AGENT_DELEGATION_PROPOSED", "Agent 提出了一项受预算和授权范围约束的专业委派。",
-		map[string]any{"delegation_id": delegationID, "parent_agent_run_id": input.ParentAgentRunID,
-			"child_role": input.ChildRole, "depth": depth}); err != nil {
+		"AGENT_DELEGATION_PROPOSED", "Agent 提出了一项受预算和授权范围约束的专业委派。", eventPayload); err != nil {
 		return AgentDelegation{}, err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID, "AGENT_DELEGATION_PROPOSED", eventPayload); err != nil {
+			return AgentDelegation{}, fmt.Errorf("publish delegation proposal to Agent Console: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return AgentDelegation{}, fmt.Errorf("commit Agent delegation proposal: %w", err)
@@ -337,20 +393,21 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		FROM tasks task
 		JOIN agent_delegations delegation ON delegation.id=$1 AND delegation.project_id=task.project_id
 		JOIN agent_runs agent ON agent.id=COALESCE((
-			WITH RECURSIVE parent_lineage(id,depth) AS (
-				SELECT delegation.parent_agent_run_id,0
+			WITH RECURSIVE parent_lineage(id,path) AS (
+				SELECT delegation.parent_agent_run_id,ARRAY[delegation.parent_agent_run_id]
 				UNION ALL
-				SELECT resumed.id,parent_lineage.depth+1
+				SELECT resumed.id,parent_lineage.path || resumed.id
 				FROM agent_runs resumed
 				JOIN parent_lineage ON resumed.resumes_agent_run_id=parent_lineage.id
 				WHERE resumed.task_id=task.id AND resumed.project_id=task.project_id
-				  AND resumed.runtime_run_id=task.runtime_run_id AND parent_lineage.depth<8
+				  AND resumed.runtime_run_id=task.runtime_run_id
+				  AND NOT resumed.id=ANY(parent_lineage.path)
 			)
 			SELECT candidate.id
 			FROM parent_lineage
 			JOIN agent_runs candidate ON candidate.id=parent_lineage.id
 			WHERE candidate.status='RUNNING'
-			ORDER BY parent_lineage.depth DESC,candidate.created_at DESC
+			ORDER BY candidate.created_at DESC
 			LIMIT 1
 		),delegation.parent_agent_run_id) AND agent.task_id=task.id AND agent.project_id=task.project_id
 		JOIN runtime_runs run ON run.id=task.runtime_run_id AND run.project_id=task.project_id
@@ -365,6 +422,13 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	}
 	if parentTaskStatus != "RUNNING" || parentAgentStatus != "RUNNING" || runStatus != "RUNNING" {
 		return AgentDelegation{}, ErrAgentMessageUnavailable
+	}
+	var sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(source_control_turn_id::text, '')
+		FROM runtime_runs WHERE id=$1 AND project_id=$2
+	`, runtimeRunID, projectID).Scan(&sourceControlTurnID); err != nil {
+		return AgentDelegation{}, fmt.Errorf("load Manual Console Turn for delegation acceptance: %w", err)
 	}
 	var childProfileAvailable bool
 	if err := tx.QueryRow(ctx, `
@@ -425,7 +489,9 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		       (delegation.proposed_budget->>'max_retries')::integer,
 		       (delegation.proposed_budget->>'max_concurrency')::integer,
 		       (delegation.proposed_budget->>'max_output_bytes')::bigint,
-		       parent_budget.max_cpu_millis,parent_budget.max_memory_bytes,parent_budget.max_disk_bytes
+		       (delegation.proposed_budget->>'max_cpu_millis')::bigint,
+		       (delegation.proposed_budget->>'max_memory_bytes')::bigint,
+		       (delegation.proposed_budget->>'max_disk_bytes')::bigint
 		FROM agent_delegations delegation
 		JOIN task_budgets parent_budget ON parent_budget.task_id=delegation.parent_task_id
 			AND parent_budget.project_id=delegation.project_id
@@ -455,10 +521,19 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("accept Agent delegation: %w", err)
 	}
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"child_task_id": childTaskID,
+		"child_role": childRole,
+	}
 	if err := appendRuntimeEvent(ctx, tx, projectID, engagementID, parentTaskID,
-		"AGENT_DELEGATION_ACCEPTED", "Agent 委派已通过校验并创建子 Task。",
-		map[string]any{"delegation_id": delegationID, "child_task_id": childTaskID, "child_role": childRole}); err != nil {
+		"AGENT_DELEGATION_ACCEPTED", "Agent 委派已通过校验并创建子 Task。", eventPayload); err != nil {
 		return AgentDelegation{}, err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID, "AGENT_DELEGATION_ACCEPTED", eventPayload); err != nil {
+			return AgentDelegation{}, fmt.Errorf("publish delegation acceptance to Agent Console: %w", err)
+		}
 	}
 	item, err := getAgentDelegationByIDTx(ctx, tx, projectID, runtimeRunID, delegationID)
 	if err != nil {
@@ -475,16 +550,63 @@ func (r *PostgresRepository) RejectAgentDelegation(ctx context.Context, projectI
 	if projectID == "" || runtimeRunID == "" || delegationID == "" || len(reason) == 0 || len(reason) > 1200 {
 		return ErrAgentCollaborationInvalid
 	}
-	command, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Agent delegation rejection: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	var engagementID, sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT engagement_id::text,COALESCE(source_control_turn_id::text,'')
+		FROM runtime_runs
+		WHERE id=$1 AND project_id=$2
+		FOR UPDATE
+	`, runtimeRunID, projectID).Scan(&engagementID, &sourceControlTurnID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTaskNotFound
+		}
+		return fmt.Errorf("load Runtime Run for delegation rejection: %w", err)
+	}
+
+	var parentTaskID, childRole string
+	command, err := tx.Exec(ctx, `
 		UPDATE agent_delegations
-		SET status='REJECTED',error_code='DELEGATION_REJECTED',error_summary=$4,completed_at=NOW()
+		SET status='REJECTED',error_code='DELEGATION_REJECTED',
+		    error_summary=$4,completed_at=NOW(),reserved_budget='{}'::jsonb
 		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND status='PROPOSED'
-	`, delegationID, projectID, runtimeRunID, reason)
+	`, delegationID, projectID, runtimeRunID, safeSummary(reason))
 	if err != nil {
 		return fmt.Errorf("reject Agent delegation: %w", err)
 	}
 	if command.RowsAffected() != 1 {
 		return ErrAgentMessageUnavailable
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT parent_task_id::text,child_role
+		FROM agent_delegations
+		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
+	`, delegationID, projectID, runtimeRunID).Scan(&parentTaskID, &childRole); err != nil {
+		return fmt.Errorf("load rejected Agent delegation context: %w", err)
+	}
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"parent_task_id": parentTaskID,
+		"child_role": childRole,
+		"reason": safeSummary(reason),
+	}
+	if err := appendRuntimeEvent(ctx, tx, projectID, engagementID, parentTaskID,
+		"AGENT_DELEGATION_REJECTED", "父 Agent 或策略决策拒绝了该专家委派提案。", eventPayload); err != nil {
+		return err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"AGENT_DELEGATION_REJECTED", eventPayload); err != nil {
+			return fmt.Errorf("publish delegation rejection to Agent Console: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Agent delegation rejection: %w", err)
 	}
 	return nil
 }
@@ -500,6 +622,17 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	if err != nil { return fmt.Errorf("begin Agent delegation cancellation: %w", err) }
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	var sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(source_control_turn_id::text, '')
+		FROM runtime_runs
+		WHERE id=$1 AND project_id=$2
+		FOR UPDATE
+	`, runtimeRunID, projectID).Scan(&sourceControlTurnID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) { return ErrTaskNotFound }
+		return fmt.Errorf("load Runtime Run for delegation cancellation: %w", err)
+	}
+
 	var rootStatus string
 	if err := tx.QueryRow(ctx, `
 		SELECT status FROM agent_delegations
@@ -508,7 +641,12 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 		if errors.Is(err, pgx.ErrNoRows) { return ErrTaskNotFound }
 		return fmt.Errorf("lock Agent delegation for cancellation: %w", err)
 	}
-	if rootStatus == "CANCELLED" { return tx.Commit(ctx) }
+	if rootStatus == "CANCELLED" {
+		// The cancellation transaction updates the full descendant tree and
+		// publishes its events atomically. A replay after commit must not
+		// append a second cancellation event or rewrite terminal descendants.
+		return nil
+	}
 	if rootStatus == "COMPLETED" || rootStatus == "FAILED" || rootStatus == "BLOCKED" || rootStatus == "REJECTED" {
 		return ErrAgentMessageUnavailable
 	}
@@ -516,14 +654,15 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	type delegationNode struct { id, status, taskID string }
 	nodes := make([]delegationNode,0)
 	rows, err := tx.Query(ctx, `
-		WITH RECURSIVE descendants(id,parent_delegation_id,depth) AS (
-			SELECT id,parent_delegation_id,depth FROM agent_delegations
+		WITH RECURSIVE descendants(id,parent_delegation_id,depth,path) AS (
+			SELECT id,parent_delegation_id,depth,ARRAY[id] FROM agent_delegations
 			WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
 			UNION ALL
-			SELECT child.id,child.parent_delegation_id,child.depth
+			SELECT child.id,child.parent_delegation_id,child.depth,parent.path || child.id
 			FROM agent_delegations child
 			JOIN descendants parent ON child.parent_delegation_id=parent.id
 			WHERE child.project_id=$2 AND child.runtime_run_id=$3
+			  AND NOT child.id=ANY(parent.path)
 		)
 		SELECT delegation.id::text,delegation.status,COALESCE(delegation.child_task_id::text,'')
 		FROM agent_delegations delegation
@@ -545,6 +684,9 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	}
 	if err := rows.Err(); err != nil { rows.Close(); return err }
 	rows.Close()
+	if rootStatus == "CANCELLED" && len(activeTaskIDs) == 0 && len(activeDelegationIDs) == 0 {
+		return tx.Commit(ctx)
+	}
 
 	var engagementID string
 	if len(activeTaskIDs)>0 {
@@ -572,6 +714,18 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 			return fmt.Errorf("cancel delegated descendant Agent Runs: %w",err)
 		}
 		if _,err:=tx.Exec(ctx,`
+			UPDATE control_agent_dispatches dispatch
+			SET status='CANCELLED',completed_at=COALESCE(dispatch.completed_at,NOW())
+			FROM agent_runs agent
+			WHERE dispatch.agent_execution_id=agent.id
+			  AND dispatch.project_id=agent.project_id
+			  AND agent.task_id=ANY($1::uuid[])
+			  AND agent.project_id=$2 AND agent.runtime_run_id=$3
+			  AND dispatch.status IN ('CREATED','QUEUED','RUNNING')
+		`,activeTaskIDs,projectID,runtimeRunID);err!=nil {
+			return fmt.Errorf("cancel delegated descendant Control Agent Dispatches: %w",err)
+		}
+		if _,err:=tx.Exec(ctx,`
 			UPDATE tasks SET status='CANCELLED',
 			    result_summary=jsonb_build_object('error_code','DELEGATION_CANCELLED','summary',$3::text),
 			    completed_at=NOW(),updated_at=NOW()
@@ -596,21 +750,45 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	}
 	if len(activeDelegationIDs)>0 {
 		if _,err:=tx.Exec(ctx,`
-			UPDATE agent_delegations SET status='CANCELLED',
-			    result_summary=jsonb_build_object('status','CANCELLED','summary',$4::text),
+			UPDATE agent_delegations AS delegation
+			SET status='CANCELLED',
+			    result_summary=jsonb_build_object(
+			        'status','CANCELLED','summary',$4::text,
+			        'evidence_ids',COALESCE((
+			            SELECT jsonb_agg(child_evidence.id)
+			            FROM (
+			                SELECT evidence_record.id::text AS id
+			                FROM evidence evidence_record
+			                WHERE evidence_record.project_id=delegation.project_id
+			                  AND evidence_record.task_id=delegation.child_task_id
+			                ORDER BY evidence_record.collected_at,evidence_record.id
+			            ) child_evidence
+			        ),'[]'::jsonb)
+			    ),
 			    error_code='DELEGATION_CANCELLED',error_summary=$4,
 			    completed_at=NOW(),reserved_budget='{}'::jsonb
-			WHERE id=ANY($1::uuid[]) AND project_id=$2 AND runtime_run_id=$3
-			  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
+			WHERE delegation.id=ANY($1::uuid[]) AND delegation.project_id=$2 AND delegation.runtime_run_id=$3
+			  AND delegation.status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
 		`,activeDelegationIDs,projectID,runtimeRunID,reason);err!=nil {
 			return fmt.Errorf("persist descendant Agent delegation cancellations: %w",err)
 		}
 	}
 	rootTaskID:=""
 	for _,node:=range nodes { if node.id==delegationID { rootTaskID=node.taskID; break } }
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"cancelled_delegation_count": len(activeDelegationIDs),
+		"cancelled_task_count": len(activeTaskIDs),
+		"reason": safeSummary(reason),
+	}
 	if err:=appendRuntimeEvent(ctx,tx,projectID,engagementID,rootTaskID,
-		"AGENT_DELEGATION_CANCELLED","Agent 专家委派及其未完成的子执行树已取消。",
-		map[string]any{"delegation_id":delegationID,"cancelled_delegation_count":len(activeDelegationIDs),"cancelled_task_count":len(activeTaskIDs),"reason":safeSummary(reason)});err!=nil { return err }
+		"AGENT_DELEGATION_CANCELLED","Agent 专家委派及其未完成的子执行树已取消。",eventPayload);err!=nil { return err }
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"AGENT_DELEGATION_CANCELLED", eventPayload); err != nil {
+			return fmt.Errorf("publish delegation cancellation to Agent Console: %w", err)
+		}
+	}
 	if err:=tx.Commit(ctx);err!=nil { return fmt.Errorf("commit Agent delegation cancellation: %w",err) }
 	return nil
 }
@@ -622,19 +800,85 @@ func (r *PostgresRepository) CompleteAgentDelegation(ctx context.Context, projec
 		len(summary) > 4000 {
 		return ErrAgentCollaborationInvalid
 	}
-	next := status
-	command, err := r.pool.Exec(ctx, `
-		UPDATE agent_delegations
-		SET status=$1,result_summary=jsonb_build_object('status',$2,'summary',$3),
-		    completed_at=NOW(),reserved_budget='{}'::jsonb
-		WHERE project_id=$4 AND runtime_run_id=$5 AND child_task_id=$6
-		  AND status IN ('ACCEPTED','QUEUED','RUNNING')
-	`, next, status, summary, projectID, runtimeRunID, childTaskID)
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("complete Agent delegation: %w", err)
+		return fmt.Errorf("begin Agent delegation completion: %w", err)
 	}
-	if command.RowsAffected() > 1 {
-		return errors.New("multiple Agent delegations reference the same child Task")
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	var engagementID, sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT engagement_id::text,COALESCE(source_control_turn_id::text,'')
+		FROM runtime_runs
+		WHERE id=$1 AND project_id=$2
+		FOR UPDATE
+	`, runtimeRunID, projectID).Scan(&engagementID, &sourceControlTurnID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTaskNotFound
+		}
+		return fmt.Errorf("load Runtime Run for delegation completion: %w", err)
+	}
+
+	var delegationID, parentTaskID, childRole, currentStatus string
+	err = tx.QueryRow(ctx, `
+		SELECT id::text,parent_task_id::text,child_role,status
+		FROM agent_delegations
+		WHERE project_id=$1 AND runtime_run_id=$2 AND child_task_id=$3
+		FOR UPDATE
+	`, projectID, runtimeRunID, childTaskID).Scan(&delegationID, &parentTaskID, &childRole, &currentStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrAgentMessageUnavailable
+	}
+	if err != nil {
+		return fmt.Errorf("lock Agent delegation completion: %w", err)
+	}
+	if currentStatus == status {
+		return tx.Commit(ctx)
+	}
+	if currentStatus != "ACCEPTED" && currentStatus != "QUEUED" && currentStatus != "RUNNING" {
+		return ErrAgentMessageUnavailable
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE agent_delegations
+		SET status=$1,
+		    result_summary=jsonb_build_object(
+		        'status',$1::text,'summary',$2::text,
+		        'evidence_ids',COALESCE((
+		            SELECT jsonb_agg(child_evidence.id)
+		            FROM (
+		                SELECT evidence_record.id::text AS id
+		                FROM evidence evidence_record
+		                WHERE evidence_record.project_id=$3
+		                  AND evidence_record.task_id=$4
+		                ORDER BY evidence_record.collected_at,evidence_record.id
+		            ) child_evidence
+		        ),'[]'::jsonb)
+		    ),
+		    completed_at=NOW(),reserved_budget='{}'::jsonb
+		WHERE id=$5 AND project_id=$3 AND runtime_run_id=$6
+	`, status, safeSummary(summary), projectID, childTaskID, delegationID, runtimeRunID); err != nil {
+		return fmt.Errorf("persist Agent delegation completion: %w", err)
+	}
+	eventType := "AGENT_DELEGATION_" + status
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"child_task_id": childTaskID,
+		"parent_task_id": parentTaskID,
+		"child_role": childRole,
+		"status": status,
+		"summary": safeSummary(summary),
+	}
+	if err := appendRuntimeEvent(ctx, tx, projectID, engagementID, parentTaskID,
+		eventType, "专家 Agent 委派已结束："+safeSummary(summary), eventPayload); err != nil {
+		return err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID, eventType, eventPayload); err != nil {
+			return fmt.Errorf("publish Agent delegation completion to Console: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Agent delegation completion: %w", err)
 	}
 	return nil
 }

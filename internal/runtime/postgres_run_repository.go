@@ -16,6 +16,7 @@ var (
 	ErrRunNotFound               = errors.New("runtime run not found")
 	ErrRunNotAuthorized          = errors.New("runtime run is not authorized")
 	ErrRunNotReady               = errors.New("engagement is not ready for execution")
+	ErrRunNotActive              = errors.New("runtime run is already terminal or cannot be cancelled")
 	ErrAuthorizationLost         = errors.New("active authorization or included target scope is missing")
 	ErrRunLeaseLost              = errors.New("runtime run lease is expired or no longer owned by this worker")
 	ErrInvalidTransition         = errors.New("runtime run state transition is invalid")
@@ -28,13 +29,23 @@ var (
 
 type PostgresRepository struct {
 	pool *pgxpool.Pool
+	defaultAgentBudget map[string]int64
+	defaultRunBudget map[string]int64
 }
 
-func NewPostgresRepository(pool *pgxpool.Pool) (*PostgresRepository, error) {
+func NewPostgresRepository(pool *pgxpool.Pool, configuredDefaults ...map[string]int64) (*PostgresRepository, error) {
 	if pool == nil {
 		return nil, errors.New("runtime PostgreSQL pool is required")
 	}
-	return &PostgresRepository{pool: pool}, nil
+	defaults := make(map[string]int64)
+	if len(configuredDefaults) > 0 {
+		for key, value := range configuredDefaults[0] { defaults[key] = value }
+	}
+	runDefaults := defaultRunBudgets()
+	if len(configuredDefaults) > 1 {
+		for key, value := range configuredDefaults[1] { runDefaults[key] = value }
+	}
+	return &PostgresRepository{pool: pool, defaultAgentBudget: defaults, defaultRunBudget: runDefaults}, nil
 }
 
 func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, input StartRunInput) (RuntimeRun, error) {
@@ -71,7 +82,7 @@ func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, in
 		return RuntimeRun{}, err
 	}
 
-	budgets := defaultRunBudgets()
+	budgets := mergeRunBudgets(defaultRunBudgets(), r.defaultRunBudget)
 	budgetPolicy, _ := json.Marshal(budgets)
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -160,6 +171,12 @@ func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, in
 	}
 
 	for resource, maximum := range budgets {
+		if resource == "PLANNING_MODEL_TOKENS_PER_CALL" || resource == "PLANNING_OUTPUT_TOKENS" {
+			continue // Planner call settings are configuration, not cumulative Run counter resources.
+		}
+		if maximum <= 0 {
+			continue // Zero means no configured ceiling; counters are materialized as unbounded on first use.
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
 			VALUES ($1, $2, $3, $4)
@@ -228,19 +245,13 @@ func (r *PostgresRepository) GetRun(ctx context.Context, userID, projectID, runI
 	return item, nil
 }
 
-func defaultRunBudgets() map[string]int64 {
-	return map[string]int64{
-		"TOTAL_RUNTIME_SECONDS": 14400,
-		"MODEL_CALLS":           100,
-		"MODEL_TOKENS":          200000,
-		"TOOL_CALLS":            80,
-		"AGENT_COUNT":           12,
-		"AGENT_DEPTH":           2,
-		"REPLAN_COUNT":          3,
-		"RETRY_COUNT":           5,
-		"CONCURRENCY":           3,
-		"OUTPUT_BYTES":          52428800,
-	}
+func defaultRunBudgets() map[string]int64 { return make(map[string]int64) }
+
+func mergeRunBudgets(defaults, configured map[string]int64) map[string]int64 {
+	merged := make(map[string]int64, len(defaults)+len(configured))
+	for key, value := range defaults { merged[key] = value }
+	for key, value := range configured { merged[key] = value }
+	return merged
 }
 
 const runtimeRunSelect = `

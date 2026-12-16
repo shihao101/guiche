@@ -80,6 +80,7 @@ func TestUnixSocketExecutorRoundTripAndSocketPermissions(t *testing.T) {
 		TaskID: "44444444-4444-4444-8444-444444444444",
 		AgentRunID: "55555555-5555-4555-8555-555555555555",
 		ToolKey: "builtin.kali.nmap_tcp_fingerprint",
+		Ports: "80,443",
 		Target: "example.test",
 	}
 	result, err := client.Execute(context.Background(), input)
