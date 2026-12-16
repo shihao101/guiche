@@ -694,3 +694,14 @@
 - [x] Planner 指令明确：Capability 清单是可执行实现库存，不代表任意命令权限；应按 Task 域和目标选择能力，不混用无关领域能力。
 - [x] 新增纯逻辑测试，验证 Planner 模型上下文确实收到 Capability 对应 Tool 信息及领域选择指导。
 - [ ] 等待 PostgreSQL 18 / Go / Web / Python Actions 验证；本地构建和测试按要求未执行。
+
+
+## 2026-12-16 追加研发记录：父子 Agent 委派结果与 Evidence 回传
+
+- [x] 委派等待期间，如果父 Agent 请求的委派 ID 不再出现在权威父级委派列表中，立即返回状态错误，避免 Worker 无界轮询直至 Task 超时。
+- [x] 从已完成子 Agent 的持久化委派摘要中提取 Evidence ID；不复制、不信任摘要中的 Evidence 内容。
+- [x] 父 Agent 在正常委派完成后，从 Evidence Store 按项目重新读取子 Agent Evidence，并加入后续 Planner/Analysis 可见的 Evidence 上下文。
+- [x] 恢复执行时同时处理仍在运行和已提前完成的子 Agent；即使没有待等待的子 Agent，也会恢复已完成委派的 Evidence。
+- [x] 增加缺失委派 ID、Evidence ID 去重及异常摘要结构回归测试。
+- [x] 修复 Planner system prompt 对 Capability / Tool 实现库存及领域选择原则的指导缺失；此前 Run #1548/#1549 暴露的测试失败已在后续提交中修正。
+- [ ] 以最新分支 HEAD 的 GitHub Actions 为准，确认 Go、Python、PostgreSQL 18 和 Web/真实 API Browser E2E 完整矩阵；本地构建/测试未执行。
