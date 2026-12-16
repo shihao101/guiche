@@ -425,7 +425,7 @@ func TestAgentPlanPreservesAllDelegationOutcomesForDynamicReplanning(t *testing.
 		return values
 	}(), "\n")
 	if !strings.Contains(constraintText, "Review delegation_outcomes for every specialist terminal status") ||
-		!strings.Contains(constraintText, "At most 8 specialist delegation requests") {
+		!strings.Contains(constraintText, "do not apply a fixed per-round fanout ceiling") {
 		t.Fatal("Planner constraints do not explain complete specialist outcomes and per-round fanout")
 	}
 	outcomes, ok := payload["delegation_outcomes"].([]any)
@@ -441,8 +441,8 @@ func TestAgentPlanPreservesAllDelegationOutcomesForDynamicReplanning(t *testing.
 		t.Fatalf("partial Evidence reference missing from dedicated delegation outcomes: %#v", first["evidence_ids"])
 	}
 	prior, ok := payload["prior_tool_results"].([]any)
-	if !ok || len(prior) != 12 {
-		t.Fatalf("bounded general prior_tool_results count = %d, want 12", len(prior))
+	if !ok || len(prior) != 15 {
+		t.Fatalf("unconfigured general prior_tool_results count = %d, want all 15 results", len(prior))
 	}
 }
 
