@@ -61,6 +61,13 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 		return RuntimeRun{}, fmt.Errorf("lock Runtime Run for user cancellation: %w", err)
 	}
 	switch RunStatus(status) {
+	case RunCancelled:
+		// A retry after a lost cancellation response returns the committed
+		// terminal Run without duplicating cancellation events or audit rows.
+		if err := tx.Commit(ctx); err != nil {
+			return RuntimeRun{}, fmt.Errorf("commit idempotent Runtime Run cancellation lookup: %w", err)
+		}
+		return r.GetRun(ctx, userID, projectID, runID)
 	case RunCreated, RunQueued, RunInitializing, RunPlanning, RunRunning,
 		RunWaitingApproval, RunWaitingUser, RunPaused, RunCancelling:
 	default:
