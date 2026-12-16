@@ -325,6 +325,7 @@ func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, i
 		*toolResults = append(*toolResults, agentToolResult{
 			CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
 			TargetRefs: item.TargetRefs, Status: "COMPLETED", Output: output,
+			EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
 		})
 		return
 	}
@@ -361,4 +362,28 @@ func missingAgentDelegationIDs(requested []string, found map[string]AgentDelegat
 		}
 	}
 	return missing
+}
+
+
+// delegationResultEvidenceIDs extracts persisted child Evidence references.
+// It never trusts or copies Evidence content from the delegation summary.
+func delegationResultEvidenceIDs(summary map[string]any) []string {
+	raw, ok := summary["evidence_ids"]
+	if !ok {
+		return nil
+	}
+	values, ok := raw.([]any)
+	if !ok {
+		if strings, ok := raw.([]string); ok {
+			return appendUnique(nil, strings...)
+		}
+		return nil
+	}
+	ids := make([]string, 0, len(values))
+	for _, value := range values {
+		if id, ok := value.(string); ok && id != "" {
+			ids = appendUnique(ids, id)
+		}
+	}
+	return ids
 }

@@ -102,6 +102,7 @@ type agentToolResult struct {
 	BlockedReason string          `json:"blocked_reason,omitempty"`
 	Fingerprint string            `json:"fingerprint,omitempty"`
 	DelegationID string            `json:"delegation_id,omitempty"`
+	EvidenceIDs []string           `json:"evidence_ids,omitempty"`
 }
 
 func NewAgentTaskWorker(
@@ -421,6 +422,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			blocked = appendUnique(blocked, "Prior delegated Agent results could not be restored: "+safeSummary(err.Error()))
 		}
 		pendingDelegationIDs = nil
+		if err := w.loadDelegatedEvidence(ctx, taskContext.Run.ProjectID, toolResults, evidenceByID, &evidenceItems, &newEvidenceIDs, &blocked); err != nil {
+			return err
+		}
 	}
 	if taskContext.ResumeCheckpoint != nil {
 		if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", taskContext.ResumeCheckpoint.CurrentTurn, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
@@ -599,6 +603,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 					return err
 				}
 				blocked = appendUnique(blocked, "Delegated Agent results could not be collected: "+safeSummary(err.Error()))
+			}
+			if err := w.loadDelegatedEvidence(ctx, taskContext.Run.ProjectID, toolResults, evidenceByID, &evidenceItems, &newEvidenceIDs, &blocked); err != nil {
+				return err
 			}
 			pending := make([]string, 0, len(pendingDelegationIDs))
 			for _, id := range pendingDelegationIDs { if !containsString(delegationIDs, id) { pending = append(pending, id) } }
@@ -1349,4 +1356,41 @@ func safeSummary(value string) string {
 		value = value[:5000]
 	}
 	return value
+}
+
+
+// loadDelegatedEvidence makes completed specialist Evidence available to the
+// parent Agent's next planning and judgment rounds. Evidence Store remains the
+// source of record; delegation summaries contribute identifiers only.
+func (w *AgentTaskWorker) loadDelegatedEvidence(
+	ctx context.Context,
+	projectID string,
+	toolResults []agentToolResult,
+	evidenceByID map[string]evidence.Record,
+	evidenceItems *[]evidence.Record,
+	newEvidenceIDs *[]string,
+	blocked *[]string,
+) error {
+	for _, result := range toolResults {
+		if result.CapabilityKey != "AGENT_DELEGATION" {
+			continue
+		}
+		for _, evidenceID := range result.EvidenceIDs {
+			if evidenceID == "" {
+				continue
+			}
+			*newEvidenceIDs = appendUnique(*newEvidenceIDs, evidenceID)
+			if _, exists := evidenceByID[evidenceID]; exists {
+				continue
+			}
+			record, _, err := w.evidence.Read(ctx, projectID, evidenceID)
+			if err != nil {
+				*blocked = appendUnique(*blocked, "Specialist Evidence "+evidenceID+" could not be reloaded for parent Agent review: "+safeSummary(err.Error()))
+				continue
+			}
+			evidenceByID[record.ID] = record
+			*evidenceItems = append(*evidenceItems, record)
+		}
+	}
+	return nil
 }

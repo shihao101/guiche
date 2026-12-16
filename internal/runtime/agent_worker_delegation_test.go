@@ -25,3 +25,19 @@ func TestMissingAgentDelegationIDsReturnsEmptyWhenAllPresent(t *testing.T) {
 		t.Fatalf("missingAgentDelegationIDs() = %#v, want no missing IDs", got)
 	}
 }
+
+func TestDelegationResultEvidenceIDs(t *testing.T) {
+	got := delegationResultEvidenceIDs(map[string]any{
+		"evidence_ids": []any{"evidence-1", "evidence-2", "evidence-1", 42, ""},
+	})
+	want := []string{"evidence-1", "evidence-2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("delegationResultEvidenceIDs() = %#v, want %#v", got, want)
+	}
+}
+
+func TestDelegationResultEvidenceIDsRejectsUnexpectedShape(t *testing.T) {
+	if got := delegationResultEvidenceIDs(map[string]any{"evidence_ids": "evidence-1"}); len(got) != 0 {
+		t.Fatalf("delegationResultEvidenceIDs() = %#v, want no IDs", got)
+	}
+}
