@@ -148,14 +148,20 @@ func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
 	task AgentTaskContext,
 	delegationIDs []string,
 ) {
-	// The task context is already cancelled; use a bounded independent context
-	// so accepted/running specialists are not orphaned during parent shutdown.
-	for _, delegationID := range delegationIDs {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The task context is already cancelled; use one independent deadline for
+	// the complete fan-out so shutdown latency stays bounded regardless of the
+	// number of delegated specialists.
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cleanupCancel()
+	for _, delegationID := range appendUnique(nil, delegationIDs...) {
+		if err := cleanupCtx.Err(); err != nil {
+			w.logger.Warn("stopped delegated Agent cancellation after cleanup deadline",
+				"remaining_delegations", len(delegationIDs), "error", err)
+			return
+		}
 		cancelErr := repository.CancelAgentDelegation(cleanupCtx, task.Run.ProjectID, task.Run.ID,
 			delegationID, "Parent Agent execution was cancelled before delegated work completed.")
-		cleanupCancel()
-		if cancelErr != nil {
+		if cancelErr != nil && !errors.Is(cancelErr, ErrAgentMessageUnavailable) {
 			w.logger.Error("failed to cancel delegated Agent after parent cancellation",
 				"delegation_id", delegationID, "error", cancelErr)
 		}

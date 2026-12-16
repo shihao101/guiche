@@ -416,9 +416,14 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			}
 		}
 	}
+	var resumeDelegationWaitErr error
 	if len(pendingDelegationIDs) > 0 {
 		if err := w.waitForAgentDelegations(ctx, lease, taskContext, pendingDelegationIDs, &toolResults, &blocked); err != nil {
-			if ctx.Err() != nil { _ = w.repository.FailTask(context.Background(), lease, "AGENT_RESUME_DELEGATION_WAIT_FAILED", err.Error()); return err }
+			if ctx.Err() != nil {
+				_ = w.repository.FailTask(context.Background(), lease, "AGENT_RESUME_DELEGATION_WAIT_FAILED", err.Error())
+				return err
+			}
+			resumeDelegationWaitErr = err
 			blocked = appendUnique(blocked, "Prior delegated Agent results could not be restored: "+safeSummary(err.Error()))
 		} else {
 			pendingDelegationIDs = nil
@@ -431,10 +436,20 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			return err
 		}
 	}
-	if taskContext.ResumeCheckpoint != nil {
-		if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", taskContext.ResumeCheckpoint.CurrentTurn, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+	if taskContext.ResumeCheckpoint != nil || len(pendingDelegationIDs) > 0 {
+		decisionRound := startDecisionRound - 1
+		if taskContext.ResumeCheckpoint != nil {
+			decisionRound = taskContext.ResumeCheckpoint.CurrentTurn
+		}
+		if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
 			blocked = appendUnique(blocked, "Resumed Agent checkpoint could not be persisted: "+safeSummary(err.Error()))
 		}
+	}
+	if resumeDelegationWaitErr != nil {
+		if failErr := w.repository.FailTask(ctx, lease, "AGENT_DELEGATION_WAIT_FAILED", resumeDelegationWaitErr.Error()); failErr != nil {
+			return fmt.Errorf("defer parent Agent after unresolved delegation recovery failed: %w (persist retry: %v)", resumeDelegationWaitErr, failErr)
+		}
+		return resumeDelegationWaitErr
 	}
 
 	for decisionRound := startDecisionRound; decisionRound <= maxIterations; decisionRound++ {
@@ -624,6 +639,12 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			// can recover them instead of silently treating an incomplete wait as done.
 			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
 				blocked = appendUnique(blocked, "Delegation result checkpoint could not be persisted: "+safeSummary(err.Error()))
+			}
+			if waitErr != nil {
+				if failErr := w.repository.FailTask(ctx, lease, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error()); failErr != nil {
+					return fmt.Errorf("defer parent Agent after delegated-result collection failed: %w (persist retry: %v)", waitErr, failErr)
+				}
+				return waitErr
 			}
 		}
 		// Do not ACK incoming collaboration messages until capability execution

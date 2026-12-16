@@ -937,7 +937,7 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 
 func retryableTaskFailureCode(code string) bool {
 	switch code {
-	case "AGENT_MODEL_UNAVAILABLE", "AGENT_PLAN_MODEL_FAILED", "AGENT_ANALYSIS_MODEL_FAILED":
+	case "AGENT_MODEL_UNAVAILABLE", "AGENT_PLAN_MODEL_FAILED", "AGENT_ANALYSIS_MODEL_FAILED", "AGENT_DELEGATION_WAIT_FAILED":
 		return true
 	default:
 		return false
