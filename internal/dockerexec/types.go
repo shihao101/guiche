@@ -45,6 +45,8 @@ type ExecutionInput struct {
 	TimingTemplate     *int
 	MaxRetries         *int64
 	HostTimeoutSeconds int64
+	MaxDurationSeconds int64
+	MaxOutputBytes int64
 	Target            string
 	ResolvedIP        string
 }
