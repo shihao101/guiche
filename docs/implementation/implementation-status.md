@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：1303e590ccdd757f58c193f57cddd0d3dbd5f477
-最近一次 Actions 状态：Run #2244 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
+最近一次状态记录前分支 HEAD：5acad07a58272d079e469bd4525be51e787e66e9
+最近一次 Actions 状态：Run #2255 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
@@ -413,3 +413,5 @@
 - 更新 Ollama E2E Mock：兼容只有一个消息的合法请求，并按结构化 Agent Profile / 请求字段识别 Planner、Agent Decision 与 Evidence Analyst；允许零起始决策轮次。
 - Model Gateway Provider HTTP 错误现在包含经过脱敏和长度限制的响应摘要，便于定位模型供应商错误而不直接暴露常见凭据。
 - 当前 HEAD 的 Go、Web E2E 与 PostgreSQL 18 验证仍以最新 Actions 结果为准；未执行本地构建或测试。
+
+- PostgreSQL Runtime 集成测试同步更新：无 Operator 配置的 Planner Task 必须保持 `max_tool_calls=0`、`max_model_calls=0`；显式配置父 Task 预算时，委派子 Task 继承完整剩余额度，不再采用模型自行提议的更小正数作为隐式上限。
