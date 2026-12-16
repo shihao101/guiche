@@ -21,13 +21,13 @@ func appendControlTurnEventInTx(
 	if controlTurnID == "" || eventType == "" {
 		return errors.New("Control Turn ID and event type are required")
 	}
-	var conversationID, status string
+	var conversationID string
 	err := tx.QueryRow(ctx, `
-		SELECT conversation_id::text, status
+		SELECT conversation_id::text
 		FROM control_turns
 		WHERE id = $1
 		FOR UPDATE
-	`, controlTurnID).Scan(&conversationID, &status)
+	`, controlTurnID).Scan(&conversationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrAuthorizationLost
 	}
@@ -58,7 +58,6 @@ func appendControlTurnEventInTx(
 	if err != nil {
 		return fmt.Errorf("persist Control Turn event: %w", err)
 	}
-	_ = status
 	return nil
 }
 
