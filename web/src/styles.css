@@ -350,6 +350,10 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
 .capability-agent-guidance { margin-top:12px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--surface-muted,rgba(128,128,128,.05)); }
 .capability-agent-guidance summary { color:var(--accent); font-size:11px; cursor:pointer; }
 .capability-agent-guidance p { margin:9px 0 0; color:var(--faint); font-size:11px; line-height:1.7; overflow-wrap:anywhere; }
+.capability-agent-contract { margin-top:8px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; }
+.capability-agent-contract summary { color:var(--accent); font-size:11px; cursor:pointer; }
+.capability-agent-contract strong { display:block; margin-top:10px; color:var(--faint); font-size:10px; }
+.capability-agent-contract pre { max-height:220px; overflow:auto; margin:6px 0 0; padding:9px; border-radius:7px; background:var(--panel); color:var(--text); font:10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width:640px) {
   .capability-tool-binding { grid-template-columns:1fr; }
   .capability-tool-binding > span:first-child,.capability-tool-binding small,.handler-state { grid-column:1; grid-row:auto; text-align:left; }
