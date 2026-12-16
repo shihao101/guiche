@@ -160,7 +160,12 @@ func (s *Service) SendMessage(
 	}
 	turn.RuntimeRunID = run.ID
 	turn.RuntimeStatus = string(run.Status)
-	turn.Status = "PLANNING"
+	// StartManualConsoleRun advances a newly received Turn to PLANNING.
+	// For an idempotent retry, preserve the authoritative persisted lifecycle
+	// state instead of regressing RUNNING or a terminal Turn back to PLANNING.
+	if turn.Status == "RECEIVED" {
+		turn.Status = "PLANNING"
+	}
 	return CreatedTurn{
 		Message: message,
 		Turn: turn,
