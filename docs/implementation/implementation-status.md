@@ -638,3 +638,5 @@
 - 专家子 Agent 失败但父 Agent 仍可继续重规划时，追加 `AGENT_DELEGATION_FAILED`，使失败和部分结果进入人工控制台事件流，而不只存在于项目级 Runtime 事件。
 - Agent Console 时间线新增上述事件的中文说明；所有事件只在 Manual Console Turn 存在时追加，不影响普通 Runtime Run。
 - 本轮仅做源码静态检查并推送；未在本地构建或执行测试。
+
+- Agent Task 成功持久化 Evidence、LLM Finding Judge 结果和 Coverage 更新后，现在在同一事务向 Manual Console 追加 `AGENT_EVIDENCE_AND_FINDINGS_PERSISTED`，包含 Evidence 数、Finding 数、Coverage 更新数及 Agent 输出状态；避免人工控制台只看到 Agent 完成，却看不到证据与裁决数据已落库。
