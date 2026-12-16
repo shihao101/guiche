@@ -81,17 +81,11 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 
 	for key, requested := range proposal.BudgetDefaults {
 		baseLimit, exists := base.BudgetDefaults[key]
-		if !exists || requested < 0 || requested > baseLimit {
+		if !exists || requested < 0 || (baseLimit > 0 && (requested == 0 || requested > baseLimit)) {
 			return fmt.Errorf("%w: dynamic profile budget exceeds its base Definition", errInvalidAgentCreationProposal)
 		}
-		if key == "max_model_calls" && requested < 2 {
-			return fmt.Errorf("%w: the current Agent execution path requires one planning and one analysis call", errInvalidAgentCreationProposal)
-		}
-		if key == "max_duration_seconds" && requested == 0 {
-			return fmt.Errorf("%w: an Agent duration budget must be positive", errInvalidAgentCreationProposal)
-		}
-		if key == "max_output_bytes" && requested == 0 {
-			return fmt.Errorf("%w: an Agent output budget must be positive", errInvalidAgentCreationProposal)
+		if key == "max_model_calls" && requested > 0 && requested < 2 {
+			return fmt.Errorf("%w: the configured Agent model-call budget must allow planning and analysis", errInvalidAgentCreationProposal)
 		}
 	}
 	if len(proposal.BudgetDefaults) > len(base.BudgetDefaults) {
