@@ -64,7 +64,8 @@ function answer(system, user) {
       payload.agent_profile?.base_definition ||
       ""
     ).toUpperCase();
-    const isAPIEvidenceReviewer = taskRole === "API_EVIDENCE_REVIEWER";
+    const normalizedTaskRole = taskRole.replace(/[^A-Z0-9]/g, "");
+    const isAPIEvidenceReviewer = normalizedTaskRole === "APIEVIDENCEREVIEWER";
     console.log(JSON.stringify({
       event: "agent_decision",
       task_id: payload.task.id,
@@ -179,8 +180,8 @@ function answer(system, user) {
   if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.") ||
       (parsedUser.task && parsedUser.available_evidence && parsedUser.tool_results)) {
     const payload = JSON.parse(user);
-    const isDelegatedChild = Boolean(payload.task?.parent_task_id) ||
-      String(payload.agent_profile_name ?? "").toUpperCase() === "API_EVIDENCE_REVIEWER";
+    const profileName = String(payload.agent_profile_name ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const isDelegatedChild = Boolean(payload.task?.parent_task_id) || profileName === "APIEVIDENCEREVIEWER";
     if (!payload.task?.id || (!isDelegatedChild && (payload.coverage_test_cases ?? []).length < 2)) {
       throw new Error("Evidence Analyst context lacks Task or Coverage cases");
     }
