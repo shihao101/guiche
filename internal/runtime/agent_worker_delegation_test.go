@@ -255,14 +255,15 @@ func TestAppendDelegationResultPreservesCompletedPartialTaskOutputStatus(t *test
 }
 
 
-func TestExpandAgentDelegationTreeHonorsZeroConfiguredDepth(t *testing.T) {
+func TestExpandAgentDelegationTreeTreatsZeroDepthAsUnlimited(t *testing.T) {
 	items := []AgentDelegation{
 		{ID: "root", Depth: 1},
 		{ID: "child", ParentDelegationID: "root", Depth: 2},
 	}
 	got := expandAgentDelegationTree([]string{"root"}, items, 0)
-	if len(got) != 1 || got[0] != "root" {
-		t.Fatalf("zero-depth traversal = %v; want only the requested root", got)
+	want := []string{"root", "child"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("zero-depth traversal = %v; want all nested delegations %v", got, want)
 	}
 }
 
