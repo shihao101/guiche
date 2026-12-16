@@ -1077,18 +1077,16 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	cancelNoticeInput.Content = json.RawMessage(`{"summary":"pending message must expire when its sender subtree is cancelled","evidence_refs":[]}`)
 	cancelNotice, err := repository.SendAgentMessage(ctx, cancelNoticeInput)
 	if err != nil { t.Fatalf("create pending message for cancellation test: %v",err) }
-	partialEvidenceID, err := identity.NewUUID()
-	if err != nil { t.Fatal(err) }
-	if _, err := pool.Exec(ctx, `
-		INSERT INTO evidence (
-			id,project_id,engagement_id,task_id,source_type,source_ref,title,summary,
-			file_key,content_hash,content_type,size_bytes,redaction_state,integrity_state,collected_at
-		) VALUES ($1,$2,$3,$4,'AGENT_TOOL','integration-partial','Partial specialist evidence',
-		          'Evidence persisted before specialist cancellation.','integration/partial-evidence',
-		          repeat('a',64),'application/json',32,'NOT_REQUIRED','VALID',NOW())
-	`, partialEvidenceID, createdProject.ID, readyEngagement.ID, childLease.TaskID); err != nil {
+	partialEvidence, err := evidenceService.Save(ctx, evidence.SaveInput{
+		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID, TaskID: childLease.TaskID,
+		SourceType: "AGENT_TOOL", SourceRef: "integration://partial-specialist",
+		Title: "Partial specialist evidence", Summary: "Evidence persisted before specialist cancellation.",
+		ContentType: "application/json", Content: []byte(`{"partial":true,"source":"child-agent"}`),
+	})
+	if err != nil {
 		t.Fatalf("persist partial child Evidence before cancellation: %v", err)
 	}
+	partialEvidenceID := partialEvidence.ID
 	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
 		"Integration test verifies cascading cancellation and concurrency release."); err != nil {
 		t.Fatalf("cancel parent delegation and all active descendants: %v", err)
@@ -1574,18 +1572,16 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW()+INTERVAL '1 hour' WHERE id=$1", retryDelegation.ChildTaskID); err != nil {
 		t.Fatalf("keep retry-test child unclaimed until parent Runtime failure: %v", err)
 	}
-	retryPartialEvidenceID, err := identity.NewUUID()
-	if err != nil { t.Fatal(err) }
-	if _, err := pool.Exec(ctx, `
-		INSERT INTO evidence (
-			id,project_id,engagement_id,task_id,source_type,source_ref,title,summary,
-			file_key,content_hash,content_type,size_bytes,redaction_state,integrity_state,collected_at
-		) VALUES ($1,$2,$3,$4,'AGENT_TOOL','retry-partial','Retry partial evidence',
-		          'Evidence collected before parent Runtime abort.','integration/retry-partial-evidence',
-		          repeat('b',64),'application/json',32,'NOT_REQUIRED','VALID',NOW())
-	`, retryPartialEvidenceID, createdProject.ID, readyEngagement.ID, retryDelegation.ChildTaskID); err != nil {
+	retryPartialEvidence, err := evidenceService.Save(ctx, evidence.SaveInput{
+		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID, TaskID: retryDelegation.ChildTaskID,
+		SourceType: "AGENT_TOOL", SourceRef: "integration://retry-partial-specialist",
+		Title: "Retry partial evidence", Summary: "Evidence collected before parent Runtime abort.",
+		ContentType: "application/json", Content: []byte(`{"partial":true,"source":"retry-child-agent"}`),
+	})
+	if err != nil {
 		t.Fatalf("persist retry-test child partial Evidence: %v", err)
 	}
+	retryPartialEvidenceID := retryPartialEvidence.ID
 	if err := repository.FailTask(ctx, *retryLease1, "AGENT_MODEL_UNAVAILABLE", "temporary model provider connection failure"); err != nil {
 		t.Fatalf("schedule retry after transient model selection failure: %v", err)
 	}
