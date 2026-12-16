@@ -95,13 +95,15 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 	if !ok {
 		return ErrAgentCollaborationInvalid
 	}
-	orderedWanted := expandAgentDelegationTree(delegationIDs, nil)
+	maxDepth := int(task.Run.BudgetPolicy["AGENT_DEPTH"])
+	if maxDepth <= 0 { maxDepth = 1 }
+	orderedWanted := expandAgentDelegationTree(delegationIDs, nil, maxDepth)
 	for {
 		items, err := repository.ListAgentDelegationsForParent(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
 		if err != nil {
 			return fmt.Errorf("read specialist delegation status: %w", err)
 		}
-		orderedWanted = expandAgentDelegationTree(orderedWanted, items)
+		orderedWanted = expandAgentDelegationTree(orderedWanted, items, maxDepth)
 		wanted := make(map[string]struct{}, len(orderedWanted))
 		for _, id := range orderedWanted {
 			wanted[id] = struct{}{}
@@ -184,7 +186,9 @@ func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
 	// A nested proposal may have been committing while the first cancellation
 	// sweep was collecting descendants. Re-read the authoritative recursive
 	// tree after the parent Agent is stopped and cancel any late descendants.
-	for sweep := 0; sweep <= maxAgentDelegationDepth; sweep++ {
+	maxDepth := int(task.Run.BudgetPolicy["AGENT_DEPTH"])
+	if maxDepth <= 0 { maxDepth = 1 }
+	for sweep := 0; sweep <= maxDepth; sweep++ {
 		if err := cleanupCtx.Err(); err != nil {
 			w.logger.Warn("stopped delegated Agent cancellation after cleanup deadline",
 				"sweep", sweep, "error", err)
@@ -434,7 +438,7 @@ func validAgentUUID(value string) bool {
 	return err == nil
 }
 
-func expandAgentDelegationTree(rootIDs []string, items []AgentDelegation) []string {
+func expandAgentDelegationTree(rootIDs []string, items []AgentDelegation, maxDepth int) []string {
 	ordered := appendUnique(nil, rootIDs...)
 	depthByID := make(map[string]int, len(ordered)+len(items))
 	wanted := make(map[string]struct{}, len(ordered)+len(items))
@@ -462,7 +466,7 @@ func expandAgentDelegationTree(rootIDs []string, items []AgentDelegation) []stri
 				continue
 			}
 			parentDepth, parentIncluded := depthByID[item.ParentDelegationID]
-			if !parentIncluded || parentDepth >= maxAgentDelegationDepth {
+			if !parentIncluded || parentDepth >= maxDepth {
 				continue
 			}
 			if _, included := wanted[item.ID]; included {
