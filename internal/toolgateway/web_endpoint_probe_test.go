@@ -52,7 +52,7 @@ func TestWebSafeEndpointProbeUsesAISelectedMethodAndReturnsMetadataOnly(t *testi
 				headers.Set("Strict-Transport-Security", "max-age=31536000")
 				return &http.Response{
 					StatusCode: http.StatusNoContent, Header: headers,
-					Body: io.NopCloser(strings.NewReader(`{"secret":"response-value","profile":"private"}`)),
+					Body: io.NopCloser(strings.NewReader(`{"secret":"response-value","profile":"profile-secret-value"}`)),
 					Request: request,
 				}, nil
 			})}, nil
