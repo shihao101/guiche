@@ -136,6 +136,7 @@ func run(logger *slog.Logger) error {
 	toolPolicy := policy.NewEngine("policy-v1", nil)
 	toolService, err := toolgateway.NewService(pool, evidenceService, toolPolicy, builtinTools)
 	if err != nil { return err }
+	toolService.SetExecutionBudgetDefaults(cfg.ToolBudgetDefaults)
 	skillAdmin, err := skillruntime.NewAdmin(pool)
 	if err != nil { return err }
 	toolAdminSocket := strings.TrimSpace(os.Getenv("GQ_EXECUTOR_ADMIN_SOCKET"))
