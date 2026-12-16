@@ -67,6 +67,19 @@ func cancelRuntimeAgentTasksInTx(
 	if err != nil {
 		return fmt.Errorf("cancel Agent Runs during Runtime cancellation: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE control_agent_dispatches dispatch
+		SET status = 'CANCELLED',
+		    completed_at = COALESCE(dispatch.completed_at, NOW())
+		FROM agent_runs agent
+		WHERE dispatch.agent_execution_id = agent.id
+		  AND dispatch.project_id = agent.project_id
+		  AND agent.runtime_run_id = $1
+		  AND agent.project_id = $2
+		  AND dispatch.status IN ('CREATED', 'QUEUED', 'RUNNING')
+	`, runID, projectID); err != nil {
+		return fmt.Errorf("cancel Control Agent Dispatches with Runtime Run: %w", err)
+	}
 	var failedTaskFilter any
 	if failedTaskID != "" {
 		failedTaskFilter = failedTaskID
