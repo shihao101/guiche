@@ -38,7 +38,7 @@ func RunSupervisedWorker(ctx context.Context, repository WorkerLifecycleReposito
 	}
 	if config.LeaseSeconds == 0 { config.LeaseSeconds = 30 }
 	if config.LeaseSeconds < 1 { return errors.New("worker supervisor lease must be positive") }
-	if config.HeartbeatInterval <= 0 { config.HeartbeatInterval = time.Duration(config.LeaseSeconds)*time.Second/3 }
+	if config.HeartbeatInterval <= 0 { config.HeartbeatInterval = leaseHeartbeatInterval(config.LeaseSeconds) }
 	if config.HeartbeatInterval <= 0 { return errors.New("worker supervisor heartbeat interval must be positive") }
 	if config.RestartMinDelay <= 0 { config.RestartMinDelay = time.Second }
 	if config.RestartMaxDelay <= 0 { config.RestartMaxDelay = 30*time.Second }
