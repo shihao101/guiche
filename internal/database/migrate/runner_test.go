@@ -15,8 +15,8 @@ func TestLoadEmbeddedMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if len(loaded) != 56 {
-		t.Fatalf("migration count = %d, want 56", len(loaded))
+	if len(loaded) != 57 {
+		t.Fatalf("migration count = %d, want 57", len(loaded))
 	}
 	for i, migration := range loaded {
 		if migration.Version != expectedVersion(i+1) {
