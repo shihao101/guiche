@@ -566,3 +566,12 @@
 - Added PostgreSQL integration coverage for same-key/same-content replay, stable Message/Turn/Runtime Run identity, and same-key/different-content rejection. This coverage is committed but has not been executed locally, per the requested workflow.
 - The Web composer now retains the same idempotency key after a failed submission attempt when the conversation and instruction text are unchanged; changing either creates a fresh key. This makes the backend retry guarantee reachable from the actual UI instead of generating a new key on every click.
 - Start-failure compensation now marks a Control Turn failed only when no Runtime Run was committed for that Turn. A post-commit read/response error can no longer overwrite an already-created active Run with a false terminal failure; the integration test covers this late-error boundary.
+
+
+## Agent Console lifecycle consistency: event replay and cancellation
+
+- Added migration `000063_control_turn_conversation_event_sequence`. Existing Control Turn events are backfilled into a deterministic per-conversation sequence, protected by a unique constraint and replay index. A database trigger serializes event insertion per conversation and assigns the next monotonic sequence, while preserving the existing per-Turn `sequence_no`.
+- The existing SSE replay query and `Last-Event-ID` cursor now have a schema-backed `conversation_sequence_no` source. Events from multiple Turns can be replayed through one conversation cursor without collisions or skipped events caused by each Turn restarting at sequence one.
+- Manual Console terminal finalization now treats an already-terminal Control Turn as authoritative. Duplicate Runtime completion callbacks no longer append another Assistant response or duplicate terminal event.
+- Runtime-wide cancellation now advances all associated non-terminal Control Agent Dispatch records to `CANCELLED` in the same transaction as Agent/Task/delegation cancellation. The Console no longer leaves queued or running dispatch cards behind after the parent Run is cancelled.
+- Added PostgreSQL integration coverage for monotonic conversation event sequence allocation across two Turns. This test has been committed but not executed locally, as requested.
