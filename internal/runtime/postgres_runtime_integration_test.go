@@ -482,6 +482,14 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("persist immutable user-supplied API schema Evidence: %v", err)
 	}
 
+	allEngagementEvidence, err := evidenceService.ListForEngagement(ctx, createdProject.ID, readyEngagement.ID, 0)
+	if err != nil {
+		t.Fatalf("load all Engagement Evidence with zero/unlimited limit: %v", err)
+	}
+	if len(allEngagementEvidence) == 0 || allEngagementEvidence[0].ID != seedEvidence.ID {
+		t.Fatalf("zero Evidence limit returned %d records, want all Evidence including seed %s", len(allEngagementEvidence), seedEvidence.ID)
+	}
+
 	firstAgentLease, err := repository.ClaimNextTask(ctx, "agent-worker-a", 30)
 	if err != nil || firstAgentLease == nil {
 		t.Fatalf("claim first Agent Task lease: lease=%+v error=%v", firstAgentLease, err)
