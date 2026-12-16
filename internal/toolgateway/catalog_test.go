@@ -7,14 +7,14 @@ import (
 
 func TestBuildAgentGuidanceKeepsAIInControl(t *testing.T) {
 	item := CapabilityCatalogItem{
-		CapabilityKey: "web.passive_surface_review",
-		Description: "Review publicly observable web surface metadata.",
-		EffectClass: "READ_ONLY",
-		RiskClass: "R1",
-		Enabled: true,
-		ToolKey: "http_metadata",
-		ToolName: "HTTP Metadata",
-		ToolVersion: "1.2.0",
+		CapabilityKey:    "web.passive_surface_review",
+		Description:      "Review publicly observable web surface metadata.",
+		EffectClass:      "READ_ONLY",
+		RiskClass:        "R1",
+		Enabled:          true,
+		ToolKey:          "http_metadata",
+		ToolName:         "HTTP Metadata",
+		ToolVersion:      "1.2.0",
 		HandlerAvailable: true,
 	}
 	guidance := buildAgentGuidance(item)
@@ -49,9 +49,19 @@ func TestCapabilityExecutionModeDoesNotOverstateStaticDomains(t *testing.T) {
 }
 
 func TestStaticDomainGuidanceDisclosesNoLiveTargetContact(t *testing.T) {
-	item := CapabilityCatalogItem{CapabilityKey: "cloud.configuration_review", Enabled: true, ToolKey: "builtin.cloud.configuration_review", HandlerAvailable: true, ExecutionMode: "STATIC_EVIDENCE_REVIEW"}
+	item := CapabilityCatalogItem{
+		CapabilityKey: "cloud.configuration_review",
+		Enabled:       true,
+		ToolKey:       "builtin.cloud.configuration_review",
+		HandlerAvailable: true,
+		ExecutionMode: "STATIC_EVIDENCE_REVIEW",
+	}
 	guidance := buildAgentGuidance(item)
-	for _, expected := range []string{"does not contact a live target", "cloud control plane", "do not report runtime testing as performed"} {
+	for _, expected := range []string{
+		"does not contact a live target",
+		"cloud control plane",
+		"do not report runtime testing as performed",
+	} {
 		if !strings.Contains(guidance, expected) {
 			t.Errorf("guidance %q does not contain %q", guidance, expected)
 		}
