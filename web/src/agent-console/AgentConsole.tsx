@@ -79,6 +79,16 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
   switch (item.event_type) {
     case "PLAN_REVISION_CREATED":
       return `修订 #${countValue("revision_number")} · ${countValue("task_count")} 个任务`;
+    case "REPLAN_QUEUED":
+      return `第 ${countValue("replan_count")} 次重规划 · 剩余 Coverage ${countValue("actionable_coverage_count")} 项`;
+    case "AGENT_DISPATCH_QUEUED":
+      return `${stringValue("agent_name") || "Agent"} · ${stringValue("domain")}`;
+    case "AGENT_RUN_STARTED":
+      return stringValue("agent_name") || "";
+    case "AGENT_RUN_COMPLETED":
+      return `Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
+    case "AGENT_DELEGATION_CANCELLED":
+      return `取消 ${countValue("cancelled_delegation_count")} 个委派 · ${countValue("cancelled_task_count")} 个 Task`;
     case "AGENT_EVIDENCE_AND_FINDINGS_PERSISTED":
       return `Evidence ${countValue("evidence_count")} · Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
     case "AGENT_TASK_RETRY_SCHEDULED":
