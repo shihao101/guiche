@@ -134,7 +134,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		       COALESCE(MAX(depth),0),
 		       COALESCE(BOOL_OR(child_role=$4),FALSE)
 		FROM ancestry
-	`, input.ParentAgentRunID, input.RuntimeRunID, input.ProjectID, input.ChildRole, r.defaultRunBudget["AGENT_DEPTH"]).Scan(
+	`, input.ParentAgentRunID, input.RuntimeRunID, input.ProjectID, input.ChildRole).Scan(
 		&parentDelegationID, &parentDepth, &roleCycle,
 	)
 	if err != nil {
