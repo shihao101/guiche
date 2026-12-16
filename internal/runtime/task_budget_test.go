@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+
+func TestExecutionBudgetFromProfileDoesNotInventResourceLimits(t *testing.T) {
+	t.Parallel()
+	if got := executionBudgetFromProfile(nil); got != (AgentExecutionBudget{}) {
+		t.Fatalf("missing Agent budget configuration must not invent resource ceilings: %+v", got)
+	}
+	if got := executionBudgetFromProfile(map[string]int64{"max_iterations": 0, "max_output_bytes": 0}); got != (AgentExecutionBudget{}) {
+		t.Fatalf("zero Agent budgets must disable resource ceilings: %+v", got)
+	}
+}
+
 func TestExecutionBudgetFromProfileAppliesConfiguredValues(t *testing.T) {
 	t.Parallel()
 	got := executionBudgetFromProfile(map[string]int64{
