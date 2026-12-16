@@ -707,3 +707,11 @@
 - CompleteTask 的未完成委派屏障不再用 Runtime 默认 `AGENT_DEPTH` 对递归查询截断；委派深度已在提议/接受时依据当前策略验证并写入关系，父 Agent 完成前必须检查整棵实际持久化子委派树。递归 CTE 增加 path 环检测，防止异常关系形成循环。
 
 - Web E2E 发现 Memory 关系测试使用非精确 `getByText("SUPERSEDES")`，同时命中说明文本、关系标签和来源摘要，Playwright strict mode 拒绝。现改为精确匹配 `SUPERSEDES · 有效`，保留对实际已建立关系标签的验证。
+
+
+## Agent 协作消息、检查点与委派终态事件闭环
+
+- Manual Console 来源的 Agent 间结构化消息在成功持久化后，同时写入 Runtime 事件和 Control Turn 事件，包含消息类型、发送/接收 Agent Run 与 Delegation 关联。
+- Agent 恢复检查点保存后同时写入 Control Turn 时间线，展示检查点编号、类型、Agent Run 和状态哈希引用。
+- 专家委派拒绝现在以事务方式更新状态并发布 `AGENT_DELEGATION_REJECTED`；显式委派终态接口以事务方式发布 Completed/Failed/Cancelled 结果；子 Agent Task 正常完成时也会在完成事务内追加 `AGENT_DELEGATION_COMPLETED`，包含父子 Task、角色、Finding/Coverage 数量和摘要。
+- Console 时间线增加协作消息、检查点和委派提议/接受/拒绝/完成的结构化详情。
