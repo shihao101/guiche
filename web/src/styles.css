@@ -398,3 +398,6 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
 @media (max-width: 760px) {
   .tool-version-row { align-items: flex-start; flex-direction: column; }
 }
+
+.runtime-run-budget-summary{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.runtime-run-budget-summary span{font-size:11px;line-height:1.5;color:var(--muted-text,#6b7280);border:1px solid var(--border-subtle,#d1d5db);border-radius:999px;padding:2px 7px}
