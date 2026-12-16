@@ -482,7 +482,7 @@ func TestReviewMobilePackageSelfGeneratedDataset(t *testing.T) {
 func TestReviewMobilePackageExtractsBoundedAndroidManifestSecurityObservations(t *testing.T) {
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
-	manifest := `<?xml version="1.0"?><manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-permission android:name="android.permission.READ_SMS"/><application android:debuggable="true" android:usesCleartextTraffic="true"><activity android:name=".MainActivity" android:exported="true"/></application></manifest>`
+	manifest := `<?xml version="1.0"?><manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.synthetic" android:versionCode="7" android:versionName="1.2.3"><uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/><uses-permission android:name="android.permission.READ_SMS"/><application android:debuggable="true" android:usesCleartextTraffic="true"><activity android:name=".MainActivity" android:exported="true"/></application></manifest>`
 	file, err := writer.Create("AndroidManifest.xml")
 	if err != nil { t.Fatal(err) }
 	if _, err := file.Write([]byte(manifest)); err != nil { t.Fatal(err) }
@@ -495,6 +495,14 @@ func TestReviewMobilePackageExtractsBoundedAndroidManifestSecurityObservations(t
 	if err != nil { t.Fatalf("reviewMobilePackage: %v",err) }
 	if result["manifest_format"] != "XML" || result["network_security_config_format"] != "XML" {
 		t.Fatalf("unexpected XML parse formats: %#v",result)
+	}
+	metadata, ok := result["manifest_metadata"].(map[string]any)
+	if !ok || metadata["package"] != "com.example.synthetic" ||
+		metadata["version_code"] != "7" || metadata["version_name"] != "1.2.3" ||
+		metadata["min_sdk_version"] != "23" || metadata["target_sdk_version"] != "35" ||
+		metadata["application_debuggable"] != true || metadata["uses_cleartext_traffic"] != true ||
+		metadata["permission_declaration_count"] != 1 {
+		t.Fatalf("Android manifest metadata was not extracted: %#v", result["manifest_metadata"])
 	}
 	observations, ok := result["security_observations"].([]map[string]string)
 	if !ok { t.Fatalf("unexpected mobile observations type: %T",result["security_observations"]) }
@@ -607,6 +615,11 @@ GAAAABwAAAD/////BwAAAAgAAAA=
 	if err != nil { t.Fatalf("reviewMobilePackage: %v",err) }
 	if result["manifest_format"] != "BINARY_XML" {
 		t.Fatalf("binary Android manifest format = %#v",result["manifest_format"])
+	}
+	metadata, ok := result["manifest_metadata"].(map[string]any)
+	if !ok || metadata["status"] != "PARSED" || metadata["package"] == "" ||
+		metadata["permission_declaration_count"].(int) == 0 {
+		t.Fatalf("binary Android manifest semantic metadata missing: %#v", result["manifest_metadata"])
 	}
 	observations, ok := result["security_observations"].([]map[string]string)
 	if !ok { t.Fatalf("unexpected Android observation type: %T",result["security_observations"]) }
