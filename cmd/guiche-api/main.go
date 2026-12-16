@@ -159,7 +159,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	runtimeRepository, err := runtime.NewPostgresRepository(pool, cfg.AgentBudgetDefaults)
+	runtimeRepository, err := runtime.NewPostgresRepository(pool, cfg.AgentBudgetDefaults, cfg.RuntimeBudgetDefaults)
 	if err != nil {
 		return err
 	}
