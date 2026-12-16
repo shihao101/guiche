@@ -8,22 +8,22 @@ import (
 )
 
 type CapabilityCatalogItem struct {
-	CapabilityKey    string `json:"capability_key"`
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	Version          string `json:"version"`
-	EffectClass      string `json:"effect_class"`
-	RiskClass        string `json:"risk_class"`
-	Enabled          bool   `json:"enabled"`
+	CapabilityKey    string          `json:"capability_key"`
+	Name             string          `json:"name"`
+	Description      string          `json:"description"`
+	Version          string          `json:"version"`
+	EffectClass      string          `json:"effect_class"`
+	RiskClass        string          `json:"risk_class"`
+	Enabled          bool            `json:"enabled"`
 	InputSchema      json.RawMessage `json:"input_schema"`
 	OutputSchema     json.RawMessage `json:"output_schema"`
-	ToolKey          string `json:"tool_key,omitempty"`
-	ToolName         string `json:"tool_name,omitempty"`
-	ToolCategory     string `json:"tool_category,omitempty"`
-	ToolVersion      string `json:"tool_version,omitempty"`
-	HandlerAvailable bool   `json:"handler_available"`
-	ExecutionMode    string `json:"execution_mode"`
-	AgentGuidance    string `json:"agent_guidance"`
+	ToolKey          string          `json:"tool_key,omitempty"`
+	ToolName         string          `json:"tool_name,omitempty"`
+	ToolCategory     string          `json:"tool_category,omitempty"`
+	ToolVersion      string          `json:"tool_version,omitempty"`
+	HandlerAvailable bool            `json:"handler_available"`
+	ExecutionMode    string          `json:"execution_mode"`
+	AgentGuidance    string          `json:"agent_guidance"`
 }
 
 // ListCapabilityCatalog returns the persisted capability-to-tool contract and
