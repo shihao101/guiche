@@ -9,7 +9,8 @@ func TestEffectiveControlTurnStatusUsesRuntimeLifecycle(t *testing.T) {
 		runtimeStatus string
 		want          string
 	}{
-		{name: "queued run is dispatching", turnStatus: "PLANNING", runtimeStatus: "QUEUED", want: "DISPATCHING"},
+		{name: "queued run remains queued", turnStatus: "PLANNING", runtimeStatus: "QUEUED", want: "QUEUED"},
+		{name: "created run remains queued", turnStatus: "PLANNING", runtimeStatus: "CREATED", want: "QUEUED"},
 		{name: "initializing run is dispatching", turnStatus: "RUNNING", runtimeStatus: "INITIALIZING", want: "DISPATCHING"},
 		{name: "planning run remains planning", turnStatus: "DISPATCHING", runtimeStatus: "PLANNING", want: "PLANNING"},
 		{name: "running run is running", turnStatus: "PLANNING", runtimeStatus: "RUNNING", want: "RUNNING"},
