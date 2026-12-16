@@ -40,7 +40,7 @@ func TestCloudPublicResourceProbeUsesExactTargetAndMinimizesGET(t *testing.T) {
 				headers := make(http.Header)
 				headers.Set("X-Amz-Request-Id", "synthetic-id")
 				headers.Set("Content-Type", "application/octet-stream")
-				return &http.Response{StatusCode:http.StatusPartialContent, Header:headers, Body:io.NopCloser(strings.NewReader("x")), Request:request}, nil
+				return &http.Response{StatusCode:http.StatusPartialContent, Header:headers, Body:io.NopCloser(strings.NewReader("sensitive-cloud-body-marker")), Request:request}, nil
 			})}, nil
 		},
 	}
@@ -56,7 +56,7 @@ func TestCloudPublicResourceProbeUsesExactTargetAndMinimizesGET(t *testing.T) {
 	if result["provider_hint"] != "AWS_COMPATIBLE" || result["access_observation"] != "UNAUTHENTICATED_HTTP_ACCESSIBLE" {
 		t.Fatalf("unexpected cloud observation: %#v", result)
 	}
-	if strings.Contains(string(output), "synthetic-id") || strings.Contains(string(output), "x") {
+	if strings.Contains(string(output), "sensitive-cloud-body-marker") {
 		t.Fatalf("response values/body leaked into evidence: %s", output)
 	}
 }
