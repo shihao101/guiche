@@ -28,7 +28,6 @@ func (r *PostgresRepository) ListAvailableDelegationProfiles(ctx context.Context
 		  AND jsonb_array_length(requested_capabilities)>0
 		  AND $4::jsonb @> requested_capabilities
 		ORDER BY CASE WHEN project_id IS NULL THEN 0 ELSE 1 END,name
-		LIMIT 40
 	`, domain, projectID, runtimeRunID, allowedJSON)
 	if err != nil { return nil, fmt.Errorf("list available delegated Agent Definitions: %w", err) }
 	defer rows.Close()
