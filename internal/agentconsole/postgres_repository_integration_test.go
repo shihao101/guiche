@@ -309,6 +309,26 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		t.Fatalf("child Console Dispatch count=%d, want exactly one enriched Dispatch; all=%+v", childDispatchCount, dispatches)
 	}
 
+	// A worker lease can expire between heartbeats. Even if an older Dispatch
+	// row still says RUNNING, the authoritative Agent Run timeout must be shown.
+	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status='TIMED_OUT' WHERE id=$1", childAgentRunID); err != nil {
+		t.Fatalf("mark synthetic child Agent Run timed out: %v", err)
+	}
+	timedOutDispatches, err := conversationRepository.ListAgentDispatches(ctx, admin.User.ID, conversation.ID, created.Turn.ID)
+	if err != nil {
+		t.Fatalf("list timed-out Agent Dispatch: %v", err)
+	}
+	var projectedDispatchStatus string
+	for _, dispatch := range timedOutDispatches {
+		if dispatch.AgentExecutionID == childAgentRunID {
+			projectedDispatchStatus = dispatch.Status
+			break
+		}
+	}
+	if projectedDispatchStatus != "TIMED_OUT" {
+		t.Fatalf("timed-out Agent Run Dispatch status=%q, want TIMED_OUT", projectedDispatchStatus)
+	}
+
 	events, err := service.ListTurnEvents(ctx, admin.User.ID, conversation.ID, 0, 20)
 	if err != nil {
 		t.Fatalf("replay Conversation-wide events: %v", err)
