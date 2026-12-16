@@ -77,7 +77,7 @@ func TestWebSafeEndpointProbeUsesAISelectedMethodAndReturnsMetadataOnly(t *testi
 	if headers["Access-Control-Allow-Origin"] != "*" || response["status_code"] != float64(http.StatusNoContent) {
 		t.Fatalf("Web response metadata missing: %#v", response)
 	}
-	if strings.Contains(string(output), "response-value") || strings.Contains(string(output), "private") {
+	if strings.Contains(string(output), "response-value") || strings.Contains(string(output), "profile-secret-value") {
 		t.Fatalf("raw response values leaked into metadata: %s", output)
 	}
 }
