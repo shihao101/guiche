@@ -835,6 +835,34 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		`, delegationSummary, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
 		if updateErr != nil { return fmt.Errorf("complete parent Agent delegation: %w", updateErr) }
 		if command.RowsAffected() != 1 { return ErrAgentMessageUnavailable }
+		var delegationID, childRole, parentTaskID string
+		if err := tx.QueryRow(ctx, `
+			SELECT id::text,child_role,parent_task_id::text
+			FROM agent_delegations
+			WHERE child_task_id=$1 AND project_id=$2 AND runtime_run_id=$3
+		`, lease.TaskID, lease.ProjectID, lease.RuntimeRunID).Scan(&delegationID, &childRole, &parentTaskID); err != nil {
+			return fmt.Errorf("load completed Agent delegation lineage: %w", err)
+		}
+		delegationEventPayload := map[string]any{
+			"delegation_id": delegationID,
+			"child_task_id": lease.TaskID,
+			"parent_task_id": parentTaskID,
+			"child_role": childRole,
+			"agent_run_id": lease.AgentRunID,
+			"candidate_finding_count": findingCount,
+			"coverage_update_count": coverageCount,
+			"summary": safeControlInstruction(output.Summary),
+		}
+		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
+			"AGENT_DELEGATION_COMPLETED", "专家 Agent 已完成委派并返回结果。", delegationEventPayload, lease.AgentRunID); err != nil {
+			return err
+		}
+		if lease.ControlTurnID != "" {
+			if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+				"AGENT_DELEGATION_COMPLETED", delegationEventPayload); err != nil {
+				return fmt.Errorf("publish completed Agent delegation to Console: %w", err)
+			}
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE control_agent_dispatches
