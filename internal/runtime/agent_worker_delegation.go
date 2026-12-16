@@ -436,21 +436,46 @@ func validAgentUUID(value string) bool {
 
 func expandAgentDelegationTree(rootIDs []string, items []AgentDelegation) []string {
 	ordered := appendUnique(nil, rootIDs...)
-	wanted := make(map[string]struct{}, len(ordered))
-	for _, id := range ordered { wanted[id] = struct{}{} }
+	depthByID := make(map[string]int, len(ordered)+len(items))
+	wanted := make(map[string]struct{}, len(ordered)+len(items))
+	itemByID := make(map[string]AgentDelegation, len(items))
+	for _, item := range items {
+		if item.ID != "" {
+			itemByID[item.ID] = item
+		}
+	}
+	for _, id := range ordered {
+		wanted[id] = struct{}{}
+		// Root IDs normally identify the first-level delegation. When the
+		// persisted row is available, retain its authoritative depth so a
+		// resumed subtree cannot exceed the global nesting limit.
+		depth := 1
+		if item, ok := itemByID[id]; ok && item.Depth > 0 {
+			depth = item.Depth
+		}
+		depthByID[id] = depth
+	}
 	for {
 		changed := false
 		for _, item := range items {
-			if item.ParentDelegationID == "" {
+			if item.ID == "" || item.ParentDelegationID == "" {
 				continue
 			}
-			if _, parentIncluded := wanted[item.ParentDelegationID]; !parentIncluded {
+			parentDepth, parentIncluded := depthByID[item.ParentDelegationID]
+			if !parentIncluded || parentDepth >= maxAgentDelegationDepth {
 				continue
 			}
 			if _, included := wanted[item.ID]; included {
 				continue
 			}
+			depth := parentDepth + 1
+			if item.Depth > 0 && item.Depth != depth {
+				// Do not follow inconsistent ancestry metadata from a stale or
+				// corrupt row; the persisted depth must agree with the parent.
+				continue
+			}
 			wanted[item.ID] = struct{}{}
+			depthByID[item.ID] = depth
 			ordered = append(ordered, item.ID)
 			changed = true
 		}
