@@ -710,7 +710,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				pending := make([]string, 0, len(pendingDelegationIDs))
 				for _, id := range pendingDelegationIDs { if !containsString(delegationIDs, id) { pending = append(pending, id) } }
 				pendingDelegationIDs = pending
-				if decisionRound == maxIterations {
+				if maxIterations > 0 && decisionRound == maxIterations {
 					postDelegationReviewRequired = agentHasPostDelegationReviewBudget(taskContext.ExecutionLimits, decisionRound)
 				}
 			}
@@ -1648,8 +1648,11 @@ func (w *AgentTaskWorker) loadDelegatedEvidence(
 
 func agentHasPostDelegationReviewBudget(limits map[string]int64, completedDecisionRounds int) bool {
 	maxModelCalls := limits["max_model_calls"]
-	if maxModelCalls <= 0 || completedDecisionRounds < 0 {
+	if completedDecisionRounds < 0 {
 		return false
+	}
+	if maxModelCalls <= 0 {
+		return true
 	}
 	// Keep one configured model call available for final Evidence analysis.
 	return maxModelCalls > int64(completedDecisionRounds+1)
