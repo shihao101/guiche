@@ -676,3 +676,11 @@
 - 事件摘要进一步覆盖 AI 动态重规划次数与剩余 Coverage、Agent 分派角色/领域、Agent 启动与完成统计、委派树取消范围，便于从统一时间线还原一次 Turn 的实际执行过程。
 
 - GitHub Actions Go 全量测试首次暴露 Migration Runner 测试仍硬编码 61 条迁移；当前分支已包含 000062–000065，实际嵌入迁移数为 65。已同步更新 `TestLoadEmbeddedMigrations` 期望值为 65；其余 Go 包在该次运行中通过。
+
+
+## Migration 000063 与历史 Conversation Cursor Schema 兼容性修复
+
+- Actions PostgreSQL 18 / API E2E 发现 `000023_add_conversation_event_sequence` 已创建 `control_turn_events.conversation_sequence_no`，后续 000063 再次无条件 ADD COLUMN，导致数据库迁移失败。
+- 000063 up 现使用 `ADD COLUMN IF NOT EXISTS`，仅为缺失游标补值并避开已有序号，约束与唯一索引均检测现存对象后再创建。
+- 000063 down 不再删除由 000023 创建并被运行时代码依赖的列，只回滚本迁移增加的约束/索引，避免降级破坏旧版 Conversation cursor。
+- 已从 Actions 日志确认 Go checks 与 Python protocol tests 通过；PostgreSQL migration 和依赖真实数据库迁移的 Web E2E 失败根因均为上述重复列，修复已推送，等待新一轮 Actions 验证。
