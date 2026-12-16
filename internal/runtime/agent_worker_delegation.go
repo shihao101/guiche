@@ -320,6 +320,12 @@ func (w *AgentTaskWorker) startAgentMessageLeaseRenewal(ctx context.Context, lea
 	return cancel
 }
 
+func (w *AgentTaskWorker) nackAgentMessagesWithTimeout(lease TaskLease, task AgentTaskContext, messages []AgentMessage, code, summary string) {
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	w.nackAgentMessages(cleanupCtx, lease, task, messages, code, summary)
+}
+
 func (w *AgentTaskWorker) nackAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage, code, summary string) {
 	repository, ok := w.repository.(agentDelegationRuntimeRepository)
 	if !ok { return }

@@ -519,7 +519,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		if err != nil {
 			_ = w.repository.CommitBudget(ctx, planReservation.CallID, 1)
 			_ = w.repository.ReleaseBudget(ctx, planReservation.TokenID)
-			w.nackAgentMessages(context.Background(), lease, taskContext, taskContext.InboxMessages, "AGENT_PLAN_MODEL_FAILED", err.Error())
+			w.nackAgentMessagesWithTimeout(lease, taskContext, taskContext.InboxMessages, "AGENT_PLAN_MODEL_FAILED", err.Error())
 			_ = w.repository.FailTask(context.Background(), lease, "AGENT_PLAN_MODEL_FAILED", err.Error())
 			return err
 		}
@@ -531,12 +531,12 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 
 		plan, err := decodeAgentPlan(planResponse.Content)
 		if err != nil {
-			w.nackAgentMessages(context.Background(), lease, taskContext, taskContext.InboxMessages, "AGENT_PLAN_INVALID_JSON", err.Error())
+			w.nackAgentMessagesWithTimeout(lease, taskContext, taskContext.InboxMessages, "AGENT_PLAN_INVALID_JSON", err.Error())
 			_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_INVALID_JSON", err.Error())
 			return err
 		}
 		if err := validateAgentPlan(taskContext, evidenceItems, plan); err != nil {
-			w.nackAgentMessages(context.Background(), lease, taskContext, taskContext.InboxMessages, "AGENT_PLAN_REJECTED", err.Error())
+			w.nackAgentMessagesWithTimeout(lease, taskContext, taskContext.InboxMessages, "AGENT_PLAN_REJECTED", err.Error())
 			_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_REJECTED", err.Error())
 			return err
 		}
@@ -675,7 +675,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		if len(delegationIDs) > 0 {
 			waitErr := w.waitForAgentDelegations(ctx, lease, taskContext, delegationIDs, &toolResults, &blocked)
 			if waitErr != nil {
-				w.nackAgentMessages(context.Background(), lease, taskContext, taskContext.InboxMessages, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
+				w.nackAgentMessagesWithTimeout(lease, taskContext, taskContext.InboxMessages, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
 				leasedInboxMessages = nil
 				stopMessageLeaseRenewal()
 				stopMessageLeaseRenewal = func() {}

@@ -864,3 +864,9 @@
 - [x] 对 ACK 部分成功的情况保留待清理集合；已 ACK 或 lease generation 已变化的消息按预期视为不可用，不再产生误导性清理告警。
 - [x] 静态回读确认接收时登记 lease、三条正常 ACK 路径清除已确认 lease、委派等待失败显式 NACK，以及 defer 在所有 early return 上执行。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：Inbox NACK 清理超时保护
+
+- [x] 将模型失败、Planner JSON 无效、计划校验拒绝和委派等待失败等显式 NACK 从无 deadline 的 context.Background 改为独立 5 秒清理上下文。
+- [x] 与 Task 退出 defer 的有界 NACK 清理保持一致，避免消息存储短暂不可用时阻塞 Agent Worker 关闭或重试。
+- [x] 静态回读确认所有显式 NACK 调用均走有界 helper，helper 只在独立用户操作之外执行消息租约释放。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
