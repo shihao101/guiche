@@ -145,7 +145,9 @@ function answer(system, user) {
   if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.") ||
       (parsedUser.task && parsedUser.available_evidence && parsedUser.tool_results)) {
     const payload = JSON.parse(user);
-    if (!payload.task?.id || (!payload.task.parent_task_id && (payload.coverage_test_cases ?? []).length < 2)) {
+    const isDelegatedChild = Boolean(payload.task?.parent_task_id) ||
+      String(payload.agent_profile_name ?? "").toUpperCase() === "API_EVIDENCE_REVIEWER";
+    if (!payload.task?.id || (!isDelegatedChild && (payload.coverage_test_cases ?? []).length < 2)) {
       throw new Error("Evidence Analyst context lacks Task or Coverage cases");
     }
     const toolResults = payload.tool_results ?? [];
@@ -179,7 +181,7 @@ function answer(system, user) {
         evidence_ids: [evidenceID]
       }],
       evidence_ids: [evidenceID],
-      coverage_updates: payload.task.parent_task_id ? [] : [
+      coverage_updates: isDelegatedChild ? [] : [
         {
           domain: "API",
           test_case_key: payload.coverage_test_cases[0].test_case_key,
