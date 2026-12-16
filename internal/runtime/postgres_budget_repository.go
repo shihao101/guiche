@@ -54,6 +54,16 @@ func (r *PostgresRepository) ReserveBudget(
 		return BudgetReservation{}, fmt.Errorf("load existing budget reservation: %w", err)
 	}
 
+	// A missing counter means the operator did not configure a ceiling.
+	// Materialize an effectively unbounded counter so usage remains auditable.
+	_, err = tx.Exec(ctx, `
+		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
+		VALUES ($1, $2, $3, 9223372036854775807)
+		ON CONFLICT DO NOTHING
+	`, runID, projectID, resourceType)
+	if err != nil {
+		return BudgetReservation{}, fmt.Errorf("initialize unbounded runtime budget counter: %w", err)
+	}
 	var reserved int64
 	err = tx.QueryRow(ctx, `
 		UPDATE runtime_budget_counters counter
