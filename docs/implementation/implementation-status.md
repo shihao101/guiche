@@ -476,3 +476,12 @@
 - [x] PostgreSQL 18 集成测试覆盖同项目关系成功、跨项目端点被复合外键拒绝。
 - [ ] 最新 Go / PostgreSQL 18 / Web browser E2E Actions 仍以最新 HEAD 的工作流结果为准；未执行本地构建或测试。
 - [ ] 该功能仅是项目级显式知识关系管理，不代表完整 Memory 自动冲突发现、时效衰减、合并建议和图检索能力已完成。
+
+
+## 2026-12-16 追加研发记录：iOS Privacy Manifest 静态审查
+
+- `mobile.app_structure_review` 现在会在 IPA/APK ZIP 归档中识别 `PrivacyInfo.xcprivacy`，解析 iOS Privacy Manifest，并输出 tracking 声明、tracking domain 数量、collected data type 数量和 accessed API category 数量。
+- 对声明 tracking 但没有 tracking domain 的配置增加独立观察项；不输出域名或数据类型原始值，避免把清单内容误当作运行时事实。
+- 增加自生成 IPA 测试样本，覆盖二进制 plist 的 Privacy Manifest 解析和统计字段。
+- Mobile Skill 已同步该能力提示；仍然只是静态包分析，不代表 iOS 设备运行、动态行为、签名链或网络通信已经验收。
+- 本阶段代码已推送；最新 HEAD 的 GitHub Actions 尚待统一验证。P13 仍为 PARTIAL，V1.0 保持 NOT READY。
