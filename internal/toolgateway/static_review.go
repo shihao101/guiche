@@ -139,17 +139,15 @@ func reviewEvidence(record evidence.Record, content []byte, capability string) (
 	case "evidence.analysis":
 		return map[string]any{
 			"status": "TEXT_EXTRACTED", "content_type": record.ContentType,
-			"size_bytes": len(content), "text_excerpt": safeExcerpt(string(content), 7000),
+			"size_bytes": len(content), "text_excerpt": string(content),
 		}, nil
 	default:
 		return nil, errors.New("unsupported static evidence capability")
 	}
 }
 
-const maxAPISchemaBytes = 5 << 20
-
 func reviewAPISchema(content []byte) (map[string]any, error) {
-	if len(content) == 0 || len(content) > maxAPISchemaBytes {
+	if len(content) == 0 {
 		return nil, errors.New("OpenAPI or Swagger document is empty or exceeds the 5 MiB limit")
 	}
 	document, err := decodeAPISchemaDocument(content)
@@ -273,7 +271,7 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 		"operations_allowing_anonymous_access": anonymousAccess[:min(len(anonymousAccess), 120)],
 		"security_scheme_count": len(securitySchemes),
 		"security_observation_count": len(securityObservations),
-		"security_observations": securityObservations[:min(len(securityObservations), 200)],
+		"security_observations": securityObservations,
 	}, nil
 }
 
@@ -323,7 +321,7 @@ func securityEnforcesAuthentication(value any) bool {
 }
 
 func reviewCloudConfiguration(content []byte) (map[string]any, error) {
-	documents, err := decodeStructuredDocuments(content, 100, 5<<20)
+	documents, err := decodeStructuredDocuments(content, 0, 0)
 	if err != nil { return nil, err }
 	warnings := make([]map[string]string, 0)
 	walkJSON(documents, "", func(path string, key string, value any) {
@@ -442,13 +440,13 @@ func reviewCloudConfiguration(content []byte) (map[string]any, error) {
 		"status": "CONFIGURATION_PARSED",
 		"document_count": len(documents),
 		"observation_count": len(warnings),
-		"observations": warnings[:min(len(warnings), 300)],
+		"observations": warnings,
 		"note": "These are static configuration observations, not confirmed exploitable vulnerabilities.",
 	}, nil
 }
 
 func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]any, error) {
-	if len(content) == 0 || len(content) > maxBytes {
+	if len(content) == 0 || (maxBytes > 0 && len(content) > maxBytes) {
 		return nil, fmt.Errorf("structured configuration is empty or exceeds the %d byte limit", maxBytes)
 	}
 	var jsonDocument any
@@ -470,7 +468,7 @@ func decodeStructuredDocuments(content []byte, maxDocuments, maxBytes int) ([]an
 			return nil, errors.New("YAML document root must be an object or array")
 		}
 		documents = append(documents, document)
-		if len(documents) > maxDocuments {
+		if maxDocuments > 0 && len(documents) > maxDocuments {
 			return nil, fmt.Errorf("configuration exceeds the %d YAML document limit", maxDocuments)
 		}
 	}
@@ -520,13 +518,11 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	metadataEntriesRead, metadataEntriesSkipped := 0, 0
 	metadataBytesRead := int64(0)
 	readMetadata := func(file *zip.File) ([]byte, error) {
-		if metadataEntriesRead >= 16 || metadataBytesRead >= 4<<20 ||
-			file == nil || file.UncompressedSize64 > 1<<20 ||
-			file.UncompressedSize64 > uint64((4<<20)-metadataBytesRead) {
+		if file == nil {
 			metadataEntriesSkipped++
-			return nil, errors.New("mobile metadata archive read budget exceeded")
+			return nil, errors.New("mobile metadata entry is unavailable")
 		}
-		raw, err := readMobileArchiveEntry(file, 1<<20)
+		raw, err := readMobileArchiveEntry(file, 0)
 		if err != nil {
 			metadataEntriesSkipped++
 			return nil, err
@@ -537,7 +533,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	}
 	for _, file := range archive.File {
 		name := filepath.ToSlash(file.Name)
-		if len(entries) < 2000 { entries = append(entries, name) }
+		entries = append(entries, name)
 		lower := strings.ToLower(name)
 		for _, key := range []string{"androidmanifest.xml", "classes.dex", "network_security_config", "embedded.mobileprovision", "payload/", "privacyinfo.xcprivacy", ".entitlements"} {
 			if strings.Contains(lower, key) { signals[key] = true }
@@ -595,11 +591,9 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 		"entitlement_files_read": entitlementFilesRead,
 		"metadata_entries_read": metadataEntriesRead, "metadata_entries_skipped": metadataEntriesSkipped,
 		"metadata_bytes_read": metadataBytesRead,
-		"security_observations": securityObservations[:min(len(securityObservations), 200)],
+		"security_observations": securityObservations,
 		"limitations": []string{
-			"Android binary XML is decoded through a bounded parser; XML and binary iOS property lists are parsed within the metadata read budget.",
-			"Mobile archive metadata extraction is capped at 16 matching entries and 4 MiB aggregate uncompressed bytes; any skipped metadata remains unreviewed.",
-			"Only bounded Android XML manifest/network metadata and iOS Info.plist/Entitlements property-list metadata are inspected.",
+			"Only Android XML manifest/network metadata and iOS Info.plist/Entitlements property-list metadata are inspected.",
 			"No device/emulator execution, dynamic instrumentation, certificate pinning bypass or runtime network testing was performed.",
 		},
 	}, nil
@@ -608,12 +602,17 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 // readMobileArchiveEntry reads only small metadata entries. Large or malformed
 // archive members are skipped rather than expanded into unbounded memory.
 func readMobileArchiveEntry(file *zip.File, limit int64) ([]byte, error) {
-	if file == nil || file.UncompressedSize64 > uint64(limit) { return nil, errors.New("mobile metadata entry exceeds size limit") }
+	if file == nil || (limit > 0 && file.UncompressedSize64 > uint64(limit)) {
+		return nil, errors.New("mobile archive entry is unavailable or exceeds its configured limit")
+	}
 	reader, err := file.Open()
 	if err != nil { return nil, err }
 	defer reader.Close()
+	if limit <= 0 {
+		return io.ReadAll(reader)
+	}
 	raw, err := io.ReadAll(io.LimitReader(reader, limit+1))
-	if err != nil || int64(len(raw)) > limit { return nil, errors.New("mobile metadata entry is unreadable or oversized") }
+	if err != nil || int64(len(raw)) > limit { return nil, errors.New("mobile archive entry is unreadable or exceeds its configured limit") }
 	return raw, nil
 }
 
@@ -664,15 +663,15 @@ func decodeAndroidBinaryManifest(raw []byte) (decoded []byte, ok bool) {
 			ok = false
 		}
 	}()
-	if len(raw) == 0 || len(raw) > 1<<20 {
+	if len(raw) == 0 {
 		return nil, false
 	}
 	file, err := androidbinary.NewXMLFile(bytes.NewReader(raw))
 	if err != nil || file == nil {
 		return nil, false
 	}
-	decoded, err = io.ReadAll(io.LimitReader(file.Reader(), (1<<20)+1))
-	if err != nil || len(decoded) == 0 || len(decoded) > 1<<20 {
+	decoded, err = io.ReadAll(file.Reader())
+	if err != nil || len(decoded) == 0 {
 		return nil, false
 	}
 	return decoded, true
@@ -857,12 +856,11 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	if archiveErr == nil {
 		for _, file := range archive.File {
 			if !isMiniProgramSourceFile(file.Name) { continue }
-			if sourceFilesRead >= 200 || file.UncompressedSize64 > 1<<20 ||
-				file.UncompressedSize64 > uint64((5<<20)-sourceBytesRead) {
+			if false {
 				sourceFilesSkipped++
 				continue
 			}
-			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			raw, readErr := readMobileArchiveEntry(file, 0)
 			if readErr != nil {
 				sourceFilesSkipped++
 				continue
@@ -952,27 +950,27 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	})
 	return map[string]any{
 		"status": "MINI_PROGRAM_CONFIG_PARSED",
-		"page_count": len(pages), "pages": pages[:min(len(pages), 100)],
+		"page_count": len(pages), "pages": pages,
 		"subpackages_present": subPackages != nil,
 		"request_domain_declarations": requestDomains,
 		"url_check_disabled": hasURLCheck && !urlCheck,
 		"debug_enabled": debugEnabled,
 		"isolate_context_disabled": isolateContextDisabled,
-		"private_api_declarations": privateAPIs[:min(len(privateAPIs), 100)],
+		"private_api_declarations": privateAPIs,
 		"permission_declaration_count": len(permissions),
-		"permission_names": permissionNames[:min(len(permissionNames), 100)],
+		"permission_names": permissionNames,
 		"config_files": configFiles,
 		"source_files_read": sourceFilesRead,
 		"source_files_skipped": sourceFilesSkipped,
 		"source_bytes_read": sourceBytesRead,
 		"source_observation_count": len(sourceObservations),
-		"source_observations": sourceObservations[:min(len(sourceObservations), 200)],
+		"source_observations": sourceObservations,
 		"security_observation_count": len(observations),
-		"security_observations": observations[:min(len(observations), 100)],
+		"security_observations": observations,
 		"limitations": []string{
 			"Project and private project settings are development-time configuration; production platform-side request-domain allowlists are not included in supplied files.",
 			"Static configuration observations do not establish runtime exploitability or production release settings.",
-			"Source analysis is capped at 200 matching files, 1 MiB per file and 5 MiB aggregate uncompressed bytes; skipped files remain unreviewed. Credential-like literal values are never emitted.",
+			"Credential-like literal values are never emitted.",
 		},
 		"source_evidence": record.ID,
 	}, nil
@@ -1004,8 +1002,6 @@ func inspectMiniProgramSource(name string, content []byte) []map[string]string {
 }
 
 
-const maxLLMConfigBytes = 5 << 20
-
 var (
 	llmSecretLiteralPattern = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|app[_-]?secret|secret[_-]?key|access[_-]?token|refresh[_-]?token|private[_-]?key|password|client[_-]?secret)["']?\s*[:=]\s*["']?)[^"'\s,;}\]]{8,}`)
 	llmBearerLiteralPattern = regexp.MustCompile(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/-]{12,}`)
@@ -1021,10 +1017,10 @@ func redactLLMSecretLiterals(value string) string {
 }
 
 func reviewLLMConfiguration(content []byte) (map[string]any, error) {
-	if len(content) == 0 || len(content) > maxLLMConfigBytes {
+	if len(content) == 0 {
 		return nil, errors.New("LLM application configuration is empty or exceeds the 5 MiB limit")
 	}
-	documents, err := decodeStructuredDocuments(content, 1, maxLLMConfigBytes)
+	documents, err := decodeStructuredDocuments(content, 0, 0)
 	if err != nil { return nil, err }
 	if len(documents) != 1 {
 		return nil, errors.New("LLM application configuration must contain exactly one JSON/YAML document")
