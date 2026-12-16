@@ -658,3 +658,5 @@
 
 - 活动 Turn 防重入判定现在以关联 Runtime Run 为优先事实源：Runtime 活跃时即使 Turn 行错误显示终态也必须阻止新指令；Runtime 已终态时，即使 Turn 行滞后显示 RUNNING 也不应永久阻塞下一轮。若 Turn 尚未创建 Runtime Run，则仍按 Control Turn 自身非终态判断。
 - PostgreSQL 18 集成回归同时覆盖两种反向状态不一致：active Runtime + stale terminal Turn 被阻止；terminal Runtime + stale active Turn 允许创建新的人工指令和 Runtime Run。
+
+- SSE 服务端的 `stream_error` 使用命名事件，前端此前只监听默认 `message`，会漏掉回放失败原因；现在显式监听并展示回放错误，同时保持 reconnecting 状态，清理时移除监听器。
