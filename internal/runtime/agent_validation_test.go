@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -384,5 +386,58 @@ func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
 			if tc.name=="unknown role" { tc.plan.DelegationRequests[0]=cloneValid(); tc.plan.DelegationRequests[0].ChildRole="Unknown Specialist" }
 			if err:=validateAgentPlan(task,nil,tc.plan);err==nil { t.Fatal("out-of-scope collaboration request was accepted") }
 		})
+	}
+}
+
+func TestAgentPlanPreservesAllDelegationOutcomesForDynamicReplanning(t *testing.T) {
+	t.Parallel()
+	results := make([]agentToolResult, 0, 15)
+	for index := 0; index < 14; index++ {
+		status := "COMPLETED"
+		if index == 0 { status = "FAILED" }
+		results = append(results, agentToolResult{
+			CapabilityKey: "AGENT_DELEGATION",
+			DelegationID: fmt.Sprintf("delegation-%02d", index),
+			ParentDelegationID: "parent-delegation",
+			ChildAgentRunID: fmt.Sprintf("child-agent-%02d", index),
+			Status: status,
+			EvidenceIDs: []string{fmt.Sprintf("evidence-%02d", index)},
+			Output: json.RawMessage(`{"summary":"specialist result"}`),
+		})
+	}
+	results = append(results, agentToolResult{CapabilityKey: "api.schema_review", Status: "COMPLETED"})
+	task := AgentTaskContext{
+		Run: RuntimeRun{ID: "run-1", ProjectID: "project-1", Objective: "Review authorized API evidence"},
+		AgentRunID: "parent-agent",
+		Task: PlannedTask{ID: "task-1", Title: "API review", Domain: "API", TargetRefs: []string{"API_ENDPOINT:https://api.example.test/openapi.json"}},
+	}
+	request, err := buildAgentPlanRequest(task, ModelReference{ProviderID: "provider-1", ModelID: "model-1"},
+		"request-replan", nil, nil, nil, 2, results)
+	if err != nil { t.Fatalf("buildAgentPlanRequest: %v", err) }
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(request.Messages[1].Content), &payload); err != nil { t.Fatal(err) }
+	outcomes, ok := payload["delegation_outcomes"].([]any)
+	if !ok || len(outcomes) != 14 {
+		t.Fatalf("delegation outcome count = %d, want all 14 outcomes", len(outcomes))
+	}
+	first, ok := outcomes[0].(map[string]any)
+	if !ok || first["status"] != "FAILED" || first["delegation_id"] != "delegation-00" {
+		t.Fatalf("earliest failed specialist outcome was lost: %#v", outcomes[0])
+	}
+	evidenceIDs, ok := first["evidence_ids"].([]any)
+	if !ok || len(evidenceIDs) != 1 || evidenceIDs[0] != "evidence-00" {
+		t.Fatalf("partial Evidence reference missing from dedicated delegation outcomes: %#v", first["evidence_ids"])
+	}
+	prior, ok := payload["prior_tool_results"].([]any)
+	if !ok || len(prior) != 12 {
+		t.Fatalf("bounded general prior_tool_results count = %d, want 12", len(prior))
+	}
+}
+
+func TestValidateAgentPlanBoundsSpecialistFanoutPerDecisionRound(t *testing.T) {
+	t.Parallel()
+	plan := agentPlan{DelegationRequests: make([]agentDelegationCall, maxAgentDelegationsPerDecisionRound+1)}
+	if err := validateAgentPlan(AgentTaskContext{}, nil, plan); !errors.Is(err, ErrAgentCollaborationInvalid) {
+		t.Fatalf("plan with excessive specialist fanout = %v, want ErrAgentCollaborationInvalid", err)
 	}
 }
