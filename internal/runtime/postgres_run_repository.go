@@ -173,6 +173,9 @@ func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, in
 		if resource == "PLANNING_MODEL_TOKENS_PER_CALL" || resource == "PLANNING_OUTPUT_TOKENS" {
 			continue // Planner call settings are configuration, not cumulative Run counter resources.
 		}
+		if maximum <= 0 {
+			continue // Zero means no configured ceiling; counters are materialized as unbounded on first use.
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
 			VALUES ($1, $2, $3, $4)
