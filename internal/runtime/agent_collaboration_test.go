@@ -75,6 +75,22 @@ func TestValidateAgentMessageInputEnforcesTrustAndPayloadLimits(t *testing.T) {
 	}
 }
 
+
+func TestValidateAgentCheckpointInputDoesNotApplyFixedPendingReferenceCount(t *testing.T) {
+	input := AgentCheckpointInput{
+		ProjectID: "project", RuntimeRunID: "run", TaskID: "task", AgentRunID: "agent",
+		WorkerID: "worker", LeaseToken: "opaque-token", LeaseGeneration: 1,
+		CheckpointType: "RECOVERY", StateSnapshot: json.RawMessage(`{"recovery":true}`),
+	}
+	for i := 0; i < 96; i++ {
+		input.PendingInvocationRefs = append(input.PendingInvocationRefs, fmt.Sprintf("invocation-%03d", i))
+		input.PendingMessageIDs = append(input.PendingMessageIDs, fmt.Sprintf("message-%03d", i))
+	}
+	if _, err := validateAgentCheckpointInput(input); err != nil {
+		t.Fatalf("checkpoint was rejected by a fixed pending-reference count ceiling: %v", err)
+	}
+}
+
 func TestValidateAgentCheckpointInputHashesImmutableState(t *testing.T) {
 	input := AgentCheckpointInput{
 		ProjectID: "project", RuntimeRunID: "run", TaskID: "task", AgentRunID: "agent",
