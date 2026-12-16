@@ -152,7 +152,7 @@ func (r *PostgresRepository) ListProjectRecords(ctx context.Context, projectID, 
 		       COALESCE(task_id::text, ''), COALESCE(runtime_turn_id::text, ''),
 		       memory_type, title, content, source_type, source_reference,
 		       confidence::float8, trust_level, status, version, metadata,
-		       created_at, updated_at
+		       created_at, updated_at, valid_until
 		FROM memory_records
 		WHERE project_id = $1
 		  AND CASE WHEN $2 = '' THEN status <> 'CANDIDATE' ELSE status = $2 END
@@ -171,7 +171,7 @@ func (r *PostgresRepository) ListProjectRecords(ctx context.Context, projectID, 
 			&item.RuntimeRunID, &item.TaskID, &item.RuntimeTurnID,
 			&item.MemoryType, &item.Title, &item.Content, &item.SourceType,
 			&item.SourceReference, &item.Confidence, &item.TrustLevel,
-			&item.Status, &item.Version, &metadata, &item.CreatedAt, &item.UpdatedAt,
+			&item.Status, &item.Version, &metadata, &item.CreatedAt, &item.UpdatedAt, &item.ValidUntil,
 		); err != nil {
 			return nil, fmt.Errorf("scan Project Memory record: %w", err)
 		}
