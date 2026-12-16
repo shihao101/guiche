@@ -304,6 +304,8 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 			blocked = appendUnique(blocked,"Agent message delegation reference is not a valid identifier.")
 			continue
 		}
+		contentSchema := call.ContentSchema
+		if contentSchema == "" { contentSchema = "agent_message_v1" }
 		idempotencyKey := call.IdempotencyKey
 		if idempotencyKey == "" {
 			idempotencyKey = agentMessageIdempotencyKey(
@@ -311,8 +313,6 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 				call.MessageType, contentSchema, content, trustJSON,
 			)
 		}
-		contentSchema := call.ContentSchema
-		if contentSchema == "" { contentSchema = "agent_message_v1" }
 		input := AgentMessageInput{
 			ProjectID: task.Run.ProjectID, RuntimeRunID: task.Run.ID,
 			SenderAgentRunID: lease.AgentRunID, ReceiverAgentRunID: call.ReceiverAgentRunID,
