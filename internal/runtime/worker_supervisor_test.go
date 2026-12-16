@@ -110,3 +110,21 @@ func TestRunSupervisedWorkerStopsWhenInstanceHeartbeatIsLost(t *testing.T) {
 	_,_,statuses:=repository.snapshot()
 	if statuses[len(statuses)-1]!="FAILED" { t.Fatalf("final status=%v, want FAILED",statuses) }
 }
+
+func TestLeaseHeartbeatIntervalScalesWithConfiguredLease(t *testing.T) {
+	if got := leaseHeartbeatInterval(1); got != time.Second/3 {
+		t.Fatalf("one-second lease heartbeat = %v", got)
+	}
+	if got := leaseHeartbeatInterval(45); got != 15*time.Second {
+		t.Fatalf("45-second lease heartbeat = %v", got)
+	}
+	if got := leaseHeartbeatInterval(0); got != 0 {
+		t.Fatalf("zero lease heartbeat = %v", got)
+	}
+	if got := runtimeDurationFromSeconds(0); got != 0 {
+		t.Fatalf("zero runtime duration = %v", got)
+	}
+	if got := runtimeDurationFromSeconds(int64((1<<63-1)/int64(time.Second))+1); got != time.Duration(1<<63-1) {
+		t.Fatalf("large configured runtime duration overflowed: %v", got)
+	}
+}
