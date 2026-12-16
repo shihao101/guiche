@@ -1411,6 +1411,18 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 			toolCallsUsed, toolCallsReserved, toolCallsMaximum)
 	}
 
+	var taskToolCallsUsed, taskToolCallsMaximum int64
+	if err := pool.QueryRow(ctx, `
+		SELECT used_tool_calls, max_tool_calls FROM task_budgets
+		WHERE task_id=$1 AND project_id=$2
+	`, secondAgentLease.TaskID, createdProject.ID).Scan(&taskToolCallsUsed, &taskToolCallsMaximum); err != nil {
+		t.Fatalf("read Task Tool-call budget: %v", err)
+	}
+	if taskToolCallsUsed != 1 || taskToolCallsMaximum != 0 {
+		t.Fatalf("Task Tool-call budget = used:%d max:%d, want one committed call with zero/unlimited ceiling",
+			taskToolCallsUsed, taskToolCallsMaximum)
+	}
+
 	var findingID, findingStatus, judgeModelID, judgePromptVersion string
 	var reviewedAt time.Time
 	if err := pool.QueryRow(ctx, `
