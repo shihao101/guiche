@@ -333,6 +333,17 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 			}); err != nil {
 			return nil, err
 		}
+		if lease.ResumeFromAgentRunID != "" {
+			if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+				"AGENT_ATTEMPT_RESUMED", map[string]any{
+					"task_id": lease.TaskID,
+					"previous_agent_run_id": lease.ResumeFromAgentRunID,
+					"agent_run_id": agentRunID,
+					"lease_generation": lease.Generation,
+				}); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	var expiresAt time.Time
@@ -954,6 +965,15 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 					"error_code":errorCode,"attempt_count":attemptCount,"max_retries":maxRetries}); err != nil {
 				return err
 			}
+			if lease.ControlTurnID != "" {
+				if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+					"AGENT_TASK_RETRY_SCHEDULED", map[string]any{
+						"task_id": lease.TaskID, "agent_run_id": lease.AgentRunID,
+						"error_code": errorCode, "attempt_count": attemptCount, "max_retries": maxRetries,
+					}); err != nil {
+					return err
+				}
+			}
 			if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit scheduled Task retry: %w", err) }
 			return nil
 		}
@@ -1056,6 +1076,15 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		if err := appendRuntimeEvent(ctx, tx, lease.ProjectID, lease.EngagementID, lease.TaskID,
 			"AGENT_DELEGATION_FAILED", "Delegated specialist Agent failed; the parent Agent may adjust its strategy.",
 			map[string]any{"runtime_run_id": lease.RuntimeRunID, "task_id": lease.TaskID, "agent_run_id": lease.AgentRunID, "error_code": errorCode}, lease.AgentRunID); err != nil { return err }
+		if lease.ControlTurnID != "" {
+			if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+				"AGENT_DELEGATION_FAILED", map[string]any{
+					"task_id": lease.TaskID, "agent_run_id": lease.AgentRunID,
+					"error_code": errorCode, "summary": safeControlInstruction(errorSummary),
+				}); err != nil {
+				return err
+			}
+		}
 		if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit delegated Agent failure: %w", err) }
 		return nil
 	}
