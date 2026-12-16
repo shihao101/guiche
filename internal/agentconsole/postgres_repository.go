@@ -71,13 +71,15 @@ func (r *PostgresRepository) ListConversations(
 	if ownerUserID == "" {
 		return nil, ErrInvalidInput
 	}
+	limit = normalizeAgentConsoleListLimit(limit, 40, 100)
 	rows, err := r.pool.Query(ctx, conversationSelect+`
 		WHERE conversation.owner_user_id = $1
 		  AND conversation.status = 'ACTIVE'
 		  AND ($2 = '' OR conversation.project_id = $2)
 		ORDER BY conversation.last_message_at DESC NULLS LAST,
 		         conversation.updated_at DESC, conversation.id
-`, ownerUserID, projectID)
+		LIMIT $3
+`, ownerUserID, projectID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console Conversations: %w", err)
 	}
@@ -156,6 +158,7 @@ func (r *PostgresRepository) ListMessages(
 	ownerUserID, conversationID string,
 	limit int,
 ) ([]Message, error) {
+	limit = normalizeAgentConsoleListLimit(limit, 80, 200)
 	rows, err := r.pool.Query(ctx, `
 		SELECT message.id::text, message.conversation_id::text,
 		       message.role, message.content, message.content_type,
@@ -167,7 +170,8 @@ func (r *PostgresRepository) ListMessages(
 		  AND conversation.owner_user_id = $2
 		  AND conversation.status = 'ACTIVE'
 		ORDER BY message.created_at DESC, message.id DESC
-	`, conversationID, ownerUserID)
+		LIMIT $3
+	`, conversationID, ownerUserID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console messages: %w", err)
 	}
@@ -380,11 +384,13 @@ func (r *PostgresRepository) ListTurns(
 	ownerUserID, conversationID string,
 	limit int,
 ) ([]Turn, error) {
+	limit = normalizeAgentConsoleListLimit(limit, 40, 100)
 	rows, err := r.pool.Query(ctx, turnSelect+`
 		WHERE turn.conversation_id = $1
 		  AND conversation.owner_user_id = $2
 		ORDER BY turn.created_at DESC, turn.id DESC
-	`, conversationID, ownerUserID)
+		LIMIT $3
+	`, conversationID, ownerUserID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Control Turns: %w", err)
 	}
@@ -609,4 +615,21 @@ func clipInstruction(value string, max int) string {
 		return string(runes[:max])
 	}
 	return string(runes)
+}
+
+
+func normalizeAgentConsoleListLimit(limit, fallback, maximum int) int {
+	if fallback <= 0 {
+		fallback = 40
+	}
+	if maximum < fallback {
+		maximum = fallback
+	}
+	if limit <= 0 {
+		return fallback
+	}
+	if limit > maximum {
+		return maximum
+	}
+	return limit
 }
