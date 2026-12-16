@@ -224,6 +224,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             <div className="runtime-run-task-heading"><b>{task.title}</b><span>{task.status}</span></div>
                             <p>{task.description}</p>
                             <small>{task.domain} · Agent 角色：{task.agent_role || "待分配"} · 尝试次数：{task.attempt_count} · Agent 执行：{task.agent_execution_count}</small>
+                            {task.status === "READY" && task.attempt_count > 0 && <small>计划重试时间：{timeLabel(task.next_attempt_at)}</small>}
                             <small>目标：{task.target_refs.length ? task.target_refs.join("、") : "未指定"} </small>
                             <small>所需能力：{task.required_capabilities.length ? task.required_capabilities.join("、") : "未记录"}</small>
                             {task.completion_criteria.length > 0 && <small>完成标准：{task.completion_criteria.join("；")}</small>}
@@ -245,11 +246,40 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                                 {step.model_invocation_id && <code>Model Invocation：{step.model_invocation_id}</code>}
                               </li>)}
                             </ol> : <small>暂无已持久化执行步骤。</small>}
-                            {agent.latest_checkpoint && <small>最近检查点 #{agent.latest_checkpoint.checkpoint_number} · {agent.latest_checkpoint.checkpoint_type} · Step {agent.latest_checkpoint.current_step} · {timeLabel(agent.latest_checkpoint.created_at)}</small>}
+                            <div className="runtime-run-checkpoint-history">
+                              <strong>检查点历史（{agent.checkpoints?.length ?? (agent.latest_checkpoint ? 1 : 0)}）</strong>
+                              {(agent.checkpoints?.length ? agent.checkpoints : agent.latest_checkpoint ? [agent.latest_checkpoint] : []).map((checkpoint) => (
+                                <small key={checkpoint.id}>#{checkpoint.checkpoint_number} · {checkpoint.checkpoint_type} · Turn {checkpoint.current_turn} / Step {checkpoint.current_step} · SHA-256 {checkpoint.state_hash} · {timeLabel(checkpoint.created_at)}</small>
+                              ))}
+                              {!(agent.checkpoints?.length || agent.latest_checkpoint) && <small>尚无持久化检查点。</small>}
+                            </div>
                             {agent.error_summary && <small className="runtime-run-error-summary">{agent.error_code}: {agent.error_summary}</small>}
                             {Object.keys(agent.output_summary).length > 0 && <pre>{JSON.stringify(agent.output_summary, null, 2)}</pre>}
                           </article>
                         )) : <small>尚无 Agent Execution 记录。</small>}
+                      </section>
+                      <section className="runtime-run-detail-section" aria-label="Agent 消息协作时间线">
+                        <strong>Agent 消息协作时间线</strong>
+                        {detail.messages.length ? detail.messages.map((message) => (
+                          <article className="runtime-run-task" key={message.id}>
+                            <div className="runtime-run-task-heading">
+                              <b>{message.sender_profile_name} → {message.receiver_profile_name}</b>
+                              <span>{message.message_type} · {message.status}</span>
+                            </div>
+                            <small>Message：{message.id} · Correlation：{message.correlation_id}</small>
+                            {message.delegation_id && <small>关联委派：{message.delegation_id}</small>}
+                            <small>发送：{timeLabel(message.created_at)} · 尝试次数：{message.attempts}{message.acknowledged_at ? " · 已确认：" + timeLabel(message.acknowledged_at) : " · 尚未确认"}</small>
+                            {message.last_error_summary && <small className="runtime-run-error-summary">{message.last_error_code}: {message.last_error_summary}</small>}
+                            <details>
+                              <summary>查看结构化消息与信任分类</summary>
+                              <pre>{JSON.stringify({
+                                content_schema: message.content_schema,
+                                content: message.content,
+                                trust_classification: message.trust_classification,
+                              }, null, 2)}</pre>
+                            </details>
+                          </article>
+                        )) : <small>当前 Run 尚无 Agent 间消息；委派、协作或交接发生后会在此显示。</small>}
                       </section>
                       <section className="runtime-run-detail-section">
                         <strong>动态 Agent 委派关系</strong>
@@ -307,6 +337,15 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             <small>{finding.domain} · 置信度：{finding.confidence} · Finding：{finding.id}</small>
                             <p>{finding.reasoning}</p>
                             <small>支撑 Evidence：{finding.evidence_ids.join("、") || "无"}</small>
+                            {finding.evidence_ids.length > 0 && (
+                              <details>
+                                <summary>查看 Finding 关联的 Evidence 来源</summary>
+                                {finding.evidence_ids.map((evidenceID) => {
+                                  const evidence = detail.evidence.find((item) => item.id === evidenceID);
+                                  return <small key={evidenceID}>Evidence 标题：{evidence?.title ?? "该 Evidence 不在当前快照中"} · {evidence?.source_type ?? "UNKNOWN"} · {evidenceID}{evidence ? " · SHA-256 " + evidence.content_hash : ""}</small>;
+                                })}
+                              </details>
+                            )}
                           </article>
                         )) : <small>当前 Run 尚无由本次 Run Evidence 支撑的 Finding。</small>}
                       </section>
@@ -318,6 +357,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
                             <p>{coverage.description}</p>
                             <small>{coverage.test_dimension} · Coverage：{coverage.id}</small>
                             <small>关联 Task：{coverage.task_id || "—"} · Evidence：{coverage.evidence_id || "—"}</small>
+                            {coverage.evidence_id && (() => { const evidence = detail.evidence.find((item) => item.id === coverage.evidence_id); return <small>Evidence 标题：{evidence?.title ?? "该 Evidence 不在当前快照中"} · {evidence?.source_type ?? "UNKNOWN"} · SHA-256：{evidence?.content_hash ?? "—"}</small>; })()}
                             {coverage.blocker_reason && <small className="runtime-run-error-summary">阻塞原因：{coverage.blocker_reason}</small>}
                           </article>
                         )) : <small>当前 Run 尚无关联 Task 的 Coverage 记录。</small>}

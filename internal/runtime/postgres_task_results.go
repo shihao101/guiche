@@ -46,12 +46,12 @@ func persistTaskAgentResults(
 	}
 
 	var targetRefs []string
-	var taskDomain string
+	var taskDomain, parentTaskID string
 	if err := tx.QueryRow(ctx, `
-		SELECT target_refs, domain FROM tasks
+		SELECT target_refs, domain, COALESCE(parent_task_id::text, '') FROM tasks
 		WHERE id = $1 AND project_id = $2 AND runtime_run_id = $3
 		FOR UPDATE
-	`, lease.TaskID, lease.ProjectID, lease.RuntimeRunID).Scan(&targetRefs, &taskDomain); err != nil {
+	`, lease.TaskID, lease.ProjectID, lease.RuntimeRunID).Scan(&targetRefs, &taskDomain, &parentTaskID); err != nil {
 		return 0, 0, fmt.Errorf("load exact Task target references: %w", err)
 	}
 	affectedAssets, err := json.Marshal(targetRefs)
@@ -156,31 +156,43 @@ func persistTaskAgentResults(
 			"task_id": lease.TaskID,
 			"agent_run_id": lease.AgentRunID,
 		})
-		_, err = tx.Exec(ctx, `
+		var persistedFindingID string
+		err = tx.QueryRow(ctx, `
 			INSERT INTO findings (
-				id, project_id, engagement_id, title, description, domain,
+				id, project_id, engagement_id, fingerprint, title, description, domain,
 				vulnerability_category, severity, confidence, status,
 				affected_assets, reasoning, impact, remediation,
 				judge_model_id, judge_prompt_version, reviewed_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+				$1, $2, $3,
+				md5(jsonb_build_array(
+					lower(btrim($6)), lower(btrim($7)),
+					lower(regexp_replace(btrim($4), '\s+', ' ', 'g')),
+					(SELECT COALESCE(jsonb_agg(asset ORDER BY asset COLLATE "C"), '[]'::jsonb)
+					 FROM (SELECT DISTINCT jsonb_array_elements_text($11::jsonb) AS asset) AS assets)
+				)::text),
+				$4, $5, $6, $7, $8, $9, $10,
 				$11, $12::text, $13, $14, NULLIF($15, '')::uuid,
 				NULLIF($16, ''), $17
 			)
+			ON CONFLICT (engagement_id, fingerprint)
+			WHERE engagement_id IS NOT NULL AND status <> 'DUPLICATE'
+			DO UPDATE SET updated_at = NOW()
+			RETURNING id::text
 		`, findingID, lease.ProjectID, lease.EngagementID,
 			candidate.Title, candidate.Description, taskDomain, candidate.Category,
 			candidate.Severity, candidate.Confidence, findingStatus, affectedAssets,
 			string(reasoning), candidate.Impact, candidate.Remediation,
-			judgeModelID, judgePromptVersion, reviewedAt)
+			judgeModelID, judgePromptVersion, reviewedAt).Scan(&persistedFindingID)
 		if err != nil {
-			return findingCount, 0, fmt.Errorf("persist candidate Finding: %w", err)
+			return findingCount, 0, fmt.Errorf("persist or merge candidate Finding: %w", err)
 		}
 		for _, evidenceID := range candidate.EvidenceIDs {
 			_, err := tx.Exec(ctx, `
 				INSERT INTO finding_evidence (project_id, finding_id, evidence_id, relationship_type)
 				VALUES ($1, $2, $3, 'SUPPORTS')
 				ON CONFLICT (finding_id, evidence_id) DO NOTHING
-			`, lease.ProjectID, findingID, evidenceID)
+			`, lease.ProjectID, persistedFindingID, evidenceID)
 			if err != nil {
 				return findingCount, 0, fmt.Errorf("link candidate Finding Evidence: %w", err)
 			}
@@ -189,6 +201,9 @@ func persistTaskAgentResults(
 	}
 
 	coverageCount := 0
+	if parentTaskID != "" && len(output.Coverage) > 0 {
+		return findingCount, coverageCount, errors.New("delegated child Task cannot persist Engagement Coverage updates; parent Task owns Coverage state")
+	}
 	for _, update := range output.Coverage {
 		if !validCoverageResultStatus(update.Status) {
 			return findingCount, coverageCount, errors.New("Agent output requested an invalid coverage state")
@@ -205,22 +220,33 @@ func persistTaskAgentResults(
 				return findingCount, coverageCount, fmt.Errorf("coverage update references unvalidated Evidence %s", evidenceID)
 			}
 		}
-		var coverageID, previousStatus string
+		var coverageID, previousStatus, latestTaskID string
 		err := tx.QueryRow(ctx, `
-			SELECT id::text, status
+			SELECT id::text, status, COALESCE(latest_task_id::text, '')
 			FROM coverage_items
 			WHERE project_id = $1 AND engagement_id = $2
-			  AND latest_task_id = $3 AND test_case_key = $4
+			  AND test_case_key = $3
 			FOR UPDATE
-		`, lease.ProjectID, lease.EngagementID, lease.TaskID, update.TestCaseKey).Scan(&coverageID, &previousStatus)
+		`, lease.ProjectID, lease.EngagementID, update.TestCaseKey).Scan(&coverageID, &previousStatus, &latestTaskID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return findingCount, coverageCount, fmt.Errorf("coverage item %s does not exist for Task", update.TestCaseKey)
+			return findingCount, coverageCount, fmt.Errorf("coverage item %s does not exist for Engagement", update.TestCaseKey)
 		}
 		if err != nil {
-			return findingCount, coverageCount, fmt.Errorf("load Task coverage item: %w", err)
+			return findingCount, coverageCount, fmt.Errorf("load Engagement Coverage item: %w", err)
 		}
-		if previousStatus != "PLANNED" && previousStatus != "IN_PROGRESS" {
-			return findingCount, coverageCount, fmt.Errorf("coverage item %s is already in terminal state %s", update.TestCaseKey, previousStatus)
+		// The newest planned Task owns this stable Coverage identity. A slower
+		// Task from a prior Run/revision may still finish, but must not overwrite
+		// the result expected by the newer Task.
+		if latestTaskID != lease.TaskID {
+			continue
+		}
+		// Replaying an already persisted result is idempotent. Terminal Coverage
+		// is retained within the same Run; a new Run resets it during planning.
+		if coverageStateIsTerminal(previousStatus) {
+			continue
+		}
+		if previousStatus != "IN_PROGRESS" && !coverageStateIsActionable(previousStatus) {
+			return findingCount, coverageCount, fmt.Errorf("coverage item %s has unsupported prior state %s", update.TestCaseKey, previousStatus)
 		}
 		var assessmentAt any
 		if update.Status == "TESTED_NO_ISSUE" || update.Status == "CANDIDATE_FOUND" || update.Status == "NOT_APPLICABLE" {

@@ -66,6 +66,7 @@ type RuntimeTaskSnapshot struct {
 	RequiredCapabilities []string `json:"required_capabilities"`
 	CompletionCriteria []string `json:"completion_criteria"`
 	AttemptCount int `json:"attempt_count"`
+	NextAttemptAt time.Time `json:"next_attempt_at"`
 	CreatedAt time.Time `json:"created_at"`
 	AgentExecutionCount int `json:"agent_execution_count"`
 }
@@ -106,6 +107,7 @@ type RuntimeAgentSnapshot struct {
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	Steps []RuntimeAgentStepSnapshot `json:"steps"`
+	Checkpoints []RuntimeCheckpointSnapshot `json:"checkpoints"`
 	LatestCheckpoint *RuntimeCheckpointSnapshot `json:"latest_checkpoint,omitempty"`
 }
 
@@ -383,6 +385,7 @@ type PlanRevision struct {
 
 type PlannedTask struct {
 	ID                   string
+	ParentTaskID         string
 	RuntimeRunID         string
 	PlanRevisionID       string
 	ProjectID            string

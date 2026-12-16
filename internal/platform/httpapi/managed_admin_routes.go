@@ -7,20 +7,22 @@ import (
 	"strings"
 
 	"github.com/shihao101/guiche/internal/auth"
+	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/toolgateway"
 )
 
 type managedAdminRoutes struct {
 	authentication *auth.Service
+	projects *project.Service
 	skills *skillruntime.Admin
 	tools *toolgateway.Service
 	logger *slog.Logger
 }
 
-func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service, skills *skillruntime.Admin, tools *toolgateway.Service, logger *slog.Logger) {
+func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service, projects *project.Service, skills *skillruntime.Admin, tools *toolgateway.Service, logger *slog.Logger) {
 	if logger==nil { logger=slog.Default() }
-	h:=&managedAdminRoutes{authentication:authentication,skills:skills,tools:tools,logger:logger}
+	h:=&managedAdminRoutes{authentication:authentication,projects:projects,skills:skills,tools:tools,logger:logger}
 	if skills!=nil {
 		mux.HandleFunc("GET /api/v1/admin/skills",h.listSkills)
 		mux.HandleFunc("POST /api/v1/admin/skills",h.importSkill)
@@ -29,6 +31,8 @@ func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service
 		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}/current-version",h.setSkillCurrentVersion)
 		mux.HandleFunc("GET /api/v1/admin/agent-profiles",h.listAgentProfiles)
 		mux.HandleFunc("PATCH /api/v1/admin/agent-profiles/{profileID}/skills",h.setAgentProfileSkills)
+		mux.HandleFunc("GET /api/v1/admin/projects/{projectID}/skills",h.listProjectSkillBindings)
+		mux.HandleFunc("PUT /api/v1/admin/projects/{projectID}/skills/{skillID}",h.setProjectSkillBinding)
 	}
 	if tools!=nil {
 		mux.HandleFunc("GET /api/v1/admin/tools",h.listTools)
@@ -62,6 +66,46 @@ func (h *managedAdminRoutes) listSkills(w http.ResponseWriter,r *http.Request) {
 	writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"items":items},"meta":requestMeta(r)})
 }
 
+func (h *managedAdminRoutes) authorizeProject(w http.ResponseWriter, r *http.Request, write bool) (*auth.SessionRecord, bool) {
+	if !h.authorize(w,r,write) { return nil,false }
+	if h.projects == nil { writeAPIError(w,http.StatusServiceUnavailable,"PROJECT_SERVICE_UNAVAILABLE","项目服务暂不可用",r); return nil,false }
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" { writeAPIError(w,http.StatusUnauthorized,"AUTH_SESSION_EXPIRED","登录状态已失效，请重新登录",r); return nil,false }
+	session, err := h.authentication.AuthenticateSession(r.Context(),cookie.Value)
+	if err != nil { h.internal(w,r,"authenticate Project Skill binding session",err); return nil,false }
+	if session == nil { writeAPIError(w,http.StatusUnauthorized,"AUTH_SESSION_EXPIRED","登录状态已失效，请重新登录",r); return nil,false }
+	permission := "project.read"
+	if write { permission = "project.manage" }
+	if err := h.projects.RequireProjectPermission(r.Context(),session.UserID,r.PathValue("projectID"),permission); err != nil {
+		if errors.Is(err,project.ErrForbidden) || errors.Is(err,project.ErrNotFound) { writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","项目不存在或当前账号无权访问",r); return nil,false }
+		h.internal(w,r,"authorize Project Skill binding",err); return nil,false
+	}
+	return session,true
+}
+
+func (h *managedAdminRoutes) listProjectSkillBindings(w http.ResponseWriter, r *http.Request) {
+	if _,ok:=h.authorizeProject(w,r,false); !ok { return }
+	items,err:=h.skills.ListProjectBindings(r.Context(),r.PathValue("projectID"))
+	if errors.Is(err,skillruntime.ErrProjectNotFound) { writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","项目不存在",r); return }
+	if err!=nil { h.internal(w,r,"list Project Skill bindings",err); return }
+	writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"items":items},"meta":requestMeta(r)})
+}
+
+func (h *managedAdminRoutes) setProjectSkillBinding(w http.ResponseWriter, r *http.Request) {
+	session,ok:=h.authorizeProject(w,r,true); if !ok { return }
+	var input struct { Enabled *bool `json:"enabled"` }
+	if !decodeAuthJSON(w,r,&input) { return }
+	if input.Enabled==nil { writeAPIError(w,http.StatusBadRequest,"VALIDATION_ERROR","必须明确指定 enabled",r); return }
+	projectID,skillID:=r.PathValue("projectID"),r.PathValue("skillID")
+	err:=h.skills.SetProjectBinding(r.Context(),projectID,skillID,session.UserID,*input.Enabled)
+	switch {
+	case errors.Is(err,skillruntime.ErrProjectNotFound), errors.Is(err,skillruntime.ErrSkillNotFound): writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","项目或 Skill 不存在",r)
+	case errors.Is(err,skillruntime.ErrProjectForbidden): writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","项目不存在或当前账号无权管理",r)
+	case errors.Is(err,skillruntime.ErrSkillState): writeAPIError(w,http.StatusConflict,"SKILL_STATE_INVALID","只有全局已启用且通过校验的用户 Skill 才能绑定到项目",r)
+	case err!=nil: h.internal(w,r,"set Project Skill binding",err)
+	default: writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"project_id":projectID,"skill_id":skillID,"enabled":*input.Enabled},"meta":requestMeta(r)})
+	}
+}
 func (h *managedAdminRoutes) importSkill(w http.ResponseWriter,r *http.Request) {
 	if !h.authorize(w,r,true){return}
 	var input struct{ Document string `json:"document"` }

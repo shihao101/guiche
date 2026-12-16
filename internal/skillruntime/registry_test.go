@@ -11,8 +11,8 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	if len(registry.Names()) != 7 {
-		t.Fatalf("loaded %d Skills, want 7: %#v", len(registry.Names()), registry.Names())
+	if len(registry.Names()) != 10 {
+		t.Fatalf("loaded %d Skills, want 10: %#v", len(registry.Names()), registry.Names())
 	}
 	context, err := registry.LoadForAgent(
 		[]string{"web-passive-surface-review", "evidence-analysis"},
@@ -30,6 +30,69 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if strings.Contains(context, "API Schema Review") {
 		t.Fatal("Skill Registry leaked a Skill outside the Agent allowlist")
 	}
+}
+
+func TestWebWellKnownResourceSkillIsBoundToItsCapability(t *testing.T) {
+	registry,err:=NewBuiltinRegistry()
+	if err!=nil{t.Fatal(err)}
+	guidance,err:=registry.LoadForAgent(
+		[]string{"web-well-known-resource-review"},
+		"WEB",
+		[]string{"web.well_known_resource_review"},
+	)
+	if err!=nil{t.Fatalf("LoadForAgent: %v",err)}
+	for _,phrase:=range []string{"security.txt","robots.txt","sitemap.xml","one HTTPS GET","No redirects","raw resource content"}{
+		if !strings.Contains(strings.ToLower(guidance),strings.ToLower(phrase)){
+			t.Errorf("well-known resource Skill missing %q",phrase)
+		}
+	}
+	withoutCapability,err:=registry.LoadForAgent(
+		[]string{"web-well-known-resource-review"},"WEB",[]string{"web.passive_surface_review"},
+	)
+	if err!=nil{t.Fatal(err)}
+	if withoutCapability!=""{t.Fatal("well-known resource Skill loaded without its exact capability")}
+}
+
+func TestAPISafeEndpointProbeSkillDefinesSingleAuthorizedGET(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil { t.Fatal(err) }
+	guidance, err := registry.LoadForAgent(
+		[]string{"api-safe-endpoint-probe"},
+		"API",
+		[]string{"api.safe_endpoint_probe"},
+	)
+	if err != nil { t.Fatalf("LoadForAgent: %v",err) }
+	for _, phrase := range []string{"One HTTPS GET only","No credentials","redirect following","route discovery","exact API_ENDPOINT"} {
+		if !strings.Contains(strings.ToLower(guidance),strings.ToLower(phrase)) {
+			t.Errorf("API probe Skill missing %q",phrase)
+		}
+	}
+	withoutCapability, err := registry.LoadForAgent(
+		[]string{"api-safe-endpoint-probe"},"API",[]string{"api.schema_review"},
+	)
+	if err != nil { t.Fatal(err) }
+	if withoutCapability != "" { t.Fatal("API probe Skill must not load without its capability") }
+}
+
+func TestWebTCPFingerprintSkillProvidesOnlyReviewedProfileGuidance(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil { t.Fatal(err) }
+	guidance, err := registry.LoadForAgent(
+		[]string{"web-tcp-service-fingerprint"},
+		"WEB",
+		[]string{"web.tcp_service_fingerprint"},
+	)
+	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
+	for _, phrase := range []string{"tcp-top100", "tcp-top1000", "No UDP scanning", "cannot grant authorization"} {
+		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
+			t.Errorf("TCP fingerprint Skill guidance missing %q", phrase)
+		}
+	}
+	withoutCapability, err := registry.LoadForAgent(
+		[]string{"web-tcp-service-fingerprint"}, "WEB", []string{"web.passive_surface_review"},
+	)
+	if err != nil { t.Fatal(err) }
+	if withoutCapability != "" { t.Fatal("TCP Skill must not be injected when its Capability is not allowed") }
 }
 
 func TestSkillRegistryRejectsUnknownOrMismatchedAllowlist(t *testing.T) {

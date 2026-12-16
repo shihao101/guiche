@@ -33,6 +33,13 @@ jobs:
         run: go vet ./...
       - name: Unit tests
         run: go test -race ./...
+      - name: Real Docker Tool deployment lifecycle
+        run: |
+          docker info
+          docker pull alpine:3.20
+          image_reference="$(docker image inspect --format='{{index .RepoDigests 0}}' alpine:3.20)"
+          test -n "$image_reference"
+          GQ_DOCKER_TEST_IMAGE="$image_reference" go test -tags integration -count=1 -v ./internal/dockerexec -run TestToolManagerRealDockerLifecycle
       - name: Build
         run: go build -trimpath ./...
       - name: Upload Go checksum and formatted sources
@@ -72,8 +79,6 @@ jobs:
       GQ_TEST_DATABASE_URL: postgres://guiche_test:guiche_test_password@127.0.0.1:5432/guiche_test?sslmode=disable
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27.5"
@@ -81,7 +86,7 @@ jobs:
       - name: Resolve Go modules
         run: go mod tidy
       - name: Apply all migrations and verify database constraints
-        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/modelgateway ./internal/runtime ./internal/reporting ./internal/skillruntime ./internal/toolgateway
+        run: go test -tags integration -count=1 -v ./internal/database/migrate ./internal/auth ./internal/project ./internal/activity ./internal/modelgateway ./internal/runtime ./internal/reporting ./internal/skillruntime ./internal/toolgateway ./internal/tooldeployment
 
   python:
     name: Python protocol tests
@@ -123,6 +128,7 @@ jobs:
       GQ_TEST_CAPTCHA_ANSWER: E2E2E
       GQ_E2E_USERNAME: e2e-admin
       GQ_E2E_PASSWORD: e2e-password-strong-2026
+      GQ_E2E_OLLAMA_URL: http://127.0.0.1:11434
       GQ_PROJECT_STORAGE_ROOTS: /tmp/guiche-e2e-projects
       GQ_HTTP_ADDR: 127.0.0.1:8080
     defaults:
@@ -130,8 +136,6 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-node@v6
         with:
           node-version: "26.13.1"
@@ -140,6 +144,26 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: true
+      - name: Start deterministic loopback Ollama
+        run: |
+          node ./e2e/mock-ollama.mjs >/tmp/guiche-e2e-ollama.log 2>&1 &
+          echo $! >/tmp/guiche-e2e-ollama.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:11434/api/tags >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/guiche-e2e-ollama.log
+          exit 1
+      - name: Start deterministic Activity SSE fault proxy
+        run: |
+          node ./e2e/activity-sse-proxy.mjs >/tmp/guiche-activity-proxy.log 2>&1 &
+          echo $! >/tmp/guiche-activity-proxy.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:11435/__test/state >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/guiche-activity-proxy.log
+          exit 1
       - name: Migrate and seed real PostgreSQL API
         working-directory: .
         run: |
@@ -157,6 +181,24 @@ jobs:
           done
           cat /tmp/guiche-api-e2e.log
           exit 1
+      - name: Start real Orchestrator, Agent, Report and Activity Workers
+        working-directory: .
+        run: |
+          nohup go run ./cmd/guiche-worker >/tmp/guiche-worker-e2e.log 2>&1 &
+          echo $! >/tmp/guiche-worker-e2e.pid
+          for attempt in $(seq 1 60); do
+            if grep -q "Guiche Orchestrator, Agent, Report and Activity Outbox Workers started" /tmp/guiche-worker-e2e.log 2>/dev/null; then
+              sleep 2
+              if kill -0 "$(cat /tmp/guiche-worker-e2e.pid)" 2>/dev/null; then exit 0; fi
+            fi
+            if ! kill -0 "$(cat /tmp/guiche-worker-e2e.pid)" 2>/dev/null; then
+              cat /tmp/guiche-worker-e2e.log
+              exit 1
+            fi
+            sleep 2
+          done
+          cat /tmp/guiche-worker-e2e.log
+          exit 1
       - name: Install dependencies
         run: |
           test -f package-lock.json
@@ -171,6 +213,17 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser end-to-end tests
         run: npm run test:e2e
+      - name: Upload real API and Worker E2E logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guiche-runtime-e2e-logs
+          path: |
+            /tmp/guiche-api-e2e.log
+            /tmp/guiche-worker-e2e.log
+            /tmp/guiche-e2e-ollama.log
+            /tmp/guiche-activity-proxy.log
+          if-no-files-found: warn
       - name: Upload npm dependency lock
         if: always()
         uses: actions/upload-artifact@v4

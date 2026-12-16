@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -679,14 +681,81 @@ func policyTargetsWithin(requested, allowed []string) bool {
 }
 
 func targetScopesOverlap(left, right TargetScope) bool {
-	leftType := strings.ToUpper(left.TargetType)
-	rightType := strings.ToUpper(right.TargetType)
+	leftType := strings.ToUpper(strings.TrimSpace(left.TargetType))
+	rightType := strings.ToUpper(strings.TrimSpace(right.TargetType))
 	leftValue := strings.ToLower(strings.TrimSpace(left.NormalizedValue))
 	rightValue := strings.ToLower(strings.TrimSpace(right.NormalizedValue))
-	if (leftType == "DOMAIN" || leftType == "SUBDOMAIN") && (rightType == "DOMAIN" || rightType == "SUBDOMAIN") {
+
+	leftDomain, rightDomain := isDomainTargetScope(leftType), isDomainTargetScope(rightType)
+	leftURL, rightURL := isURLTargetScope(leftType), isURLTargetScope(rightType)
+	if leftDomain && rightDomain {
 		return domainContains(leftValue, rightValue) || domainContains(rightValue, leftValue)
 	}
+	if leftDomain && rightURL {
+		parsed, err := url.Parse(rightValue)
+		return err == nil && domainContains(leftValue, strings.ToLower(parsed.Hostname()))
+	}
+	if leftURL && rightDomain {
+		parsed, err := url.Parse(leftValue)
+		return err == nil && domainContains(rightValue, strings.ToLower(parsed.Hostname()))
+	}
+	if leftURL && rightURL {
+		leftParsed, leftErr := url.Parse(leftValue)
+		rightParsed, rightErr := url.Parse(rightValue)
+		if leftErr != nil || rightErr != nil || leftParsed == nil || rightParsed == nil ||
+			!strings.EqualFold(leftParsed.Host, rightParsed.Host) {
+			return false
+		}
+		return authorizationPathContains(leftParsed.EscapedPath(), rightParsed.EscapedPath()) ||
+			authorizationPathContains(rightParsed.EscapedPath(), leftParsed.EscapedPath())
+	}
+	if isIPTargetScope(leftType) && isIPTargetScope(rightType) {
+		leftNetwork, leftOK := targetScopeNetwork(leftType, leftValue)
+		rightNetwork, rightOK := targetScopeNetwork(rightType, rightValue)
+		if !leftOK || !rightOK {
+			return leftValue == rightValue
+		}
+		return leftNetwork.Contains(rightNetwork.IP) || rightNetwork.Contains(leftNetwork.IP)
+	}
 	return leftType == rightType && leftValue == rightValue
+}
+
+func isDomainTargetScope(value string) bool {
+	return value == "DOMAIN" || value == "SUBDOMAIN"
+}
+
+func isURLTargetScope(value string) bool {
+	return value == "URL" || value == "API_ENDPOINT"
+}
+
+func isIPTargetScope(value string) bool {
+	return value == "IP" || value == "CIDR"
+}
+
+func targetScopeNetwork(scopeType, value string) (*net.IPNet, bool) {
+	if scopeType == "CIDR" {
+		_, network, err := net.ParseCIDR(value)
+		return network, err == nil
+	}
+	ip := net.ParseIP(value)
+	if ip == nil {
+		return nil, false
+	}
+	bits := 128
+	if ip.To4() != nil {
+		bits = 32
+	}
+	return &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)}, true
+}
+
+func authorizationPathContains(parent, candidate string) bool {
+	if parent == "" {
+		parent = "/"
+	}
+	if candidate == "" {
+		candidate = "/"
+	}
+	return candidate == parent || strings.HasPrefix(candidate, strings.TrimSuffix(parent, "/")+"/")
 }
 
 func domainContains(parent, candidate string) bool {

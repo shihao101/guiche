@@ -23,6 +23,8 @@ type authRepositoryStub struct {
 	challengeID      string
 	challengeImage   []byte
 	challengeBinding []byte
+	session *auth.SessionRecord
+	permissionAllowed bool
 }
 
 func (s *authRepositoryStub) CreateCaptchaChallenge(_ context.Context, id string, _, binding, imagePNG []byte, _ string, _ time.Duration, _ int) error {
@@ -64,7 +66,12 @@ func (s *authRepositoryStub) CreateSession(context.Context, string, string, []by
 }
 
 func (s *authRepositoryStub) FindSessionByTokenHash(context.Context, []byte, time.Duration) (*auth.SessionRecord, error) {
-	return nil, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.session == nil { return nil, nil }
+	record := *s.session
+	record.CSRFTokenHash = append([]byte(nil), s.session.CSRFTokenHash...)
+	return &record, nil
 }
 
 func (s *authRepositoryStub) RevokeSession(context.Context, string) error {
@@ -80,7 +87,7 @@ func (s *authRepositoryStub) UpdateLastLogin(context.Context, string) error {
 }
 
 func (s *authRepositoryStub) HasPermission(context.Context, string, string) (bool, error) {
-	return false, nil
+	return s.permissionAllowed, nil
 }
 
 func (s *authRepositoryStub) BootstrapInitialAdmin(context.Context, auth.BootstrapInput) (auth.BootstrapResult, error) {
@@ -239,6 +246,18 @@ func TestLoginFailureDoesNotRevealAccountExistence(t *testing.T) {
 
 type runtimeRouteRepositoryStub struct {
 	runtime.Repository
+	runErr error
+	snapshotCalled bool
+}
+
+func (s *runtimeRouteRepositoryStub) GetRun(_ context.Context, _ string, projectID, runID string) (runtime.RuntimeRun, error) {
+	if s.runErr != nil { return runtime.RuntimeRun{}, s.runErr }
+	return runtime.RuntimeRun{ID:runID, ProjectID:projectID}, nil
+}
+
+func (s *runtimeRouteRepositoryStub) GetRunExecutionSnapshot(_ context.Context, projectID, runID string) (runtime.RuntimeExecutionSnapshot, error) {
+	s.snapshotCalled = true
+	return runtime.RuntimeExecutionSnapshot{RunID:runID}, nil
 }
 
 func TestRuntimeExecutionRouteRequiresAuthenticatedSession(t *testing.T) {
@@ -280,4 +299,39 @@ func TestRuntimeExecutionRouteRequiresAuthenticatedSession(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRuntimeExecutionRouteAuthorizesRunBeforeReadingSnapshot(t *testing.T) {
+	t.Parallel()
+	authRepo := &authRepositoryStub{session:&auth.SessionRecord{
+		ID:"11111111-1111-4111-8111-111111111111", UserID:"user-1", Status:"ACTIVE",
+		CSRFTokenHash:make([]byte,32), ExpiresAt:time.Now().Add(time.Hour),
+	}}
+	authentication, err := auth.NewService(authRepo, auth.ServiceConfig{
+		HMACKey:[]byte("test-auth-hmac-secret-key-minimum-32-bytes"),
+		CaptchaTTL:2*time.Minute, CaptchaMaxAttempts:5,
+		SessionTTL:12*time.Hour, SessionIdleTimeout:30*time.Minute,
+	})
+	if err != nil { t.Fatal(err) }
+	runtimeRepo := &runtimeRouteRepositoryStub{}
+	api := NewWithDependencies(testConfig(), BuildInfo{Version:"test"}, slog.New(slog.NewTextHandler(io.Discard,nil)),
+		Dependencies{Authentication:authentication, Runtime:runtimeRepo})
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/projects/project-1/runs/run-1/execution", nil)
+	request.AddCookie(&http.Cookie{Name:sessionCookieName, Value:"valid-session-token"})
+	api.httpServer.Handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK { t.Fatalf("authorized execution snapshot status=%d, body=%s",recorder.Code,recorder.Body.String()) }
+	if !runtimeRepo.snapshotCalled { t.Fatal("authorized Runtime execution snapshot was not queried") }
+	if !strings.Contains(recorder.Body.String(), `"run_id":"run-1"`) { t.Fatalf("execution snapshot response omitted Run identity: %s",recorder.Body.String()) }
+
+	forbiddenRepo := &runtimeRouteRepositoryStub{runErr:runtime.ErrRunNotFound}
+	forbiddenAPI := NewWithDependencies(testConfig(), BuildInfo{Version:"test"}, slog.New(slog.NewTextHandler(io.Discard,nil)),
+		Dependencies{Authentication:authentication, Runtime:forbiddenRepo})
+	forbiddenRecorder := httptest.NewRecorder()
+	forbiddenRequest := httptest.NewRequest(http.MethodGet, "/api/v1/projects/project-1/runs/foreign-run/execution", nil)
+	forbiddenRequest.AddCookie(&http.Cookie{Name:sessionCookieName, Value:"valid-session-token"})
+	forbiddenAPI.httpServer.Handler.ServeHTTP(forbiddenRecorder, forbiddenRequest)
+	if forbiddenRecorder.Code != http.StatusNotFound { t.Fatalf("inaccessible Run status=%d, want 404: %s",forbiddenRecorder.Code,forbiddenRecorder.Body.String()) }
+	if forbiddenRepo.snapshotCalled { t.Fatal("execution snapshot was queried before Run/project authorization succeeded") }
 }

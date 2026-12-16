@@ -4,7 +4,7 @@
 
 - 当前开发分支：`integration/v1.0-consolidated`；合并基线 main HEAD `fbf4b97`。本轮修改暂未合入 main。
 - 当前分支 CI Run #978（提交 `38c5a91`）：Go checks、Python protocol tests、Web checks、PostgreSQL 18 migration/integrity 全部成功。Run 级 Coverage 自动再入队、报告快照/Worker/Markdown+HTML Artifact/下载已在 PG18 集成测试中通过。
-- 当前分支包含 30 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
+- 当前分支包含 41 组 Migration；稳定 Coverage Key、历史上下文、动态 Agent、不可变 Snapshot、有界多轮决策均在分支上。
 - V1.0 仍 NOT READY：Agent 多代恢复压力验收、六领域实战、真实 Docker/Kali、浏览器全流程 E2E 未完成。报告当前仅交付 Markdown/HTML。
 
 ## P0：项目工程基线
@@ -124,9 +124,9 @@
 
 ### 报告模块剩余工作
 - [x] V1.0 报告范围限定为 Markdown/HTML；PDF/DOCX 不作为待完成项。
-- [ ] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯。
+- [x] AI 辅助报告叙述、引用 Evidence / Finding / Coverage 的来源追溯（当前新增了受约束模型叙述、引用 ID 校验和模型调用预算；待最新 Actions 验收）。
 - [ ] 任务取消、失败重试策略、租约过期恢复与并发竞争测试。
-- [ ] 浏览器端报告管理与下载 E2E。
+- [x] 浏览器端报告管理与下载 E2E（真实 API、Report Worker、Markdown/HTML 下载及来源追溯已通过 #1300 验收）。
 
 
 ## 2026-12-15 追加研发记录：Agent Resume Recovery 与报告格式收敛
@@ -156,7 +156,7 @@
 - [x] 工作台导航接通项目、资产、测试运行、Agent 活动、漏洞/证据/覆盖和报告页面。
 - [x] 右侧项目快捷面板替换静态占位；未接入的工具/能力和系统管理入口明确显示待实现。
 - [x] CI Run #978：Go、Python、Web、PostgreSQL 18 四个 Job 全部成功；提交 `38c5a91`。
-- [ ] 浏览器端登录到启动 Runtime Run、实时事件、Finding/Coverage 和 Markdown/HTML 报告下载的完整 E2E。
+- [x] 浏览器端登录到启动 Runtime Run、实时事件、Finding/Coverage 和 Markdown/HTML 报告下载的完整 E2E（真实 API + PostgreSQL + Worker）。
 
 ## 2026-12-15 追加研发记录：Runtime 执行可视化
 
@@ -301,3 +301,367 @@
 - [x] PostgreSQL 18 集成测试断言当前版本包含在完整历史列表；真实 Go API Playwright E2E 展开版本历史并检查渲染。
 - [ ] 本次新增提交的最新 HEAD Go / Web / PostgreSQL 18 Actions 结果待完成；本阶段不等同于 Tool 镜像下载、签名校验、Kali 安装、运行时健康探测和回滚流水线。
 
+
+
+## 2026-12-15 Tool Healthcheck 与部署状态机语义修复
+
+- [x] 将 Executor Tool Healthcheck 拆为独立的管理 IPC 操作，不再复用 Install。
+- [x] Docker Engine 增加严格 Digest 的本地镜像检查；Healthcheck 不调用 EnsureImage，不触发镜像 Pull。
+- [x] PostgreSQL Migration 000037 增加 HEALTHCHECKING 状态及独立 HEALTHCHECK_REQUESTED / SUCCEEDED / FAILED 事件。
+- [x] API 部署服务以 Tool Version 行锁串行化 Healthcheck、Install 和 Uninstall；健康检查失败持久化 FAILED 和专属事件。
+- [x] 修正过期操作回收时旧状态丢失的问题，避免卸载/健康检查超时被误记为安装失败。
+- [x] Tool 管理页面识别服务端 INSTALLING / UNINSTALLING / HEALTHCHECKING，避免刷新页面后重复发起操作。
+- [ ] GitHub Actions Go / PostgreSQL 18 / Web / 真实 Docker IPC 健康检查验收；以本阶段最新 HEAD 的工作流结果为准。
+
+
+## 2026-12-15 Runtime Execution API 路由权限验收补强
+
+- [x] 增加已登录用户读取 Run Execution Snapshot 的路由层测试，验证响应携带目标 Run ID。
+- [x] 验证项目/Run 不可访问时返回 404，并且在 GetRun 权限检查通过前不会查询 Execution Snapshot。
+- [x] 将 Migration 000037 纳入嵌入迁移数量和顺序校验。
+- [x] 扩展过期 Tool 操作 PostgreSQL 测试，分别断言 UNINSTALL_FAILED 与 HEALTHCHECK_FAILED，不再只验证 FAILED 终态。
+- [ ] 新增测试由最新 GitHub Actions 验证；浏览器端完整 Runtime Run 真实执行流程仍未完成。
+
+
+- [x] Playwright 浏览器回归：服务端部署状态为 HEALTHCHECKING 时，Tool 管理页面显示健康检查中并禁用重复操作按钮。
+- [x] 新增真实 API Runtime Run 浏览器 E2E：真实登录、授权校验、AI 计划、Agent 执行、只读 API Schema Tool、Evidence、独立 Finding Judge 与 Coverage。
+- [ ] 新增 Runtime Run 浏览器闭环须通过 GitHub Actions 的真实 PostgreSQL/API/Worker Job 后才能验收；本测试使用仅 loopback 的确定性 Ollama，不访问真实目标。
+
+
+## 2026-12-15 报告来源可追溯性补强
+
+- [x] Markdown / HTML 报告展示稳定的 Finding ID、Coverage ID 和 Evidence ID。
+- [x] 新增完整 Evidence 索引，包含来源、内容类型、SHA-256、完整性、脱敏状态和采集时间。
+- [x] Finding 关联 Evidence 的 ID 与全局 Evidence 索引保持一致；不在报告中输出 Evidence 原始内容。
+- [x] 报告渲染单测断言两种格式保留来源标识与证据哈希。
+- [x] AI 辅助叙述、结构化来源引用校验和报告生成模型预算控制已实现：最多单次模型调用、75 秒超时、输入 48 KiB、输出上限 1600 token，Evidence ID 必须属于当前快照且完整性/脱敏有效；Finding 关联 Evidence 必须是真实关联。
+
+
+## 2026-12-15 Activity Outbox PostgreSQL NOTIFY 实测补强
+
+- [x] 增加 PG18 集成测试，使用独立 schema、真实 Project、监听连接和真实 Outbox Worker。
+- [x] 验证 pg_notify 事务提交后实际收到通知，并断言 channel、event_id、project_id、sequence 和 event_type。
+- [x] 验证 Outbox PUBLISHED 状态、attempts、lease lock 清理。
+- [x] 验证超过一分钟的 PUBLISHING 过期锁可重新领取并成功发布。
+- [x] 将 internal/activity 纳入 PostgreSQL 18 Integration Job。
+- [x] 浏览器端真实 Outbox/SSE 断线续传完整流程：真实 Worker 写入 Outbox、故障代理中断 SSE、Last-Event-ID 重连、REST 回放及 UI 恢复均已验证。
+
+
+- [x] Activity SSE 路由层 HTTP 测试覆盖有效 Session、Last-Event-ID 续传和事件序号单调推进；重连不会回放旧事件。
+- [x] 端到端浏览器触发 Outbox 写入、EventSource 断线重连并验证 UI 自动恢复已通过 #1300。
+
+
+## 2026-12-15 项目级 Skill 绑定与 Runtime 隔离
+
+- [x] 复用 Migration 000005 已存在的 project_skill_bindings 表；Migration 000038 只增加 bound_by（user_accounts FK），不重复创建或删除既有表。
+- [x] 新增 Project Skill 清单与绑定/解除绑定 Admin API。
+- [x] Project API 读取要求 project.read，写入要求 project.manage；并保留平台 Skill 管理权限与 CSRF 门禁。
+- [x] Admin 数据层再次校验 project.manage，避免仅依赖前端或 API 层权限判断。
+- [x] Agent Worker 对用户管理 Skill 执行全局 ACTIVE、当前版本 VALID、项目绑定版本 VALID、Profile allowlist、Task Domain/Capability 五重过滤。
+- [x] Project Binding 固定 skill_version_id；全局导入新版本不会静默改变已批准项目的指导文本，只有显式重新绑定才升级项目版本。
+- [x] Skill Manager 从当前用户可访问的 Workspace/Project 列表中选择项目，不再要求手工粘贴 UUID。
+- [x] Go HTTP 权限测试覆盖缺少平台权限与跨项目访问拒绝。
+- [x] PostgreSQL 18 集成测试覆盖未绑定不注入、项目间隔离、Profile 过滤、全局停用优先级。
+- [x] Playwright 覆盖项目选择、绑定、解除绑定，以及全局禁用 Skill 不可绑定。
+- [x] Migration 000038、项目 Skill 版本固定、Project/Workspace 权限、Runtime 注入隔离和真实浏览器绑定流程均通过 #1300 Actions。
+
+
+## 2026-12-15 Project-scoped Skill binding real browser coverage
+
+- [x] Repair internal/skillruntime/admin.go from the clean parent revision and reapply Project binding logic without source concatenation.
+- [x] Preserve layered authorization: platform Skill administration permission plus project.read/project.manage membership check; persistence also checks actor project.manage permission.
+- [x] Seed a real PostgreSQL Project and globally ACTIVE user Skill for browser verification.
+- [x] Add real API Playwright coverage for loading project Skill bindings and binding/unbinding a Skill through the browser.
+- [x] Repaired Go source and project Skill binding implementation verified by #1300 Go and PostgreSQL 18 jobs; #1289 remains historical only.
+- [x] PostgreSQL 18 project binding isolation, immutable version pinning and real API browser binding verified by #1300.
+- [x] Corrected migration 000038 after PostgreSQL exposed the pre-existing project_skill_bindings table from migration 000005; up/down now add/remove only the binding actor column.
+
+- [x] Fix direct-handler route test to populate the Go 1.22+ PathValue used by the project-scoped handler; verify through the next Go Actions run.
+
+
+## 2026-12-15 Runtime AI Commander 真实浏览器闭环
+
+- [x] 新增 CI 专用确定性 Ollama 协议服务，只监听 127.0.0.1，覆盖 Planner、Agent、Evidence Analyst、独立 Finding Judge。
+- [x] 扩展 E2E seed：创建真实 Project、有效授权 Scope、READY Engagement、合成 OpenAPI Evidence、Ollama Provider 与 Model。
+- [x] Web E2E Job 启动真实 Orchestrator / Agent / Report / Activity Outbox Worker，不再仅依赖 REST API Mock。
+- [x] Playwright 通过真实 API 登录并提交 Runtime Run，检查 Plan Revision、Agent、api.schema_review Tool、Evidence、Finding Judge 结论与 Coverage。
+- [x] 所有目标数据均为合成 fixture；Ollama 仅 loopback，API Schema Review 仅解析已上传 Evidence，不发起网络扫描。
+- [x] 真实 Worker 运行链路、AI Planner/Agent/Tool/Evidence/Finding/Coverage 浏览器验收通过 #1300。
+
+- [x] #1294 真实 Runtime E2E Job 已成功启动 Ollama、API 和四类 Worker；Go/Python/PostgreSQL 均通过。浏览器首轮失败仅为导航按钮严格匹配及 Worker 空状态断言与新启动环境不符，已改为校验四个健康 Worker 并使用唯一导航项定位；Runtime 真实浏览器流程等待下一轮 Actions 验收。
+
+
+## 2026-12-15 Activity SSE browser reconnect verification
+
+- [x] Add a real browser test that receives live Project Activity events while a second authenticated browser submits a Run through the real API.
+- [x] Interrupt the first browser network after it receives an SSE event, verify EventSource reports reconnecting, then verify the reconnect carries Last-Event-ID.
+- [x] Verify events committed while the browser was offline are replayed after reconnect and event sequence IDs are not duplicated.
+- [x] Add a bounded delay to the loopback-only deterministic Ollama test service so the Worker produces observable events across the interruption window.
+- [x] Full Activity SSE reconnect browser test passed in #1300, including real Outbox replay during the injected disconnect.
+
+- [x] Runtime Run 与 Activity SSE 浏览器用例按文件内 serial 执行，避免 fullyParallel 配置下两个真实 Run 竞争同一项目；首个 Run 断言达到 SUCCEEDED/已完成后再启动 SSE 重连用例。
+
+
+## 2026-12-15 Runtime repeated-assessment and Activity reconnect repairs
+
+- [x] Root cause confirmed from #1296/#1297 real Worker logs: a subsequent Run on the same Engagement took over the stable Coverage item while the previous terminal state was retained; the result writer treated that valid cross-Run reassessment as a task failure.
+- [x] Coverage upsert now preserves terminal status only when old and new Tasks belong to the same Runtime Run; a new Run reopens the stable Coverage item for reassessment and clears stale blocker metadata.
+- [x] Coverage result persistence now locks by Engagement + stable test-case key, skips stale Tasks superseded by a newer Task, and treats repeated terminal results as idempotent rather than rolling back all Agent output.
+- [x] BLOCKED, NOT_TESTED and NOT_ASSESSED are retryable/actionable after a fresh AI planning decision; IN_PROGRESS is handled separately.
+- [x] Fix Memory PostgreSQL retrieval: bind the owner identity in the GLOBAL scope predicate and explicitly cast optional Task/Turn IDs to nullable UUIDs.
+- [x] Add PostgreSQL 18 integration coverage for user-owned GLOBAL Memory visibility, cross-user isolation and Run-level retrieval with empty Task/Turn scopes.
+- [x] Add PostgreSQL 18 assertions that same-Run replans preserve terminal Coverage, a distinct Run reopens it, and a late result from a superseded Task cannot overwrite the new owner.
+- [x] Replace unreliable Chromium context.setOffline SSE test with a loopback-only fault proxy that cuts the stream after one event, records the automatic Last-Event-ID reconnect, delays upstream resume and verifies intervening REST events are replayed into the UI.
+- [x] Coverage reassessment race, stale Task fencing and Memory owner/nullable UUID fixes verified by #1300 Go and PostgreSQL 18 jobs.
+
+
+## 2026-12-15 Real browser route capture and report downloads
+
+- [x] #1298 verified that the main Runtime browser flow now succeeds, Memory retrieval emits no warning, and PostgreSQL 18 / Go / Python jobs pass; the remaining SSE test failure was only that its interceptor was registered after the default workspace had already mounted EventSource.
+- [x] Register the Activity proxy route before the first page navigation so the first EventSource connection and all reconnects are observed and fault-injected.
+- [x] Add real browser report delivery coverage: create a Project Report, wait for the real Report Worker, download Markdown and HTML, and validate source-traceability content.
+- [x] Corrected SSE interception and real Markdown/HTML report downloads verified by #1300 browser E2E.
+
+- [x] #1299 SSE reconnect browser test passed end-to-end with the real loopback proxy; the only browser failure was a strict-mode ambiguity between duplicate Report navigation buttons. The navigation locator now selects the primary sidebar item; report download and final browser rerun remain pending.
+
+
+## 2026-12-15 Evidence-constrained AI report narrative
+
+- [x] Report Worker selects a text-capable model through Model Gateway and makes at most one bounded narrative request for each report generation attempt.
+- [x] Narrative context contains only immutable snapshot metadata and Finding/Evidence/Coverage records; raw Evidence bodies are never sent to the model.
+- [x] Require structured JSON executive summary, risk analysis and prioritized actions. Every claim must cite exact Finding, Evidence or Coverage IDs from this report snapshot.
+- [x] Validate every cited ID; Evidence references must be integrity VALID and redaction NOT_REQUIRED/REDACTED; when a Finding is cited alongside Evidence, the Evidence must be explicitly linked to that Finding.
+- [x] Reject malformed, oversized, uncited, unknown-ID, unlinked-Evidence or non-approved-Evidence output; rejected model text is not rendered.
+- [x] Model unavailability, no source data or budget overflow falls back to static report with an explicit narrative status instead of blocking artifact delivery.
+- [x] Model invocation ID and model identity are visible in the generated report artifact; actual invocation/usage is recorded by Model Gateway.
+- [x] Unit tests cover valid citations, unknown IDs, unlinked Evidence, absent citations, bad integrity state and token bounds.
+- [x] Real API/browser E2E asserts the generated Markdown and HTML contain the AI narrative and model provenance, using only the CI loopback deterministic Ollama server.
+- [x] Evidence-constrained AI narrative, model provenance and Markdown/HTML downloads verified by #1300 browser E2E.
+
+
+## 2026-12-15 Runtime Agent Message visibility
+
+- [x] Expose persisted Agent-to-Agent messages in the Runtime execution detail timeline, including sender/receiver, type/status, correlation ID, delivery attempts, acknowledgement and error state.
+- [x] Keep structured message content and trust classification collapsed by default and render them as escaped JSON text; do not interpret Agent-provided content as HTML or instructions.
+- [ ] Add a deterministic real multi-Agent delegation fixture and assert at least one delivered/acknowledged Agent Message is visible in browser E2E.
+- [x] Extend the execution snapshot with ordered full checkpoint history (while preserving latest_checkpoint compatibility) and display checkpoint number/type, turn/step, state hash and timestamp in the Runtime workspace; PG18 coverage now writes two immutable checkpoints and asserts ordering/latest selection (await CI).
+
+- [x] Agent Message timeline and full Agent checkpoint history are now visible in Runtime detail; structured Agent content remains collapsed and safely rendered as text. PG18 now asserts persisted sender/receiver, correlation, ACK timestamp, structured content and trust classification in the execution snapshot, plus two ordered immutable checkpoints. Browser E2E checks the message and checkpoint sections are present.
+
+- [ ] Verify Agent Message snapshot provenance and full checkpoint history additions in the current GitHub Actions run.
+
+- [x] 修复 Activity SSE 故障代理的 TCP chunk/SSE frame 边界：代理只向浏览器转发第一个完整、带 ID 的 SSE frame 后立即断开，避免同一 TCP chunk 中后续 frame 被提前交付而导致 EventSource 的 Last-Event-ID 大于代理记录值；首次重连 ID 单独保留。下一轮 Actions 复验。
+
+
+## Runtime HTTP execution snapshot route tests
+
+- [x] Add direct HTTP route tests for unauthenticated access, inaccessible Run rejection before snapshot reads, and authorized response envelope.
+- [x] Assert the route preserves Agent Message content/trust classification and ordered checkpoint history in the JSON response.
+- [ ] Verify the new route tests through Go GitHub Actions.
+
+- [x] 修复 Agent Message PG18 测试中重复短变量声明；复用同一执行快照变量，避免 integration build 编译失败。后续 Actions 复验。
+
+- [x] 修复 Runtime execution route test 中 snapshot fixture 多余的复合字面量闭合括号；由 Go Actions 暴露，已在下一提交修正。
+
+- [x] 复用现有 auth_routes_test.go 已有的 Runtime 路由 stub 时发现名称冲突；新增 snapshot 专用 stub 已改为唯一类型名，避免测试包重复声明。后续 Actions 复验。
+
+- [x] 增加 Runtime Agent collaboration UI E2E fixture：浏览器登录、选择项目、加载执行快照，验证 Agent Message 的 sender/receiver、类型、结构化内容与 trust classification，以及两条有序 checkpoint 历史记录。该测试使用受控快照 fixture；后端真实 PG18 快照来源由 runtime 集成测试单独验证。待 Actions 验收。
+
+
+## Bounded transient Model retry policy
+
+- [x] Add persisted `tasks.next_attempt_at` with a queue index and make Task claims honor the schedule.
+- [x] Retry only transient Model Gateway selection/plan/analysis transport failures; invalid model output, authorization, policy and evidence validation failures remain terminal.
+- [x] Use the persisted Task `max_retries` budget with capped exponential backoff; failed Agent attempts are retained, lease/concurrency reservations are released, and the Runtime Run remains active while a retry is scheduled.
+- [x] Expose the scheduled retry time in Runtime execution details.
+- [x] Add Go unit coverage for the retryable error-code allowlist and PostgreSQL 18 coverage for two retries, Agent resume lineage, event records, delayed scheduling and terminal exhaustion (await Actions).
+
+- [x] 修复 Agent Message/Checkpoint 浏览器 UI fixture 的 JSON 响应对象多余闭合括号；由 #1958 的 Playwright parser 捕获，已在下一提交修正。
+
+- [x] 修复 PostgreSQL Retry Budget 集成测试的任务竞争：测试项目中原有 Run 仍有可领取任务，现将非目标 Run 的排队任务推迟到隔离窗口，确保 claim 验证针对本次 retry fixture。
+
+- [x] Activity SSE 浏览器测试现在记录同一故障窗口内的全部 Last-Event-ID 重连请求，并验证至少一条重连精确续接被中断事件的 ID；故障代理按 SSE frame 而非 TCP chunk 截断。
+- [x] Runtime Agent Message UI E2E 使用同步 DOM 导航触发，避免登录后 React 导航重建造成 Playwright locator 在 click 过程中 detach。
+- [ ] 验证以上两项修复与 Retry Budget 完整流程的最新 HEAD Actions。
+
+- [x] 调整 Activity SSE 真实浏览器故障注入顺序：先提交真实 Run 产生事件，再由代理截断首个完整事件帧，浏览器携带 Last-Event-ID 重连；代理在重连期间延迟 8 秒，让真实 Worker 持续写入可回放事件。
+- [x] 修复 Agent Message/Checkpoint UI E2E 的 Engagement 路由 glob，使带查询参数的 API 请求也由 fixture 响应。
+- [ ] 复验 SSE 断线重连与 Agent Message/Checkpoint UI E2E。
+
+- [x] Activity SSE browser test now passes with deterministic frame-level disconnect, exact Last-Event-ID continuation, real Worker writes during the interruption, REST verification of missed rows and UI replay after reconnect (#8e2d9c5).
+- [x] Runtime Message/Checkpoint UI fixture no longer depends on Engagement selector rendering; the component under test only requires the selected project and its Runtime Run list. Real API E2E continues to validate project/engagement-bound Run creation.
+- [ ] Re-run browser UI fixture and verify all four Actions jobs on the new HEAD.
+
+
+## Runtime Finding/Coverage Evidence cross-reference
+
+- [x] Finding cards now expand the exact referenced Evidence titles, source types, IDs and SHA-256 hashes from the same Run snapshot.
+- [x] Coverage cards resolve their Evidence ID to the same Evidence title/source/hash instead of leaving only opaque identifiers.
+- [x] Extend the real API browser E2E to open Finding Evidence references and verify Coverage Evidence labels; await Actions.
+
+- [x] 将 Agent Message/Checkpoint UI 快照 fixture 移入统一 mockBackend 路由分发，避免测试内新增 route 与全局 API catch-all 的优先级竞争；通过显式 fixture 开关只影响目标测试。
+- [ ] 验证统一 mockBackend 的 Agent snapshot fixture 在浏览器中可加载 Run 和完整执行快照。
+
+- [x] 将 Runtime mock fixture 路由匹配改为基于规范化 pathname 的项目 Run/Execution 路径模式，兼容尾部斜杠；测试额外确认 RuntimeRunManager 的“最近运行”区域已挂载。
+- [ ] 验证 Runtime Agent Message/Checkpoint mock UI 测试在统一 mockBackend 中成功读取 Run 列表与执行快照。
+
+- [x] 为 Agent snapshot mock route 增加明确的 intercepted Run/Execution 日志，定位最近运行列表未加载的真实请求路径与 fixture 命中情况。
+
+- [x] 修正 Runtime Message/Checkpoint UI 测试的导航入口：`Agent 运行` 映射 Activity Timeline，RuntimeRunManager 实际挂载在 `测试任务` 页面；测试改为进入正确页面后选择项目。
+## 2026-12-15 Tool deployment operation fencing
+
+- [x] Add a monotonic `operation_generation` to every Tool deployment record; installation, upgrade, healthcheck and uninstall each advance the generation before contacting the isolated Executor.
+- [x] Stale-operation reconciliation advances the generation before marking the abandoned transition FAILED, fencing any delayed Executor response from the expired operation.
+- [x] Completion transactions update status and append terminal events only when the operation generation still matches; superseded completions return a conflict instead of overwriting newer lifecycle state.
+- [x] Add PostgreSQL 18 integration coverage for an abandoned install, stale reconciliation, a replacement install and the late first completion; assert the replacement remains INSTALLED and event history is consistent.
+- [x] Add Migration 000040 and update migration-count assertions and deployment API conflict mapping.
+- [ ] Verify Go, PostgreSQL 18 and Web jobs on the latest branch HEAD; no local build or test was run by request.
+
+
+## 2026-12-15 Cloud configuration review coverage expansion
+
+- [x] Extend static cloud configuration review beyond generic IAM wildcard and public-network checks to identify GCP-style `allUsers` / `allAuthenticatedUsers`, broad privileged roles, AWS AdministratorAccess/PowerUserAccess role ARNs, Kubernetes wildcard verbs and cluster-admin bindings, privileged containers and host-network settings.
+- [x] Add synthetic self-generated regression fixtures for public identities, privileged cloud role assignments and Kubernetes container/RBAC settings.
+- [ ] Verify Go checks and PostgreSQL 18 / Web jobs on the latest branch HEAD.
+
+
+## 2026-12-15 Runtime collaboration UI regression coverage
+
+- [x] Expand the Runtime workspace browser fixture from an isolated Agent Message into a completed Parent/Child delegation with explicit parent/child Agent Run and Task references.
+- [x] Link the persisted-message fixture to that delegation and assert sender/receiver profiles, ACKNOWLEDGED status, delivery attempts, acknowledgement timestamp, trust classification and delegation association are rendered.
+- [x] Assert the completed delegation objective and result summary are visible in the same Runtime execution detail.
+- [ ] Keep the DB-backed multi-Agent worker/delegation-to-browser E2E as a separate acceptance item; the UI fixture is deterministic presentation coverage, not proof of live browser-to-database orchestration.
+
+
+## 2026-12-15 Azure cloud configuration review coverage
+
+- [x] Recognize Azure built-in Owner, Contributor and User Access Administrator role-definition IDs in static role-assignment review.
+- [x] Add a synthetic Azure Owner role assignment regression fixture; retain the existing AWS IAM and GCP public-principal checks.
+- [ ] Verify Go checks and the full PostgreSQL 18 / Web Actions matrix on the latest code HEAD.
+
+
+## 2026-12-15 DB-backed multi-Agent browser E2E expansion
+
+- [x] Add a dedicated API_EVIDENCE_REVIEWER profile whose capability allowlist is limited to `api.schema_review`, matching the parent's immutable Task-scoped capability set so delegation cannot broaden the parent's authority.
+- [x] Extend the loopback-only deterministic Ollama fixture to have the parent Agent independently invoke the approved API schema capability, delegate a second review to API_EVIDENCE_REVIEWER, and have the child Agent invoke the same bounded read-only capability.
+- [x] Child Agent sends an Evidence-reference-only RESULT_READY message to its related parent; parent receives and acknowledges it through the PostgreSQL mailbox.
+- [x] Extend the real API + PostgreSQL + Worker Playwright flow to assert completed delegation, child Agent Run, delivered RESULT_READY message and ACKNOWLEDGED state.
+- [ ] Verify migration, Go, Web/browser E2E and PostgreSQL 18 jobs on the new HEAD. This fixture uses only synthetic OpenAPI Evidence and never contacts a live target.
+
+## 2026-12-15 Web HTTPS/TLS posture evidence expansion
+
+- [x] Extend the existing exact-target HTTPS metadata request to capture negotiated TLS protocol and cipher suite plus bounded leaf-certificate metadata (subject, issuer, validity, signature/public-key algorithms and SANs).
+- [x] Emit distinct evidence observations for legacy TLS, unverified chain state, certificate validity failures and weak signature/public-key parameters; keep them as observations for the LLM Judge rather than final vulnerability verdicts.
+- [x] Avoid exporting raw certificates/private keys/full chains and preserve the existing single-request, no-redirect, exact-authorized-origin behavior.
+- [x] Add deterministic synthetic tests for legacy TLS, expired certificates, weak signatures and weak RSA keys.
+- [ ] Verify Go, Web/browser and PostgreSQL 18 Actions jobs on the latest HEAD; no local build or test was run by request.
+
+## 2026-12-15 Kali TCP profile expansion
+
+- [x] Expose a default `tcp-top100` and a broader bounded `tcp-top1000` profile for the existing digest-pinned Kali Nmap tool.
+- [x] Allow AI selection only through a strict profile enum; do not accept model-authored executables, flags, port expressions or arbitrary commands.
+- [x] Preserve exact authorized single-host scope, DNS pinning, exclusion checks, bounded retries and fixed host timeouts.
+- [x] Add handler and Manager tests for valid profile propagation and rejection of unreviewed profile values.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E Actions on the latest HEAD; no local build or tests were run by request.
+
+## 2026-12-15 Web TCP fingerprint Skill integration
+
+- [x] Add built-in `web-tcp-service-fingerprint` Skill with bounded profile selection and strict target/evidence/safety guidance.
+- [x] Inject the Skill only when WEB Specialist is allowlisted for `web.tcp_service_fingerprint`.
+- [x] Add reversible Migration 000042 to update only the Web profile's Skill allowlist.
+- [x] Update embedded Skill and migration-count tests plus PostgreSQL integration assertion.
+- [ ] Verify all Go, PostgreSQL 18 and real API/browser E2E Actions on latest HEAD; no local build/tests were run by request.
+
+## 2026-12-15 Mobile package XML metadata expansion
+
+- [x] Parse bounded plaintext AndroidManifest.xml metadata for debuggable, cleartext, exported components and sensitive permission declarations.
+- [x] Parse Android network_security_config.xml for cleartext and user-CA trust observations.
+- [x] Parse XML iOS Info.plist ATS booleans for arbitrary-load exceptions.
+- [x] Bound each metadata archive member to 1 MiB and preserve explicit binary-format/dynamic-testing limitations.
+- [x] Add Android and iOS synthetic archive regression tests.
+- [ ] Verify Go and PostgreSQL 18 Actions on latest HEAD; local build/tests were not run by request.
+
+## 2026-12-15 Multi-Agent Coverage ownership persistence fix
+
+- [x] Carry immutable parent Task lineage into Agent Task context and model analysis payload.
+- [x] Restrict Engagement Coverage updates to top-level planned Tasks; delegated children cannot create or update parent Coverage records.
+- [x] Omit parent Coverage cases from child Agent analysis context and explicitly instruct the model to return no child coverage_updates.
+- [x] Add defense-in-depth rejection in Agent output validation and PostgreSQL result persistence.
+- [x] Update real API E2E model fixture and add parent/child Coverage ownership unit tests.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E on latest HEAD; no local build/tests were run by request.
+
+## 2026-12-15 Engagement Finding deduplication and parent/child evidence merge
+
+- [x] Add reversible Migration 000043 with Engagement-scoped Finding fingerprint and unique index.
+- [x] Canonicalize target asset ordering and finding title whitespace in fingerprint generation.
+- [x] Merge historical duplicate Finding Evidence links into the canonical record and retain auditable DUPLICATE rows with rollback metadata.
+- [x] Upsert concurrent parent/child Agent candidate findings to one canonical Finding while linking all supporting Evidence.
+- [x] Extend PostgreSQL migration integration checks and real API browser E2E to require exactly one Finding card.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E on latest HEAD; local build/tests were not run by request.
+
+## 2026-12-15 API / Mini-program / LLM static review depth expansion
+
+- [x] Inspect OpenAPI 3 and Swagger 2 security definitions, query-string API keys, Basic auth, legacy OAuth grants, undefined security references and plaintext HTTP server declarations.
+- [x] Merge mini-program app.json, project.config.json and project.private.config.json; inspect URL validation, debug/isolation settings and privacy-sensitive permission declarations.
+- [x] Bound mini-program ZIP JSON members and preserve the limitation that production platform-side domain allowlists are not present in uploaded project files.
+- [x] Detect partial wildcard tool permissions in LLM configuration.
+- [x] Add deterministic tests for Swagger/OpenAPI, mini-program archive config and partial wildcard permissions.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser E2E Actions on latest HEAD; local build/tests were not run by request.
+
+## 2026-12-16 API / Cloud YAML and mobile archive limits
+
+- [x] Support bounded JSON/YAML OpenAPI and Swagger parsing with deterministic path and security scheme ordering.
+- [x] Support bounded multi-document Cloud/Kubernetes YAML and additional role-binding/container posture observations.
+- [x] Cap APK/IPA matching metadata extraction at 16 entries and 4 MiB aggregate uncompressed bytes; report skipped metadata.
+- [x] Add synthetic regression tests for YAML schemas, Kubernetes manifests and archive read limits.
+- [ ] Verify latest Go checks and database/browser regression Actions; no local builds/tests were run by request.
+
+## 2026-12-16 Mini-program source evidence static review
+
+- [x] Analyze bounded JS/WXML/WXSS source files in mini-program ZIP packages for dynamic code, credential-like literals, HTML sinks, debugger, HTTP URLs, WebView and wx.request patterns.
+- [x] Never return source excerpts or credential-like values; emit only path, pattern category and match count.
+- [x] Enforce 200-file, 1 MiB-per-file and 5 MiB aggregate source read budgets, with skipped file counts.
+- [x] Fix Cloud YAML subject principal detection and route all Android network security config reads through the aggregate mobile metadata budget.
+- [ ] Verify Go and PostgreSQL/browser Actions on latest HEAD; local builds/tests were not run by request.
+
+## 2026-12-16 LLM application configuration review depth expansion
+
+- [x] Parse bounded single-document JSON/YAML LLM application configuration.
+- [x] Identify broad shell/exec, Python/code interpreter, file-write, SQL/database, HTTP, browser and computer-control tool surfaces.
+- [x] Flag missing explicit untrusted-input boundaries and configuration-declared HTTP endpoints as observations only.
+- [x] Redact API keys, client secrets, passwords, access/refresh tokens, Bearer tokens, URL query credentials and PEM private-key blocks before emitting prompt excerpts.
+- [x] Mark supplied prompt text as untrusted configuration data and add synthetic regression tests.
+- [ ] Verify latest Go, PostgreSQL 18 and real API/browser Actions; no local build/tests were run by request.
+
+## 2026-12-16 LLM configuration redaction and Cloud IAM action review
+
+- [x] Verify LLM configuration YAML/tool-surface/prompt-redaction phase with full Actions matrix (run `49674401240`: Go, Python, PostgreSQL 18 and real API/browser all successful).
+- [x] Detect cross-cloud IAM identity mutation/escalation actions, secret/decryption reads and storage policy/write actions.
+- [x] Add synthetic AWS IAM action-family regression coverage and extend Cloud Skill review guidance.
+- [ ] Verify latest Cloud IAM action changes on latest HEAD Actions; local builds/tests were not run by request.
+
+## 2026-12-16 Web well-known passive resource review
+
+- [x] Add a Web Specialist capability for one fixed `security.txt`, `robots.txt` or `sitemap.xml` HTTPS GET per invocation.
+- [x] Deny arbitrary paths, URL/API_ENDPOINT targets, redirects, crawling, credentials, query parameters and target expansion.
+- [x] Retain only bounded metadata, response hash and resource structure counts; omit contact values, robots path values and sitemap URLs.
+- [x] Add reversible Migration 000045, Tool Registry registration, Skill allowlist, PostgreSQL registration assertion and handler tests.
+- [ ] Verify Go, PostgreSQL 18 and real API/browser Actions on latest HEAD; local builds/tests were not run by request.
+
+## 2026-12-16 追加研发记录：API 单端点动态观察与 Android Manifest 语义解析
+
+- [x] 增加 `api.safe_endpoint_probe`，单次无凭据 HTTPS GET，目标必须是 Task 内的精确 API_ENDPOINT 且由 Tool Gateway 校验 Task target 与 INCLUDE/EXCLUDE 授权 Scope。
+- [x] 限制无认证、无 Cookie、无查询参数、无请求体、无自定义方法、无重定向、无路由枚举；响应只保存有界元数据、JSON 顶层键和哈希，不保存敏感响应值。
+- [x] 新增 Tool / Tool Version / Capability / Agent Profile Skill 绑定 Migration 000044 及 Down Migration。
+- [x] 新增 API Safe Endpoint Probe Skill 与单元测试；PG18 集成测试覆盖 Capability、Profile allowlist 和 Tool Mapping。
+- [x] APK Binary XML Manifest 解码与权限/组件语义检查；新增 Android binary parser 依赖锁定。
+- [ ] 最新 Go、Python、PostgreSQL 18、Web + 真实 API Browser E2E 仍以 Run #49681101191 为准；上一轮 Web 启动失败的 go.sum 缺项已修复，禁止将尚未完成的 Run 标记为通过。
+- [ ] API 动态验证仍限单端点、单次匿名 GET；认证态、授权矩阵、业务流程和参数级验证需独立能力与显式授权设计，不能由本能力冒充完成。
+
+## 2026-12-16 追加研发记录：移动 Manifest 元数据与跨类型 Scope 排除
+
+- [x] Android Binary XML 与普通 XML Manifest 统一提取包名、版本、SDK、组件、导出数量、权限数量和安全开关。
+- [x] API probe 输出对响应体、JSON key、响应头字段做边界限制，明确 public-routable HTTPS 网络边界。
+- [x] Tool Gateway 排除逻辑支持 DOMAIN/SUBDOMAIN ↔ URL/API_ENDPOINT、URL 路径前缀及 IP ↔ CIDR 的重叠判断。
+- [x] 新增跨类型 Scope 排除回归测试。
+- [ ] 等待最新 HEAD GitHub Actions：Go、Python、PostgreSQL 18、Web/真实 API Browser E2E；不以本地未运行的测试作为通过证据。

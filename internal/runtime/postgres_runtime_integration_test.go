@@ -22,6 +22,7 @@ import (
 	"github.com/shihao101/guiche/internal/database/migrate"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/identity"
+	"github.com/shihao101/guiche/internal/memory"
 	"github.com/shihao101/guiche/internal/project"
 	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/internal/skillruntime"
@@ -188,6 +189,37 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if commandOwner != admin.User.ID {
 		t.Fatalf("runtime command owner = %s, want %s", commandOwner, admin.User.ID)
 	}
+	// User-owned GLOBAL Memory must be visible only to its owner, and optional Task/Turn scopes
+	// must be safely represented as NULL UUID values for a Run-level retrieval.
+	memoryID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO memory_records (
+			id, scope_type, owner_user_id, memory_type, title, content,
+			source_type, source_reference, confidence, trust_level, status
+		) VALUES ($1, 'GLOBAL', $2, 'TEST_CONTEXT', 'Runtime owner-scoped Memory',
+		          'runtime scoped memory marker', 'USER_INPUT', 'integration://global-memory',
+		          0.9, 'T2', 'ACTIVE')
+	`, memoryID, admin.User.ID); err != nil { t.Fatalf("seed user-owned GLOBAL Memory: %v", err) }
+	memoryRepository, err := memory.NewPostgresRepository(pool)
+	if err != nil { t.Fatal(err) }
+	memoryService, err := memory.NewService(memoryRepository, projectRepository)
+	if err != nil { t.Fatal(err) }
+	retrievedMemory, err := memoryService.Retrieve(ctx, memory.SearchInput{
+		UserID: admin.User.ID, ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		Query: "runtime scoped memory marker", Limit: 10,
+	})
+	if err != nil { t.Fatalf("retrieve owner GLOBAL Memory with omitted Task/Turn scopes: %v", err) }
+	if len(retrievedMemory) != 1 || retrievedMemory[0].ID != memoryID {
+		t.Fatalf("owner GLOBAL Memory retrieval = %+v, want only %s", retrievedMemory, memoryID)
+	}
+	otherUserMemory, err := memoryRepository.Retrieve(ctx, memory.SearchInput{
+		UserID: "00000000-0000-4000-8000-000000000000",
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		Query: "runtime scoped memory marker", Limit: 10,
+	})
+	if err != nil { t.Fatalf("retrieve GLOBAL Memory as unrelated user: %v", err) }
+	if len(otherUserMemory) != 0 { t.Fatalf("GLOBAL Memory leaked to unrelated user: %+v", otherUserMemory) }
 
 	// A manually-created Run without a HUMAN_MESSAGE control turn is rejected by PostgreSQL.
 	rogueRunID, err := identity.NewUUID()
@@ -809,6 +841,20 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		peerMessage.ID,peerB.WorkerID,peerInbox[0].LeaseGeneration);err!=nil {
 		t.Fatalf("acknowledge peer Agent message: %v",err)
 	}
+	messageSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil { t.Fatalf("load Agent collaboration message snapshot: %v", err) }
+	var persistedMessage *RuntimeAgentMessageSnapshot
+	for index := range messageSnapshot.Messages {
+		if messageSnapshot.Messages[index].ID == peerMessage.ID { persistedMessage = &messageSnapshot.Messages[index]; break }
+	}
+	if persistedMessage == nil || persistedMessage.Status != "ACKNOWLEDGED" ||
+		persistedMessage.SenderAgentRunID != peerAgentA || persistedMessage.ReceiverAgentRunID != peerAgentB ||
+		persistedMessage.CorrelationID != peerCorrelationID || persistedMessage.AcknowledgedAt == nil ||
+		persistedMessage.Content["summary"] != "Please independently review the evidence references from your sibling task." ||
+		persistedMessage.TrustClassification["claims"] != "UNVERIFIED" {
+		t.Fatalf("Runtime execution snapshot lost Agent message delivery/provenance: %+v", messageSnapshot.Messages)
+	}
+
 	var persistedParentAgentRunID, persistedChildAgentRunID string
 	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
@@ -845,7 +891,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, sentMessage.ID, secondAgentLease.WorkerID, inbox[0].LeaseGeneration); err != nil {
 		t.Fatalf("acknowledge durably processed Agent message: %v", err)
 	}
-	messageSnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	messageSnapshot, err = repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
 	if err != nil {
 		t.Fatalf("load Runtime execution snapshot with Agent messages: %v", err)
 	}
@@ -1074,6 +1120,32 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || latestCheckpoint.ID != checkpoint.ID || len(latestCheckpoint.StateHash) != 64 {
 		t.Fatalf("verify latest Agent checkpoint: checkpoint=%+v error=%v", latestCheckpoint, err)
 	}
+secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID, TaskID: secondAgentLease.TaskID,
+		AgentRunID: secondAgentLease.AgentRunID, WorkerID: secondAgentLease.WorkerID,
+		LeaseToken: secondAgentLease.Token, LeaseGeneration: secondAgentLease.Generation,
+		CheckpointType: "POST_TOOL",
+		StateSnapshot: json.RawMessage(`{"decision_round":2,"tool_results":[{"tool":"api.schema_review","status":"completed"}],"pending_delegation_ids":[]}`),
+		CurrentTurn: 2, CurrentStep: 3, PendingInvocationRefs: []string{}, PendingMessageIDs: []string{},
+		BudgetSnapshot: json.RawMessage(`{"max_model_calls":6,"used_model_calls":2}`),
+		ContextReference: json.RawMessage(`{"source":"postgres-runtime-integration","checkpoint":"after-tool"}`),
+	})
+	if err != nil { t.Fatalf("persist second immutable Agent checkpoint: %v", err) }
+	historySnapshot, err := repository.GetRunExecutionSnapshot(ctx, createdProject.ID, run.ID)
+	if err != nil { t.Fatalf("load full Agent checkpoint history: %v", err) }
+	var secondAgentHistory []RuntimeCheckpointSnapshot
+	var secondAgentLatestID string
+	for _, agent := range historySnapshot.Agents {
+		if agent.ID == secondAgentLease.AgentRunID {
+			secondAgentHistory = agent.Checkpoints
+			if agent.LatestCheckpoint != nil { secondAgentLatestID = agent.LatestCheckpoint.ID }
+		}
+	}
+	if len(secondAgentHistory) != 2 || secondAgentHistory[0].ID != checkpoint.ID ||
+		secondAgentHistory[1].ID != secondCheckpoint.ID || secondAgentLatestID != secondCheckpoint.ID {
+		t.Fatalf("Agent checkpoint history/latest = %+v latest=%s, want two ordered checkpoints and latest %s", secondAgentHistory, secondAgentLatestID, secondCheckpoint.ID)
+	}
+
 	if _, immutableErr := pool.Exec(ctx, "UPDATE agent_checkpoints SET state_snapshot='{}'::jsonb WHERE id=$1", checkpoint.ID); immutableErr == nil {
 		t.Fatal("immutable Agent checkpoint accepted an in-place state mutation")
 	}
@@ -1386,6 +1458,105 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	runAfterReplan, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, run.ID)
 	if err != nil || runAfterReplan.Status != RunRunning {
 		t.Fatalf("Runtime Run after Planner persisted re-plan = %+v, error=%v; want RUNNING", runAfterReplan, err)
+	}
+
+	// A same-Run re-plan must retain terminal Coverage, while a new Run on the
+	// same Engagement must open that stable assessment dimension for a fresh evaluation.
+	coverageKey := coverageTestCaseKey(tasks[0].Domain, tasks[0].TargetRefs, tasks[0].CompletionCriteria[0])
+	var sameRunCoverageStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM coverage_items WHERE project_id=$1 AND engagement_id=$2 AND test_case_key=$3", createdProject.ID, readyEngagement.ID, coverageKey).Scan(&sameRunCoverageStatus); err != nil {
+		t.Fatalf("load Coverage after same-Run re-plan: %v", err)
+	}
+	if !coverageStateIsTerminal(sameRunCoverageStatus) {
+		t.Fatalf("same-Run re-plan reopened terminal Coverage: status=%s", sameRunCoverageStatus)
+	}
+	secondRun, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
+		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID,
+		Objective: "Repeat the same authorized API schema review in a new assessment Run.",
+		IdempotencyKey: "runtime-integration-human-start-coverage-002",
+	})
+	if err != nil { t.Fatalf("start second Coverage assessment Run: %v", err) }
+	secondRunLease, err := repository.ClaimNextRun(ctx, "worker-coverage-run-2", 30)
+	if err != nil || secondRunLease == nil || secondRunLease.Run.ID != secondRun.ID {
+		t.Fatalf("claim second Coverage assessment Run: lease=%+v error=%v", secondRunLease, err)
+	}
+	_, secondRunTasks, err := planner.Plan(ctx, *secondRunLease)
+	if err != nil || len(secondRunTasks) != 1 {
+		t.Fatalf("plan second Coverage assessment Run: tasks=%+v error=%v", secondRunTasks, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE tasks SET next_attempt_at=NOW()+INTERVAL '1 hour' WHERE project_id=$1 AND id<>$2 AND status IN ('READY','CREATED','RUNNING')`, createdProject.ID, secondRunTasks[0].ID); err != nil {
+		t.Fatalf("isolate retry-policy task from other queued tasks: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE task_budgets SET max_retries=2 WHERE task_id=$1 AND project_id=$2", secondRunTasks[0].ID, createdProject.ID); err != nil {
+		t.Fatalf("configure bounded transient model retry budget: %v", err)
+	}
+	retryLease1, err := repository.ClaimNextTask(ctx, "agent-retry-worker-1", 30)
+	if err != nil || retryLease1 == nil || retryLease1.TaskID != secondRunTasks[0].ID {
+		t.Fatalf("claim first retry-policy Agent attempt: lease=%+v expected_task=%s error=%v", retryLease1, secondRunTasks[0].ID, err)
+	}
+	if err := repository.FailTask(ctx, *retryLease1, "AGENT_MODEL_UNAVAILABLE", "temporary model provider connection failure"); err != nil {
+		t.Fatalf("schedule retry after transient model selection failure: %v", err)
+	}
+	var retryTaskStatus string
+	var retryAttemptCount int
+	var retryAt time.Time
+	if err := pool.QueryRow(ctx, "SELECT status,attempt_count,next_attempt_at FROM tasks WHERE id=$1", secondRunTasks[0].ID).Scan(&retryTaskStatus,&retryAttemptCount,&retryAt); err != nil { t.Fatal(err) }
+	if retryTaskStatus != "READY" || retryAttemptCount != 1 || !retryAt.After(time.Now()) {
+		t.Fatalf("first transient failure did not schedule a delayed retry: status=%s attempts=%d next=%s",retryTaskStatus,retryAttemptCount,retryAt)
+	}
+	if runState, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, secondRun.ID); err != nil || runState.Status != RunRunning {
+		t.Fatalf("transient model failure prematurely terminated Runtime Run: run=%+v error=%v",runState,err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW() WHERE id=$1", secondRunTasks[0].ID); err != nil { t.Fatal(err) }
+	retryLease2, err := repository.ClaimNextTask(ctx, "agent-retry-worker-2", 30)
+	if err != nil || retryLease2 == nil || retryLease2.ResumeFromAgentRunID != retryLease1.AgentRunID {
+		t.Fatalf("claim resumed second Agent attempt: lease=%+v error=%v",retryLease2,err)
+	}
+	if err := repository.FailTask(ctx, *retryLease2, "AGENT_PLAN_MODEL_FAILED", "temporary Planner model transport failure"); err != nil {
+		t.Fatalf("schedule second transient model retry: %v",err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW() WHERE id=$1", secondRunTasks[0].ID); err != nil { t.Fatal(err) }
+	retryLease3, err := repository.ClaimNextTask(ctx, "agent-retry-worker-3", 30)
+	if err != nil || retryLease3 == nil || retryLease3.ResumeFromAgentRunID != retryLease2.AgentRunID {
+		t.Fatalf("claim final budgeted Agent attempt: lease=%+v error=%v",retryLease3,err)
+	}
+	if err := repository.FailTask(ctx, *retryLease3, "AGENT_ANALYSIS_MODEL_FAILED", "temporary analysis model transport failure after retry budget exhausted"); err != nil {
+		t.Fatalf("persist terminal failure after exhausting retry budget: %v",err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT status,attempt_count FROM tasks WHERE id=$1", secondRunTasks[0].ID).Scan(&retryTaskStatus,&retryAttemptCount); err != nil { t.Fatal(err) }
+	if retryTaskStatus != "FAILED" || retryAttemptCount != 3 {
+		t.Fatalf("exhausted retry policy task state=%s attempts=%d, want FAILED after three attempts",retryTaskStatus,retryAttemptCount)
+	}
+	if runState, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, secondRun.ID); err != nil || runState.Status != RunFailed {
+		t.Fatalf("exhausted retry policy did not terminate Runtime Run: run=%+v error=%v",runState,err)
+	}
+	var retryEvents int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM activity_events WHERE project_id=$1 AND event_type='AGENT_TASK_RETRY_SCHEDULED'", createdProject.ID).Scan(&retryEvents); err != nil { t.Fatal(err) }
+	if retryEvents != 2 { t.Fatalf("scheduled retry event count=%d, want 2",retryEvents) }
+
+	var reopenedStatus, latestCoverageTaskID string
+	if err := pool.QueryRow(ctx, "SELECT status, latest_task_id::text FROM coverage_items WHERE project_id=$1 AND engagement_id=$2 AND test_case_key=$3", createdProject.ID, readyEngagement.ID, coverageKey).Scan(&reopenedStatus, &latestCoverageTaskID); err != nil {
+		t.Fatalf("load Coverage after a new Run plan: %v", err)
+	}
+	if reopenedStatus != "PLANNED" || latestCoverageTaskID != secondRunTasks[0].ID {
+		t.Fatalf("new Run did not reopen and own stable Coverage: status=%s latest_task=%s want_task=%s", reopenedStatus, latestCoverageTaskID, secondRunTasks[0].ID)
+	}
+	staleTx, err := pool.Begin(ctx)
+	if err != nil { t.Fatalf("begin stale Coverage result transaction: %v", err) }
+	_, _, staleErr := persistTaskAgentResults(ctx, staleTx, *secondAgentLease, TaskExecutionOutput{
+		EvidenceIDs: []string{seedEvidence.ID},
+		Coverage: []CoverageUpdate{{TestCaseKey: coverageKey, Status: "CANDIDATE_FOUND", Reason: "late result from a superseded Task", EvidenceID: seedEvidence.ID}},
+	})
+	if staleErr != nil {
+		_ = staleTx.Rollback(ctx)
+		t.Fatalf("persist superseded Task result without overwriting the newer Task Coverage: %v", staleErr)
+	}
+	if err := staleTx.Commit(ctx); err != nil { t.Fatalf("commit stale Task result transaction: %v", err) }
+	if err := pool.QueryRow(ctx, "SELECT status, latest_task_id::text FROM coverage_items WHERE project_id=$1 AND engagement_id=$2 AND test_case_key=$3", createdProject.ID, readyEngagement.ID, coverageKey).Scan(&reopenedStatus, &latestCoverageTaskID); err != nil {
+		t.Fatalf("reload Coverage after stale Task result: %v", err)
+	}
+	if reopenedStatus != "PLANNED" || latestCoverageTaskID != secondRunTasks[0].ID {
+		t.Fatalf("superseded Task overwrote new Run Coverage: status=%s latest_task=%s", reopenedStatus, latestCoverageTaskID)
 	}
 	outboxWorker, err := activity.NewOutboxWorker(pool, "integration-activity-outbox", time.Second, nil)
 	if err != nil {

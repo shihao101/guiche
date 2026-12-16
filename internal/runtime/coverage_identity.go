@@ -39,7 +39,7 @@ func coverageStateIsTerminal(status string) bool {
 
 func coverageStateIsActionable(status string) bool {
 	switch strings.ToUpper(strings.TrimSpace(status)) {
-	case "PLANNED", "NOT_TESTED", "NOT_ASSESSED":
+	case "PLANNED", "BLOCKED", "NOT_TESTED", "NOT_ASSESSED":
 		return true
 	default:
 		return false

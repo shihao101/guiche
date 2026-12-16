@@ -4,14 +4,102 @@ import type { Page } from "@playwright/test";
 const user = { id: "e2e-user-001", username: "e2e-admin", status: "ACTIVE" };
 const captchaImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='56'%3E%3Crect width='160' height='56' fill='%23e5e7eb'/%3E%3Ctext x='18' y='38' font-size='28' fill='%23111827'%3EE2E2E%3C/text%3E%3C/svg%3E";
 
-async function mockBackend(page: Page, failFirstLogin = false) {
+async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFixture = false) {
   let captchaRequests = 0;
   let loginRequests = 0;
+  let projectSkillBindingEnabled = false;
+  let projectSkillBindingUpdates = 0;
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
+    const normalizedPath = pathname.replace(/\/+$/, "");
     if (pathname === "/api/v1/auth/session") {
       await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "请登录" } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", description: "Project-scoped review guidance.", source_type: "USER_GLOBAL", trust_level: "T3", status: "ACTIVE", version: "1.0.0", validator_status: "VALID", content_hash: "a".repeat(64) }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/agent-profiles") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/workspaces") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "50000000-0000-4000-8000-000000000001", name: "E2E Workspace", status: "ACTIVE" }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/projects") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "50000000-0000-4000-8000-000000000002", workspace_id: "50000000-0000-4000-8000-000000000001", name: "E2E Project" }
+      ] } }) });
+      return;
+    }
+    if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.endsWith("/runs") && request.method() === "GET") {
+      console.log("[runtime-fixture] intercepted Run list", normalizedPath);
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "60000000-0000-4000-8000-000000000001", project_id: "50000000-0000-4000-8000-000000000002",
+          engagement_id: "50000000-0000-4000-8000-000000000003", owner_user_id: user.id, source_type: "USER_COMMAND",
+          status: "SUCCEEDED", objective: "E2E Agent collaboration snapshot",
+          created_at: "2026-12-15T12:00:00Z", updated_at: "2026-12-15T12:01:00Z" }
+      ] } }) });
+      return;
+    }
+    if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.includes("/runs/") && normalizedPath.endsWith("/execution") && request.method() === "GET") {
+      console.log("[runtime-fixture] intercepted execution snapshot", normalizedPath);
+      const createdAt = "2026-12-15T12:00:30Z";
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
+        run_id: "60000000-0000-4000-8000-000000000001", plan_revisions: [], tasks: [],
+        delegations: [{
+          id: "c0000000-0000-4000-8000-000000000001",
+          parent_agent_run_id: "70000000-0000-4000-8000-000000000001",
+          child_agent_run_id: "70000000-0000-4000-8000-000000000002",
+          parent_task_id: "80000000-0000-4000-8000-000000000001",
+          child_task_id: "80000000-0000-4000-8000-000000000002",
+          child_role: "GENERAL_EVIDENCE_ANALYST", depth: 1, status: "COMPLETED",
+          objective: "Independently correlate the supplied API Evidence and report coverage gaps.",
+          result_summary: { summary: "Independent Evidence review completed.", evidence_refs: ["evidence-1"] },
+          created_at: "2026-12-15T12:00:20Z", completed_at: "2026-12-15T12:00:50Z"
+        }],
+        tool_runs: [], evidence: [], findings: [], coverage: [],
+        agents: [{ id: "70000000-0000-4000-8000-000000000001", task_id: "80000000-0000-4000-8000-000000000001",
+          task_title: "Review API Evidence", profile_name: "API_SECURITY_SPECIALIST", status: "COMPLETED", output_summary: {}, steps: [],
+          checkpoints: [
+            { id: "90000000-0000-4000-8000-000000000001", checkpoint_number: 1, checkpoint_type: "PRE_TOOL", state_hash: "a".repeat(64), current_turn: 1, current_step: 1, created_at: createdAt },
+            { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
+          ],
+          latest_checkpoint: { id: "90000000-0000-4000-8000-000000000002", checkpoint_number: 2, checkpoint_type: "POST_TOOL", state_hash: "b".repeat(64), current_turn: 2, current_step: 3, created_at: "2026-12-15T12:00:45Z" }
+        }, {
+          id: "70000000-0000-4000-8000-000000000002", task_id: "80000000-0000-4000-8000-000000000002",
+          task_title: "Independently correlate API Evidence", profile_name: "GENERAL_EVIDENCE_ANALYST",
+          status: "COMPLETED", output_summary: { summary: "Independent Evidence review completed." }, steps: [], checkpoints: []
+        }],
+        messages: [{ id: "a0000000-0000-4000-8000-000000000001", sender_agent_run_id: "70000000-0000-4000-8000-000000000001",
+          sender_profile_name: "API_SECURITY_SPECIALIST", receiver_agent_run_id: "70000000-0000-4000-8000-000000000002",
+          receiver_profile_name: "GENERAL_EVIDENCE_ANALYST", message_type: "RESULT_READY", correlation_id: "b0000000-0000-4000-8000-000000000001",
+          delegation_id: "c0000000-0000-4000-8000-000000000001",
+          content_schema: "agent_message_v1", content: { summary: "Independent review is ready", evidence_refs: ["evidence-1"] },
+          trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" }, status: "ACKNOWLEDGED",
+          attempts: 1, created_at: createdAt, acknowledged_at: "2026-12-15T12:00:40Z" }]
+      } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/projects/50000000-0000-4000-8000-000000000002/skills" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { skill_id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", global_status: "ACTIVE", version: "1.0.0", content_hash: "a".repeat(64), enabled: projectSkillBindingEnabled },
+        { skill_id: "40000000-0000-4000-8000-000000000003", name: "disabled-custom-skill", domain: "WEB", global_status: "DISABLED", version: "1.0.0", content_hash: "b".repeat(64), enabled: false }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/projects/50000000-0000-4000-8000-000000000002/skills/40000000-0000-4000-8000-000000000001" && request.method() === "PUT") {
+      const input = request.postDataJSON();
+      projectSkillBindingEnabled = input.enabled;
+      projectSkillBindingUpdates++;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { enabled: projectSkillBindingEnabled } }) });
       return;
     }
     if (pathname === "/api/v1/auth/captcha") {
@@ -51,11 +139,24 @@ async function mockBackend(page: Page, failFirstLogin = false) {
       ] } }) });
       return;
     }
+    if (pathname === "/api/v1/admin/tools") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "20000000-0000-4000-8000-000000000001", tool_key: "builtin.kali.nmap_tcp_fingerprint", name: "Kali TCP Fingerprint", description: "Digest-pinned Kali network fingerprint tool.", category: "NETWORK", enabled: true, version_id: "20000000-0000-4000-8000-000000000002", version: "1.0.0", image_reference: "registry.example/guiche/kali@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", image_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", version_status: "ACTIVE", effect_class: "NETWORK_READ", risk_class: "R1" }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/tool-deployments") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "30000000-0000-4000-8000-000000000001", tool_id: "20000000-0000-4000-8000-000000000001", tool_key: "builtin.kali.nmap_tcp_fingerprint", tool_name: "Kali TCP Fingerprint", tool_version_id: "20000000-0000-4000-8000-000000000002", version: "1.0.0", status: "HEALTHCHECKING", image_digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", last_error: "", updated_at: new Date().toISOString() }
+      ] } }) });
+      return;
+    }
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
   });
   return {
     captchaRequests: () => captchaRequests,
     loginRequests: () => loginRequests,
+    projectSkillBindingUpdates: () => projectSkillBindingUpdates,
   };
 }
 
@@ -87,6 +188,11 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await page.getByLabel("搜索 Capability / Tool").fill("api.schema_review");
   await expect(page.getByText("API Schema Review")).toBeVisible();
   await expect(page.getByText("Kali TCP Fingerprint")).toHaveCount(0);
+  await page.getByLabel("搜索 Capability / Tool").fill("");
+  const healthcheckingTool = page.locator(".capability-card").filter({ hasText: "builtin.kali.nmap_tcp_fingerprint" });
+  const healthcheckingButton = healthcheckingTool.getByRole("button", { name: "Executor 健康检查中…" });
+  await expect(healthcheckingButton).toBeVisible();
+  await expect(healthcheckingButton).toBeDisabled();
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
@@ -96,6 +202,76 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+});
+
+test("project Skill binding is an explicit project-scoped opt-in", async ({ page }) => {
+  const backend = await mockBackend(page);
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  await expect(page.getByLabel("目标项目")).toContainText("E2E Workspace / E2E Project");
+  await page.getByRole("button", { name: "读取项目绑定" }).click();
+
+  const activeSkill = page.locator(".skill-version-row").filter({ hasText: "custom-project-review" });
+  await expect(activeSkill.getByRole("button", { name: "绑定到项目" })).toBeEnabled();
+  const globallyDisabledSkill = page.locator(".skill-version-row").filter({ hasText: "disabled-custom-skill" });
+  await expect(globallyDisabledSkill.getByRole("button", { name: "绑定到项目" })).toBeDisabled();
+
+  await activeSkill.getByRole("button", { name: "绑定到项目" }).click();
+  await expect(activeSkill.getByRole("button", { name: "解除项目绑定" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Skill 已绑定到当前项目" })).toBeVisible();
+  expect(backend.projectSkillBindingUpdates()).toBe(1);
+
+  await activeSkill.getByRole("button", { name: "解除项目绑定" }).click();
+  await expect(activeSkill.getByRole("button", { name: "绑定到项目" })).toBeVisible();
+  expect(backend.projectSkillBindingUpdates()).toBe(2);
+});
+test("Runtime workspace renders Agent Message provenance and complete checkpoint history", async ({ page }) => {
+  await mockBackend(page, false, true);
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+  await page.evaluate(() => {
+    const navigation = Array.from(document.querySelectorAll("button"))
+      .find((button) => button.textContent?.includes("测试任务"));
+    if (!navigation) throw new Error("测试任务 navigation button was not found");
+    navigation.click();
+  });
+  const projectCard = page.locator(".project-child-card").filter({ hasText: "E2E Project" });
+  await expect(projectCard).toBeVisible();
+  await projectCard.click();
+  await expect(page.getByText("最近运行")).toBeVisible();
+  const run = page.locator(".runtime-run-row").filter({ hasText: "E2E Agent collaboration snapshot" });
+  await expect(run).toBeVisible();
+  await run.getByRole("button", { name: "运行详情" }).click();
+  const messages = run.locator('section[aria-label="Agent 消息协作时间线"]');
+  await expect(messages).toContainText("API_SECURITY_SPECIALIST");
+  await expect(messages).toContainText("GENERAL_EVIDENCE_ANALYST");
+  await expect(messages).toContainText("RESULT_READY");
+  await expect(messages).toContainText("ACKNOWLEDGED");
+  await expect(messages).toContainText("已确认");
+  await expect(messages).toContainText("关联委派：c0000000-0000-4000-8000-000000000001");
+  await messages.getByText("查看结构化消息与信任分类").click();
+  await expect(messages).toContainText("Independent review is ready");
+  await expect(messages).toContainText("UNVERIFIED");
+  const delegations = run.locator(".runtime-run-delegation");
+  await expect(delegations.first()).toContainText("GENERAL_EVIDENCE_ANALYST");
+  await expect(delegations.first()).toContainText("Independently correlate the supplied API Evidence");
+  await expect(delegations.first()).toContainText("COMPLETED");
+  await expect(run.locator(".runtime-run-agent")).toHaveCount(2);
+  await expect(run).toContainText("GENERAL_EVIDENCE_ANALYST");
+  const checkpoints = run.locator(".runtime-run-checkpoint-history").first();
+  await expect(checkpoints).toContainText("检查点历史（2）");
+  await expect(checkpoints).toContainText("PRE_TOOL");
+  await expect(checkpoints).toContainText("POST_TOOL");
 });
 
 test("failed login refreshes the one-time CAPTCHA before retry", async ({ page }) => {
@@ -247,6 +423,18 @@ Use only explicitly authorized Evidence and preserve source references.
   await expect(kaliCard.getByText("FAILED", { exact: true })).toBeVisible();
   await kaliCard.getByRole("button", { name: "查看部署操作历史" }).click();
   await expect(kaliCard.locator(".tool-version-history")).toContainText("INSTALL_FAILED");
+  const healthcheckBeforeInstallationStatus = await page.evaluate(async () => {
+    const inventoryResponse = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
+    const inventory = await inventoryResponse.json() as { data?: { items?: Array<{ id:string; version_id:string; tool_key:string }> } };
+    const kali = inventory.data?.items?.find(item => item.tool_key === "builtin.kali.nmap_tcp_fingerprint");
+    if (!kali) return 0;
+    const csrf = document.cookie.split("; ").find(value => value.startsWith("gq_csrf="))?.slice("gq_csrf=".length) ?? "";
+    const response = await fetch("/api/v1/admin/tools/"+encodeURIComponent(kali.id)+"/versions/"+encodeURIComponent(kali.version_id)+"/health", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf) }, body: "{}"
+    });
+    return response.status;
+  });
+  expect(healthcheckBeforeInstallationStatus).toBe(409);
   const sharedRuntimeUninstallStatus = await page.evaluate(async () => {
     const inventoryResponse = await fetch("/api/v1/admin/tools", { credentials: "same-origin" });
     const inventory = await inventoryResponse.json() as { data?: { items?: Array<{ id:string; version_id:string; tool_key:string }> } };
@@ -274,8 +462,39 @@ Use only explicitly authorized Evidence and preserve source references.
 
   await page.getByRole("button", { name: "系统管理" }).click();
   await expect(page.getByRole("heading", { name: "Worker 实例与生命周期" })).toBeVisible();
-  await expect(page.getByText("暂无 Worker 实例记录")).toBeVisible();
+  const workerCards = page.locator(".worker-fleet-panel .worker-instance-card");
+  await expect(workerCards).toHaveCount(4, { timeout: 15_000 });
+  await expect(page.locator(".worker-fleet-panel .worker-state-healthy")).toHaveCount(4, { timeout: 15_000 });
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+});
+
+
+test("real PostgreSQL API enforces explicit project Skill binding from the browser", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("e2e-password-strong-2026");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  const projectSelect = page.getByLabel("目标项目");
+  await expect(projectSelect).toContainText("Guiche Project Skill E2E", { timeout: 30_000 });
+  await page.getByRole("button", { name: "读取项目绑定" }).click();
+
+  const skillRow = page.locator(".skill-version-row").filter({ hasText: "e2e-project-scoped-review" });
+  await expect(skillRow).toBeVisible();
+  await expect(skillRow.getByRole("button", { name: "绑定到项目" })).toBeEnabled();
+  await skillRow.getByRole("button", { name: "绑定到项目" }).click();
+  await expect(skillRow.getByRole("button", { name: "解除项目绑定" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Skill 已绑定到当前项目");
+
+  await skillRow.getByRole("button", { name: "解除项目绑定" }).click();
+  await expect(skillRow.getByRole("button", { name: "绑定到项目" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Skill 已从当前项目解除绑定");
 });

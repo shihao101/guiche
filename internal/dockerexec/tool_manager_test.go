@@ -12,7 +12,14 @@ import (
 type fakeLifecycleEngine struct {
 	fakeEngine
 	removedImage string
+	inspectedImage string
+	inspectErr error
 	removeErr error
+}
+
+func (f *fakeLifecycleEngine) InspectImage(_ context.Context, reference string) error {
+	f.inspectedImage = reference
+	return f.inspectErr
 }
 
 func (f *fakeLifecycleEngine) RemoveImage(_ context.Context, reference string) error {
@@ -120,6 +127,30 @@ func TestToolManagerFailedHealthcheckIsNotReportedHealthy(t *testing.T) {
 }
 
 
+func TestToolManagerHealthcheckDoesNotPullOrInstallMissingImages(t *testing.T) {
+	engine := &fakeLifecycleEngine{}
+	manifest := testToolManifest()
+	manager, err := NewToolManager(engine, filepath.Join(t.TempDir(), "tool-work"), []ToolManifest{manifest})
+	if err != nil { t.Fatal(err) }
+	engine.inspectErr = errors.New("No such image")
+	if _, err := manager.Healthcheck(context.Background(), manifest.ToolKey, manifest.Version); err == nil { t.Fatal("Healthcheck unexpectedly succeeded for a missing local image") }
+	if engine.inspectedImage != manifest.ImageReference { t.Fatalf("inspected image=%q, want %q", engine.inspectedImage, manifest.ImageReference) }
+	if engine.imageEnsured { t.Fatal("Healthcheck called EnsureImage and may have pulled the image") }
+	if engine.created != nil { t.Fatal("healthcheck container created without a locally verified image") }
+}
+
+func TestToolManagerHealthcheckRunsAfterLocalDigestInspection(t *testing.T) {
+	engine := &fakeLifecycleEngine{}
+	engine.stdout = []byte("Nmap version 7.95")
+	manifest := testToolManifest()
+	manager, err := NewToolManager(engine, filepath.Join(t.TempDir(), "tool-work"), []ToolManifest{manifest})
+	if err != nil { t.Fatal(err) }
+	result, err := manager.Healthcheck(context.Background(), manifest.ToolKey, manifest.Version)
+	if err != nil { t.Fatalf("Healthcheck() error = %v", err) }
+	if !result.ImageVerified || !result.Healthy || result.ImageDigest != manifest.ImageDigest { t.Fatalf("unexpected result: %#v", result) }
+	if engine.inspectedImage != manifest.ImageReference || engine.imageEnsured { t.Fatalf("healthcheck was not local-only: %#v", engine) }
+	if engine.created == nil || engine.removedID == "" { t.Fatalf("healthcheck container lifecycle incomplete: %#v", engine) }
+}
 func TestToolManagerRefusesToRemoveSharedExecutorRuntimeImage(t *testing.T) {
 	engine := &fakeLifecycleEngine{}
 	manifest := testToolManifest()

@@ -20,6 +20,7 @@ var (
 // processes never receive this interface or access to the Docker socket.
 type ImageLifecycleEngine interface {
 	Engine
+	InspectImage(context.Context, string) error
 	RemoveImage(context.Context, string) error
 }
 
@@ -144,6 +145,23 @@ func (m *ToolManager) Install(ctx context.Context, toolKey, version string) (Too
 	return result, nil
 }
 
+// Healthcheck verifies only an image already present on this daemon and
+// runs the reviewed manifest probe. It deliberately never calls EnsureImage,
+// so a health request cannot pull or install a missing image.
+func (m *ToolManager) Healthcheck(ctx context.Context, toolKey, version string) (ToolDeploymentResult, error) {
+	manifest, ok := m.lookup(toolKey, version)
+	if !ok { return ToolDeploymentResult{}, ErrInvalidExecution }
+	if err := m.engine.InspectImage(ctx, manifest.ImageReference); err != nil {
+		return ToolDeploymentResult{}, fmt.Errorf("verify locally installed Tool image: %w", err)
+	}
+	result := ToolDeploymentResult{ToolKey: toolKey, Version: version, ImageReference: manifest.ImageReference, ImageDigest: manifest.ImageDigest, ImageVerified: true}
+	output, err := m.runHealthcheck(ctx, manifest)
+	result.HealthOutput = output
+	if err != nil { return result, err }
+	result.Healthy = true
+	result.CompletedAt = time.Now().UTC()
+	return result, nil
+}
 // Uninstall removes only the exact image in the reviewed manifest. Docker is
 // asked not to force removal or prune layers shared by other tools.
 func (m *ToolManager) Uninstall(ctx context.Context, toolKey, version string) error {

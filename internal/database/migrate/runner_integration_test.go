@@ -68,8 +68,22 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 36 {
-		t.Fatalf("applied migrations = %d, want 36", count)
+	if count != 45 {
+		t.Fatalf("applied migrations = %d, want 45", count)
+	}
+
+	var pinnedBindingColumns int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM information_schema.columns
+		WHERE table_schema=current_schema()
+		  AND table_name='project_skill_bindings'
+		  AND column_name IN ('skill_version_id','binding_type','bound_by')
+	`).Scan(&pinnedBindingColumns); err != nil {
+		t.Fatalf("inspect Project Skill binding schema: %v", err)
+	}
+	if pinnedBindingColumns != 3 {
+		t.Fatalf("Project Skill binding columns present=%d, want 3 (version pin, binding type and actor)", pinnedBindingColumns)
 	}
 	var skillProfileCount int
 	if err := pool.QueryRow(ctx, `
@@ -86,7 +100,20 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if skillProfileCount != 7 {
 		t.Fatalf("Agent profiles with Evidence Analysis Skill = %d, want 7", skillProfileCount)
 	}
+	var webTCPGuidanceEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT allowed_skills @> '["web-tcp-service-fingerprint"]'::jsonb
+		FROM agent_profiles WHERE name='WEB_SECURITY_SPECIALIST'
+	`).Scan(&webTCPGuidanceEnabled); err != nil {
+		t.Fatalf("verify Web TCP fingerprint Skill allowlist: %v", err)
+	}
+	if !webTCPGuidanceEnabled {
+		t.Fatal("WEB_SECURITY_SPECIALIST must receive the bounded TCP fingerprint Skill")
+	}
 
+	assertFindingDeduplicationSchema(t, ctx, pool)
+	assertAPISafeEndpointProbeRegistration(t, ctx, pool)
+	assertWebWellKnownResourceRegistration(t, ctx, pool)
 	insertFixtureRows(t, ctx, pool)
 	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
@@ -202,5 +229,96 @@ func assertWorkerInstanceLifecycleSchema(t *testing.T, ctx context.Context, pool
 	}
 	if _, err := pool.Exec(ctx, "UPDATE worker_instances SET status='STOPPED',stopped_at=NOW() WHERE worker_id='worker-instance-test'"); err != nil {
 		t.Fatalf("persist graceful worker shutdown: %v",err)
+	}
+}
+
+func assertFindingDeduplicationSchema(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var fingerprintColumn, uniqueIndex bool
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='findings'
+			  AND column_name='fingerprint' AND is_nullable='NO'
+		)
+	`).Scan(&fingerprintColumn); err != nil {
+		t.Fatalf("inspect Finding fingerprint column: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pg_indexes
+			WHERE schemaname=current_schema() AND indexname='uq_findings_engagement_fingerprint'
+		)
+	`).Scan(&uniqueIndex); err != nil {
+		t.Fatalf("inspect Finding deduplication index: %v", err)
+	}
+	if !fingerprintColumn || !uniqueIndex {
+		t.Fatalf("Finding deduplication schema incomplete: fingerprint=%v unique_index=%v", fingerprintColumn, uniqueIndex)
+	}
+}
+
+func assertAPISafeEndpointProbeRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT enabled FROM capabilities WHERE capability_key='api.safe_endpoint_probe'
+	`).Scan(&capabilityEnabled); err != nil {
+		t.Fatalf("read API safe probe capability: %v",err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'api.safe_endpoint_probe',
+		       allowed_skills ? 'api-safe-endpoint-probe'
+		FROM agent_profiles WHERE name='API_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&profileCapability,&profileSkill); err != nil {
+		t.Fatalf("read API specialist probe contract: %v",err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM capability_tools mapping
+			JOIN capabilities capability ON capability.id=mapping.capability_id
+			JOIN tool_versions version ON version.id=mapping.tool_version_id AND version.status='ACTIVE'
+			JOIN tools tool ON tool.id=version.tool_id AND tool.enabled=TRUE
+			WHERE capability.capability_key='api.safe_endpoint_probe'
+			  AND tool.tool_key='builtin.api.safe_endpoint_probe'
+		)
+	`).Scan(&mappingEnabled); err != nil {
+		t.Fatalf("read API safe probe tool mapping: %v",err)
+	}
+	if !capabilityEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("API safe probe registration incomplete: capability=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled,profileCapability,profileSkill,mappingEnabled)
+	}
+}
+
+func assertWebWellKnownResourceRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT enabled FROM capabilities WHERE capability_key='web.well_known_resource_review'
+	`).Scan(&capabilityEnabled); err != nil {
+		t.Fatalf("read Web well-known resource capability: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'web.well_known_resource_review',
+		       allowed_skills ? 'web-well-known-resource-review'
+		FROM agent_profiles WHERE name='WEB_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&profileCapability, &profileSkill); err != nil {
+		t.Fatalf("read Web specialist well-known resource contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM capability_tools mapping
+			JOIN capabilities capability ON capability.id=mapping.capability_id
+			JOIN tool_versions version ON version.id=mapping.tool_version_id AND version.status='ACTIVE'
+			JOIN tools tool ON tool.id=version.tool_id AND tool.enabled=TRUE
+			WHERE capability.capability_key='web.well_known_resource_review'
+			  AND tool.tool_key='builtin.web.well_known_resource_review'
+		)
+	`).Scan(&mappingEnabled); err != nil {
+		t.Fatalf("read Web well-known resource tool mapping: %v", err)
+	}
+	if !capabilityEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("Web well-known resource registration incomplete: capability=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled, profileCapability, profileSkill, mappingEnabled)
 	}
 }

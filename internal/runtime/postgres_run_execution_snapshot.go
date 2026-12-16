@@ -63,7 +63,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		       task.description, COALESCE(task.domain,''), task.status, task.priority,
 		       COALESCE(task.suggested_agent_role,''), task.target_refs,
 		       task.required_capabilities, task.completion_criteria,
-		       task.attempt_count, task.created_at,
+		       task.attempt_count, task.next_attempt_at, task.created_at,
 		       (SELECT COUNT(*)::int FROM agent_runs agent
 		        WHERE agent.task_id=task.id AND agent.project_id=task.project_id
 		          AND agent.runtime_run_id=task.runtime_run_id)
@@ -78,7 +78,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		var targets, capabilities, criteria []byte
 		if err := taskRows.Scan(&item.ID,&item.PlanRevisionID,&item.Title,&item.Description,
 			&item.Domain,&item.Status,&item.Priority,&item.AgentRole,&targets,&capabilities,
-			&criteria,&item.AttemptCount,&item.CreatedAt,&item.AgentExecutionCount); err != nil {
+			&criteria,&item.AttemptCount,&item.NextAttemptAt,&item.CreatedAt,&item.AgentExecutionCount); err != nil {
 			taskRows.Close()
 			return result, fmt.Errorf("scan Runtime Run task: %w",err)
 		}
@@ -118,6 +118,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		LIMIT 500
 	`, runID, projectID)
 	if err != nil { return result, fmt.Errorf("list Runtime Run Agent executions: %w",err) }
+	agentIndexes := make(map[string]int)
 	for agentRows.Next() {
 		var item RuntimeAgentSnapshot
 		var output []byte
@@ -136,6 +137,7 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 		if err := json.Unmarshal(output,&item.OutputSummary); err != nil { agentRows.Close(); return result, fmt.Errorf("decode Agent output summary: %w",err) }
 		if item.OutputSummary == nil { item.OutputSummary = map[string]any{} }
 		item.Steps = make([]RuntimeAgentStepSnapshot,0)
+		item.Checkpoints = make([]RuntimeCheckpointSnapshot,0)
 		stepRows, err := r.pool.Query(ctx, `
 			SELECT step_number, step_type, status, COALESCE(tool_run_id::text,''),
 			       COALESCE(model_invocation_id::text,''), COALESCE(error_code,''),
@@ -165,10 +167,40 @@ func (r *PostgresRepository) GetRunExecutionSnapshot(ctx context.Context, projec
 				CreatedAt: *checkpointCreatedAt,
 			}
 		}
+		agentIndexes[item.ID] = len(result.Agents)
 		result.Agents = append(result.Agents,item)
 	}
 	if err := agentRows.Err(); err != nil { agentRows.Close(); return result, fmt.Errorf("iterate Runtime Run Agent executions: %w",err) }
 	agentRows.Close()
+
+checkpointRows, err := r.pool.Query(ctx, `
+		SELECT agent_run_id::text, id::text, checkpoint_number, checkpoint_type,
+		       state_hash, current_turn, current_step, created_at
+		FROM agent_checkpoints
+		WHERE runtime_run_id=$1 AND project_id=$2
+		ORDER BY agent_run_id, checkpoint_number
+	`, runID, projectID)
+	if err != nil { return result, fmt.Errorf("list Runtime Run Agent checkpoint history: %w", err) }
+	for checkpointRows.Next() {
+		var agentRunID string
+		var checkpoint RuntimeCheckpointSnapshot
+		if err := checkpointRows.Scan(&agentRunID, &checkpoint.ID, &checkpoint.CheckpointNumber,
+			&checkpoint.CheckpointType, &checkpoint.StateHash, &checkpoint.CurrentTurn,
+			&checkpoint.CurrentStep, &checkpoint.CreatedAt); err != nil {
+			checkpointRows.Close()
+			return result, fmt.Errorf("scan Runtime Run Agent checkpoint history: %w", err)
+		}
+		if index, ok := agentIndexes[agentRunID]; ok {
+			result.Agents[index].Checkpoints = append(result.Agents[index].Checkpoints, checkpoint)
+			latest := checkpoint
+			result.Agents[index].LatestCheckpoint = &latest
+		}
+	}
+	if err := checkpointRows.Err(); err != nil {
+		checkpointRows.Close()
+		return result, fmt.Errorf("iterate Runtime Run Agent checkpoint history: %w", err)
+	}
+	checkpointRows.Close()
 
 	delegationRows, err := r.pool.Query(ctx, `
 		SELECT id::text, parent_agent_run_id::text, COALESCE(child_agent_run_id::text,''),

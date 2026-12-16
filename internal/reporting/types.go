@@ -205,6 +205,7 @@ type CoverageSummary struct {
 
 type ReportDocument struct {
 	Snapshot           ReportSnapshot  `json:"snapshot"`
+	Narrative          ReportNarrative `json:"narrative"`
 	CoverageSummary    CoverageSummary `json:"coverage_summary"`
 	ConfirmedFindings  int             `json:"confirmed_findings"`
 	CandidateFindings  int             `json:"candidate_findings"`

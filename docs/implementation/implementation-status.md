@@ -29,7 +29,7 @@
 ## 主线已整合的关键实现
 
 - PR #11 已将整合分支合入 main；旧 PR #7/#9 已关闭并标记为 superseded，避免将过时的 Profile 实现或重复 Migration 再合并。
-- 30 组 PostgreSQL Migration：包括报告 Snapshot / Version / Generation Job / Artifact 关联、内置 Skill allowlist、项目/Run 作用域动态 Agent Profile，以及受限多轮决策预算。
+- 41 组 PostgreSQL Migration：包括报告 Snapshot / Version / Generation Job / Artifact 关联、内置 Skill allowlist、项目/Run 作用域动态 Agent Profile，以及受限多轮决策预算。
 - Planner 可读取历史计划、既有 Task、Coverage、Evidence、Finding 摘要；Task 批次完成后按全局 Coverage 门禁判断是否继续，使用事务行锁避免并发 Task 完成竞态，原子递增 REPLAN_COUNT、写入已提交预算台账、创建 REPLAN Turn 并重新排队；SavePlan 复用该 Turn，避免重复产生 Turn。该路径已由 PG18 集成测试与 LLM Planner 调用验证。
 - 动态专业 Agent 从静态基础 Definition 继承 Capability/Skill/Schema/预算，只能收窄；Agent Run 使用不可变 Profile、Capability、Budget 快照。
 - Agent 在受限轮次内读取最新 Tool Result/Evidence，再决定下一项已注册 Capability 或停止；模型调用同时受 Task 与 Runtime 预算约束。
@@ -199,3 +199,155 @@
 - Skill 被停用后，Runtime 会从活动 Skill 集合移除它；若 Profile 仍保留该名称，只跳过指导文本，不因此使 Task 失败。
 - 管理 API 支持基础 Agent Profile Skill allowlist 查看/编辑，校验最多 8 项、Skill 状态、领域匹配和 Profile Capability 匹配；项目级动态 Profile 继承基础 Profile。
 - Skill 版本升级后自动切换为当前版本并禁用；回滚也会禁用，必须重新人工启用。
+
+## 2026-12-15 Tool deployment operation fencing（待 CI 验证）
+
+- Tool Install / Upgrade / Healthcheck / Uninstall now use a monotonic database operation generation.
+- Stale operation reconciliation increments the generation before releasing the lifecycle row for a new operation; delayed Executor completions are fenced and cannot overwrite a newer deployment state or append a misleading terminal event.
+- Added Migration 000040, API conflict response for superseded operations, and PostgreSQL 18 integration coverage for stale install recovery followed by a replacement install.
+- Latest branch Actions Run #1329 is in progress; until all four jobs pass, this change remains IMPLEMENTED / CI_PENDING rather than CI_VERIFIED.
+
+
+## 2026-12-15 Cloud configuration review expansion（待 CI 验证）
+
+- Static Cloud review now recognizes public GCP-style identities, broad privileged role assignments (including AWS role ARN strings), Kubernetes wildcard verbs / cluster-admin bindings, privileged containers and host-network settings.
+- Added deterministic synthetic regression fixtures; these are static observations only and do not query cloud control planes or assert exploitability.
+- Latest code commits are queued behind the active Actions run; status remains IMPLEMENTED / CI_PENDING until the corresponding HEAD jobs finish.
+
+
+## 2026-12-15 Runtime collaboration UI coverage update（待 CI 验证）
+
+- Runtime browser regression fixture now represents a completed Parent/Child delegation and a linked, acknowledged Agent Message, and checks sender/receiver, ACK state/time, attempts, trust classification and delegation relationship in the workspace.
+- This is a deterministic UI presentation fixture. Existing PostgreSQL 18 integration tests exercise real delegation acceptance, sibling Agent discovery, peer message delivery and acknowledgement; a single DB-backed real multi-Agent browser E2E remains outstanding.
+
+
+## 2026-12-15 Azure cloud review extension（待 CI 验证）
+
+- Static cloud review now recognizes Azure built-in Owner, Contributor and User Access Administrator role-definition IDs in addition to AWS privileged role names/ARNs, GCP public principals and Kubernetes privileged settings.
+- Added a synthetic Azure Owner assignment regression fixture. This is static configuration detection, not cloud control-plane validation.
+
+
+## 2026-12-15 DB-backed multi-Agent browser E2E expansion (CI pending)
+
+- Added the API_EVIDENCE_REVIEWER built-in Agent profile with only the bounded API schema review capability; it is eligible under the API parent profile's existing allowlist and does not grant additional target scope.
+- The real browser E2E deterministic loopback model now asks the API parent to delegate an independent review, executes the child through the PostgreSQL-backed Agent queue, sends an Evidence-reference-only RESULT_READY message, and verifies parent mailbox acknowledgement.
+- Playwright assertions cover the persisted delegation, child Agent Run, message delivery and ACK state in the same real API + PostgreSQL + Worker Run.
+- All test targets are synthetic; no live network target is contacted. Latest branch HEAD still requires the complete GitHub Actions matrix before this change is CI_VERIFIED.
+
+
+## 2026-12-15 Multi-Agent E2E eligibility and browser locator correction
+
+- GitHub Actions confirmed PostgreSQL 18 migration/integrity and Go checks pass on the previous E2E iteration; Web E2E exposed two concrete failures.
+- The live API Worker log showed the API reviewer was excluded by the intended capability-subset filter: the child profile requested extra Evidence/Coverage capabilities while the parent Task's immutable capability snapshot for this fixture only grants `api.schema_review`.
+- Migration 000041 and the deterministic model now limit the child profile and delegation to `api.schema_review` only. This is least privilege and matches the exact Task allowlist; it does not grant broader parent or child access.
+- The deterministic model now emits the profile eligibility context on a failed lookup, making future E2E failures diagnosable from the uploaded loopback model log.
+- The Runtime UI regression fixture contained two delegation cards; Playwright assertions now address the first expected card explicitly rather than applying strict single-element assertions to a multi-element locator.
+- These fixes are pushed; the latest Actions run is queued/running separately. No local build or test was run. CI status remains pending until the complete latest-HEAD matrix passes.
+
+## 2026-12-15 Web HTTPS/TLS posture evidence expansion（待阶段 CI 验证）
+
+- Web 被动元数据能力现在从同一条已授权 HTTPS 响应中提取协商 TLS 协议、Cipher Suite、叶证书主体/签发者、有效期、签名算法、公钥算法/位数和受限数量的 SAN 元数据。
+- 对 TLS 1.0/1.1、未报告已验证证书链、过期/尚未生效证书、SHA-1/MD5 签名和弱 RSA/EC 公钥生成独立观察项；这些仍是单次连接的证据观察，不直接判定漏洞。
+- 不导出证书原始字节、私钥或完整证书链；不增加新的目标请求、不跟随重定向，也不扩展授权目标范围。
+- 新增 TLS 协议、证书过期、弱签名和弱密钥的合成单元测试。按要求未运行本地构建或测试；等待最新 HEAD 的统一 GitHub Actions 验证。
+
+## 2026-12-15 Kali TCP profile expansion
+
+- Kali TCP fingerprinting now exposes two reviewed AI-selectable profiles: `tcp-top100` (default) and `tcp-top1000` (broader TCP port coverage with a longer fixed host timeout). The Agent can select only the profile identifier; executable, flags, target, port expression, retry count and timeout remain Go-controlled.
+- Unknown profile values and arbitrary command/flag strings are rejected before Executor invocation. The exact authorized single-host target and existing DNS pinning / excluded-scope checks remain unchanged.
+- Added static unit coverage for profile-to-argv mapping, handler enum validation and Manager propagation/result metadata. Local build/tests were not run by request; latest branch Actions must verify the pushed HEAD.
+
+## 2026-12-15 Web TCP fingerprint Skill integration（Migration 000042）
+
+- 新增 source-controlled 内置 Skill `web-tcp-service-fingerprint`，只在 WEB Specialist 已获准 `web.tcp_service_fingerprint` 时注入模型上下文。
+- 指引明确 `tcp-top100` 默认、`tcp-top1000` 按预算/覆盖需要选择；仅传固定 profile 标识，不允许模型提供 Nmap flags、端口表达式、脚本或命令。
+- 保留单一已授权目标、DNS 单 IPv4 pinning、INCLUDE/EXCLUDE 校验、固定重试/超时/资源限制。Skill 是指导文本，不授予授权，不代替 Policy Engine。
+- Migration 000042 仅向 WEB_SECURITY_SPECIALIST 的 allowed_skills 幂等添加该 Skill；down migration 仅移除此条目并保留其他 Skills。
+- 更新内置 Skill 数量、Migration 数量和 PostgreSQL 集成断言；未运行本地构建/测试，等待最新 HEAD Actions。
+
+## 2026-12-15 Mobile package XML metadata expansion
+
+- Android APK 中可解析的 XML AndroidManifest.xml 现在提取 debuggable、usesCleartextTraffic、无组件级 permission 的 exported 组件，以及敏感权限声明观察项。
+- Android network_security_config.xml 增加 cleartextTrafficPermitted 与 user CA trust 配置观察项。
+- iOS IPA 中 XML Info.plist 增加 App Transport Security 的 NSAllowsArbitraryLoads / NSAllowsArbitraryLoadsInWebContent 观察项。
+- 仅读取小型元数据归档成员并设置 1 MiB 单成员读取上限；二进制 Android XML/二进制 plist 仍明确标记为不支持解码，不做动态执行或设备测试。
+- 新增 Android/iOS 合成 ZIP 测试；Actions 曾报告一个 Skill 文案断言不匹配，已按实际指导文本修正，等待新 HEAD 统一验证。
+
+## 2026-12-15 Multi-Agent Coverage ownership persistence fix
+
+- 根因：Delegated child Task 是父 Task 的专业执行单元，不会在 Plan persistence 阶段创建独立 Engagement Coverage item；但子 Agent Analysis 曾接收 coverage_test_cases 并尝试提交 CoverageUpdate，导致 `coverage_items` 查询失败并回滚整个 child Task 完成事务。
+- 修复：将 `parent_task_id` 加入 Agent Task context 与分析模型输入；child Agent 不再接收父级 Coverage case（仅收到空列表），系统提示明确 Coverage 由 parent planned Task 唯一持有；child 输出非空 CoverageUpdate 在 Agent 输出校验和 PostgreSQL 持久化边界双重拒绝。
+- E2E deterministic Ollama fixture 对 delegated child 返回空 coverage_updates，parent 仍接收真实 coverage_test_cases 并负责最终状态更新。
+- 新增父/子 Task Coverage ownership 单元测试；保留 Finding/Evidence/模型调用/工具执行结果的子 Agent 独立持久化路径。
+- 之前的真实 API E2E 已复现该事务失败；此修复尚待最新 HEAD 的 Go、PostgreSQL 18、Browser E2E 验证。
+
+## 2026-12-15 Engagement Finding deduplication and parent/child evidence merge（Migration 000043）
+
+- 真实 API E2E 已越过子 Agent Coverage 持久化故障，随后暴露父/子 Agent 对同一候选漏洞分别创建 Finding，导致 UI 出现重复 Finding 卡片。
+- 新增 Migration 000043：为 Finding 增加不可变指纹，按 Engagement + Domain + Category + 规范化标题 + 排序后的目标集合生成；历史重复记录的 Evidence 关系先合并到最早 canonical Finding，重复记录保留为 DUPLICATE 并记录原状态/原 reasoning/duplicate_of 以供审计和回滚。
+- Runtime 通过 PostgreSQL 唯一索引进行并发安全的 upsert；重复候选合并 Evidence 关系，不创建第二条 Engagement Finding。父/子 Agent 仍分别保留 Task 输出、Agent Run 和证据来源。
+- 真实 API Browser E2E 增加断言：父/子 Agent 产出同一候选后，Engagement Finding 卡片必须恰好一条，并且关联 Evidence 可展开。
+- PostgreSQL 18 集成断言增加 fingerprint NOT NULL 列和唯一索引检查；迁移清单与 Runner 计数更新至 43。
+- 之前 run #49586949821 的 Web 失败是当时 E2E 文件重复声明 locator（修复前提交）；该重复声明已移除。最新 HEAD Actions 尚待运行。
+
+## 2026-12-15 API / Mini-program / LLM static review depth expansion
+
+- API schema审查新增 Swagger 2 `securityDefinitions` 兼容，并检查 API Key 放入 query、HTTP Basic、OAuth implicit/password grant、未定义的 security scheme 引用，以及 HTTP server URL/scheme。均输出结构化观察项，由 LLM 结合证据判断，不直接定性为漏洞。
+- Mini-program 审查现在同时读取 ZIP 内 app.json、project.config.json、project.private.config.json，合并私有设置覆盖关系，正确识别 `setting.urlCheck=false`、debug、隔离上下文关闭、requiredPrivateInfos 和 permission 声明；每个 JSON 成员限 1 MiB，并明确生产域名白名单需从平台控制台另行验证。
+- LLM 配置审查的 wildcard 识别扩展到部分通配符（如 `filesystem.read_*`），不再只识别精确 `*`。
+- 新增 API Swagger/OpenAPI、Mini-program ZIP 双配置和 LLM 部分 wildcard 合成测试；本轮未执行本地构建/测试，等待最新 Actions。
+
+## 2026-12-16 API YAML / Cloud YAML / Mobile archive bounded parsing
+
+- OpenAPI/Swagger 静态审查已支持 JSON 与 YAML，单文件最大 5 MiB，路径、方法和安全方案按稳定顺序输出，保证相同 Evidence 的模型上下文可复现。
+- Cloud 配置分析已支持 JSON 与 YAML stream（最多 100 个文档，最大 5 MiB），新增 Kubernetes roleRef cluster-admin、未认证主体、privileged、allowPrivilegeEscalation、UID 0、hostPath、危险 Linux capabilities、hostNetwork/hostPID/hostIPC 与 ServiceAccount token 自动挂载观察项。
+- APK/IPA 静态分析除单项 1 MiB 外，新增最多 16 个匹配元数据文件和 4 MiB 累计解压数据上限；输出读取/跳过项计数及显式限制，避免把未读取内容误认为已完成审查。
+- 新增 OpenAPI YAML、Kubernetes 多文档 YAML、结构化根类型/文档数/字节上限和移动 ZIP 累计读取上限测试。尚未本地运行测试，待最新 Actions。
+
+## 2026-12-16 Mini-program source evidence static review
+
+- 小程序 ZIP 审查现在除 app/project 配置外，还会对 `.js`、`.wxml` 和 `.wxss` 源文件做受限静态检查：动态代码执行（eval/new Function）、疑似硬编码凭据、innerHTML/outerHTML sink、debugger 语句、HTTP URL 字面量、WebView 声明和 wx.request 调用。
+- 源码检查最多读取 200 个文件、单文件 1 MiB、累计解压数据 5 MiB；超过上限、读取失败的文件计入 skipped，结果明确保持未审查。
+- 只返回路径、类别和命中次数；不会把源码片段、用户输入或疑似凭据值输出到 Tool Evidence。最终风险结论仍由 LLM 基于原始 Evidence 与其他证据判断。
+- 新增小程序 ZIP 源代码合成测试，要求检测七类模式且验证疑似密钥明文不进入分析结果。当前 Actions 曾发现 Cloud Kubernetes subject 识别和 APK 累计读取预算的实现偏差，已修正，最新 HEAD 等待验证。
+
+## 2026-12-16 LLM application configuration review depth expansion
+
+- LLM 配置审查现在支持单文档 JSON/YAML（最大 5 MiB），并对 tools/functions/toolDefinitions 递归检查高影响能力面：shell/命令执行、Python/代码解释器、文件写入、数据库/SQL、HTTP 请求、浏览器和计算机控制等。
+- 新增 system/developer prompt 信任边界观察项，检查提示是否明确把检索文档、工具结果和用户提供内容视为不可信数据；工具能力命中只是配置级观察，不直接定性为漏洞。
+- 输出的 Prompt 摘录在进入模型上下文前脱敏 API Key、secret/password/token/client secret、Bearer token、URL query 凭据及 PEM 私钥块；同时标记 `UNTRUSTED_CONFIGURATION_DATA`，不将上传 Prompt 作为系统指令。
+- 新增 YAML 工具声明、工具高影响能力、缺少信任边界、HTTP Endpoint 和提示中凭据脱敏回归测试。之前的 Go 失败来自旧提交仍在使用双重转义的脱敏正则；已修正并在最新 HEAD 排队验证。
+
+## 2026-12-16 LLM configuration redaction verification and Cloud IAM action review
+
+- LLM JSON/YAML configuration增强及凭据脱敏正则已在 Actions run `49674401240` 验证通过：Go、Python、PostgreSQL 18 和真实 API/browser E2E 四项均成功。
+- Cloud 静态审查扩展 AWS/GCP/Azure 高影响 IAM Action 观察：PassRole、身份策略附加/修改、Access Key/Login Profile 创建、Role Assume、GCP Service Account/IAM Policy 修改、Azure Role Assignment/Definition 修改；另识别 Secrets Manager/SSM/KMS secret read/decrypt 与 S3/GCS/Azure Blob write/policy 更新。
+- 这些仅是权限动作观察项，必须结合 Effect、Resource、Condition、身份信任关系和实际授权路径分析，不直接视作可利用漏洞。新增合成策略回归测试；最新云动作变更等待统一 Actions。
+
+## 2026-12-16 Web well-known passive resource review（Migration 000045）
+
+- 新增 `web.well_known_resource_review` 固定路径被动观察能力，并注册到 Web Specialist：每次只允许选择 `security.txt`、`robots.txt`、`sitemap.xml` 之一，对同一精确授权 IP/DOMAIN/SUBDOMAIN 发送一次 HTTPS GET。
+- 请求目标路径由 Go 枚举固定构造，拒绝自定义路径、URL/API_ENDPOINT target、查询参数、凭据和目标扩展；不跟随重定向、不爬取、不访问清单中的 URL。
+- 读取上限 128 KiB；只保留 HTTP 状态、选定头、SHA-256 和结构计数；不回传 contact、robots 路径或 sitemap URL。`security.txt` 字段名还做 ASCII allowlist 清理，防止污染模型上下文。
+- 新增 Migration 000045、可回退 SQL、Web Skill、Tool Registry handler、Skill allowlist 与 PostgreSQL 注册集成断言；Go 合成测试覆盖固定路径、禁止重定向和数据值脱敏。
+- 最近阶段 Actions：Run `49674980677` 对应 Cloud IAM/LLM 阶段四项全绿；Run `49675542827` 的 Go/Python 已通过，PostgreSQL 18 与 browser E2E 当时仍在运行。后续新 HEAD 尚待验证。
+
+## 2026-12-16 API Safe Endpoint Probe 与 Android Manifest 语义审查
+
+- 新增 API Safe Endpoint Probe：Capability `api.safe_endpoint_probe`，固定为单个 Task 授权的 `API_ENDPOINT:https://...` 执行一次无凭据 GET；不携带 Cookie/Token/查询参数/Body，不跟随重定向，不发现路由、不执行状态变更方法。
+- 响应仅保留状态码、选定安全响应头、有限 JSON 顶层键名、TLS/HTTP 被动观察和响应体 SHA-256；不保存原始响应值，256 KiB 截断边界明确记录。
+- Handler 已注册到 Builtin Tool Registry；Migration 000044 注册 Tool / Tool Version / Capability Mapping，并为 API_SECURITY_SPECIALIST 绑定对应 Skill 和能力。
+- 新增 API Safe Endpoint Probe Skill，明确该能力是独立动态观察，与静态 OpenAPI/Swagger 审查分离；LLM 负责结合 Schema、Evidence 和运行观察进行漏洞判断，不把 2xx 自动判定为越权。
+- 新增 Go 单元测试覆盖精确 HTTPS 目标格式、单请求、响应值不落盘、禁止参数扩权、禁止跟随重定向；PG18 集成测试断言 Migration 注册、Profile allowlist 和 Tool Mapping。
+- Android APK 静态审查新增 Binary XML Manifest 解码，读取 package、minSdk/targetSdk、exported 组件、权限声明和 debuggable 标志；不依赖仅能读取明文 XML 的不完整实现。
+- GitHub Actions Run #49677196651 的 Go、Python、PostgreSQL 18 均成功；Web E2E 在 API 启动阶段失败，日志证实为新增 androidbinary v1.0.6 缺少 go.sum 记录。已从公开 Go 生态仓库交叉核对并补入模块及 go.mod checksum，修复提交 `977bb8d3ae996bf2617179acd39c998040b66120`；该提交的 Run #49681101191 尚在运行。
+- 本轮遵循要求未在本地构建或运行测试；以 GitHub Actions 最新 HEAD 结果作为后续验收依据。
+
+## 2026-12-16 补充：移动 Manifest 元数据与 Tool Gateway 跨类型排除
+
+- Android Manifest 审查现在同时输出包名、版本 Code/Name、minSdk/targetSdk、debuggable、明文流量开关、组件类型计数、导出组件数量和权限声明数量；对 XML 与 Binary XML 使用同一语义提取路径，并限制解码后的 Manifest 不超过 1 MiB。
+- API 动态探测响应进一步限制 JSON key 名长度、Content-Type 长度和响应体采样长度；响应体截断时哈希范围标记为 captured_prefix，且不将截断 JSON 误报为可解析对象。
+- API Safe Endpoint Probe 明确受当前公共网络出站 HTTP Transport 限制：仅 public-routable HTTPS host 可用；private/loopback/link-local 需要后续独立的 scope-aware isolated executor，本能力不会尝试访问。
+- Tool Gateway 授权排除逻辑补齐 DOMAIN/SUBDOMAIN 与 URL/API_ENDPOINT 的跨类型重叠判断、URL path 前缀重叠判断，以及 IP/CIDR 网络重叠判断，避免精确 API Endpoint 被父域 EXCLUDE Scope 漏掉。
+- 新增 Tool Gateway 跨类型 Scope 单元测试，覆盖 DOMAIN 排除 API_ENDPOINT、URL 路径、CIDR/IP 和排除后不再保留授权引用。
+- 最新代码提交等待 Actions；本轮未执行本地构建/测试。

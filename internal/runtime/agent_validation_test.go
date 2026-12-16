@@ -191,6 +191,69 @@ func TestValidateAgentOutputRejectsCoverageDomainMismatchAndDuplicate(t *testing
 	}
 }
 
+func TestDelegatedChildTaskCannotUpdateEngagementCoverage(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{Task: PlannedTask{
+		ID: "child-task", ParentTaskID: "parent-task", Domain: "API",
+		TargetRefs: []string{"DOMAIN:api.example.test"},
+		CompletionCriteria: []string{"Review API schema security requirements"},
+	}}
+	output := TaskExecutionOutput{
+		Status: "PARTIAL", Summary: "Delegated specialist review completed.",
+		Coverage: []CoverageUpdate{{
+			Domain: "API",
+			TestCaseKey: coverageTestCaseKey("API", task.Task.TargetRefs, task.Task.CompletionCriteria[0]),
+			Status: "BLOCKED", Reason: "Parent task owns this coverage item.",
+		}},
+	}
+	if err := validateAgentOutput(task, map[string]struct{}{}, output); err == nil {
+		t.Fatal("delegated child Task was allowed to update Engagement Coverage")
+	}
+}
+
+func TestDelegatedChildAnalysisReceivesNoCoverageOwnership(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{
+		Run: RuntimeRun{ID:"run-1",ProjectID:"project-1",Objective:"Review API evidence"},
+		AgentRunID:"agent-child",
+		AgentProfileSnapshot:AgentProfileSnapshot{InputRequirements:[]string{"coverage_test_cases"}},
+		Task:PlannedTask{
+			ID:"child-task",ParentTaskID:"parent-task",Title:"API evidence review",
+			Domain:"API",TargetRefs:[]string{"DOMAIN:api.example.test"},
+			CompletionCriteria:[]string{"Review API schema security requirements"},
+		},
+	}
+	request,err:=buildAgentAnalysisRequest(task,ModelReference{ProviderID:"provider-1",ModelID:"model-1"},"request-child",nil,nil,nil,nil,nil)
+	if err!=nil { t.Fatalf("buildAgentAnalysisRequest: %v",err) }
+	var payload map[string]any
+	if err:=json.Unmarshal([]byte(request.Messages[1].Content),&payload);err!=nil { t.Fatal(err) }
+	taskPayload,ok:=payload["task"].(map[string]any)
+	if !ok || taskPayload["parent_task_id"]!="parent-task" { t.Fatalf("parent Task lineage missing: %#v",payload["task"]) }
+	coverage,ok:=payload["coverage_test_cases"].([]any)
+	if !ok || len(coverage)!=0 { t.Fatalf("delegated child received parent Coverage ownership: %#v",payload["coverage_test_cases"]) }
+	if !strings.Contains(request.Messages[0].Content,"Delegated child Tasks must not emit coverage_updates") {
+		t.Fatal("child analysis prompt does not define parent-owned Coverage boundary")
+	}
+}
+
+func TestParentAnalysisRetainsCoverageOwnership(t *testing.T) {
+	t.Parallel()
+	task := AgentTaskContext{
+		Run: RuntimeRun{ID:"run-1",ProjectID:"project-1"},
+		AgentProfileSnapshot:AgentProfileSnapshot{InputRequirements:[]string{"coverage_test_cases"}},
+		Task:PlannedTask{
+			ID:"parent-task",Domain:"API",TargetRefs:[]string{"DOMAIN:api.example.test"},
+			CompletionCriteria:[]string{"Review API schema security requirements"},
+		},
+	}
+	request,err:=buildAgentAnalysisRequest(task,ModelReference{ProviderID:"provider-1",ModelID:"model-1"},"request-parent",nil,nil,nil,nil,nil)
+	if err!=nil { t.Fatalf("buildAgentAnalysisRequest: %v",err) }
+	var payload map[string]any
+	if err:=json.Unmarshal([]byte(request.Messages[1].Content),&payload);err!=nil { t.Fatal(err) }
+	coverage,ok:=payload["coverage_test_cases"].([]any)
+	if !ok || len(coverage)!=1 { t.Fatalf("parent Task lost its Coverage ownership: %#v",payload["coverage_test_cases"]) }
+}
+
 func TestAgentPlanAndAnalysisPromptsReceiveSkillsAsUntrustedGuidance(t *testing.T) {
 	task := AgentTaskContext{
 		Run: RuntimeRun{ID: "run-1", ProjectID: "project-1", Objective: "Review one authorized Web origin"},

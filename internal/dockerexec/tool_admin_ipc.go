@@ -18,12 +18,14 @@ import (
 const (
 	toolAdminInstallEndpoint   = "/v1/tools/install"
 	toolAdminUninstallEndpoint = "/v1/tools/uninstall"
+	toolAdminHealthcheckEndpoint = "/v1/tools/healthcheck"
 	maxToolAdminRequestBytes   = 4096
 	maxToolAdminResponseBytes  = 1 << 20
 )
 
 type ToolAdminOperations interface {
 	Install(context.Context, string, string) (ToolDeploymentResult, error)
+	Healthcheck(context.Context, string, string) (ToolDeploymentResult, error)
 	Uninstall(context.Context, string, string) error
 }
 
@@ -86,7 +88,7 @@ func ServeToolAdminUnixWithGroup(ctx context.Context, socketPath string, manager
 	}
 
 	mux := http.NewServeMux()
-	handle := func(w http.ResponseWriter, r *http.Request, install bool) {
+	handle := func(w http.ResponseWriter, r *http.Request, operation string) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -106,12 +108,14 @@ func ServeToolAdminUnixWithGroup(ctx context.Context, socketPath string, manager
 			http.Error(w, "Tool administration request must contain one JSON object", http.StatusBadRequest)
 			return
 		}
-		if install {
-			result, err := manager.Install(r.Context(), input.ToolKey, input.Version)
-			if err != nil {
+		if operation == "install" || operation == "healthcheck" {
+			var result ToolDeploymentResult
+			var operationErr error
+			if operation == "install" { result, operationErr = manager.Install(r.Context(), input.ToolKey, input.Version) } else { result, operationErr = manager.Healthcheck(r.Context(), input.ToolKey, input.Version) }
+			if operationErr != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnprocessableEntity)
-				_ = json.NewEncoder(w).Encode(toolAdminResponse{Error: err.Error()})
+				_ = json.NewEncoder(w).Encode(toolAdminResponse{Error: operationErr.Error()})
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -126,8 +130,9 @@ func ServeToolAdminUnixWithGroup(ctx context.Context, socketPath string, manager
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
-	mux.HandleFunc(toolAdminInstallEndpoint, func(w http.ResponseWriter, r *http.Request) { handle(w, r, true) })
-	mux.HandleFunc(toolAdminUninstallEndpoint, func(w http.ResponseWriter, r *http.Request) { handle(w, r, false) })
+	mux.HandleFunc(toolAdminInstallEndpoint, func(w http.ResponseWriter, r *http.Request) { handle(w, r, "install") })
+	mux.HandleFunc(toolAdminHealthcheckEndpoint, func(w http.ResponseWriter, r *http.Request) { handle(w, r, "healthcheck") })
+	mux.HandleFunc(toolAdminUninstallEndpoint, func(w http.ResponseWriter, r *http.Request) { handle(w, r, "uninstall") })
 	mux.HandleFunc("/health/ready", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
 		w.WriteHeader(http.StatusNoContent)
@@ -178,6 +183,13 @@ func (c *UnixToolAdminClient) Install(ctx context.Context, toolKey, version stri
 	return *result, nil
 }
 
+func (c *UnixToolAdminClient) Healthcheck(ctx context.Context, toolKey, version string) (ToolDeploymentResult, error) {
+	if c == nil || c.client == nil { return ToolDeploymentResult{}, ErrDisabled }
+	result, err := c.request(ctx, toolAdminHealthcheckEndpoint, toolKey, version)
+	if err != nil { return ToolDeploymentResult{}, err }
+	if result == nil { return ToolDeploymentResult{}, errors.New("Tool admin returned an empty healthcheck result") }
+	return *result, nil
+}
 func (c *UnixToolAdminClient) Uninstall(ctx context.Context, toolKey, version string) error {
 	if c == nil || c.client == nil { return ErrDisabled }
 	_, err := c.request(ctx, toolAdminUninstallEndpoint, toolKey, version)

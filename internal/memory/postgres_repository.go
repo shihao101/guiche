@@ -35,12 +35,12 @@ func (r *PostgresRepository) Retrieve(ctx context.Context, input SearchInput) ([
 		  AND valid_from <= NOW()
 		  AND (valid_until IS NULL OR valid_until > NOW())
 		  AND (
-			(scope_type = 'GLOBAL' AND owner_user_id IS NULL)
+			(scope_type = 'GLOBAL' AND (owner_user_id IS NULL OR owner_user_id = $1))
 			OR (scope_type = 'PROJECT' AND project_id = $2)
 			OR (scope_type = 'RUN' AND project_id = $2 AND runtime_run_id = $3)
-			OR (scope_type = 'TASK' AND project_id = $2 AND runtime_run_id = $3 AND task_id = $4)
+			OR (scope_type = 'TASK' AND project_id = $2 AND runtime_run_id = $3 AND task_id = NULLIF($4, '')::uuid)
 			OR (scope_type = 'TURN' AND project_id = $2 AND runtime_run_id = $3
-			    AND task_id = $4 AND runtime_turn_id = $5)
+			    AND task_id = NULLIF($4, '')::uuid AND runtime_turn_id = NULLIF($5, '')::uuid)
 		  )
 		  AND (
 			search_vector @@ plainto_tsquery('simple', $6)

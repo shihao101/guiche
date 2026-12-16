@@ -90,6 +90,20 @@ func (s *Service) GetProject(ctx context.Context, userID, projectID string) (Pro
 	return s.repository.GetProject(ctx, userID, projectID)
 }
 
+// RequireProjectPermission exposes the same workspace/project membership
+// check used by project operations to other project-scoped services.
+func (s *Service) RequireProjectPermission(ctx context.Context, userID, projectID string, permissionKeys ...string) error {
+	if userID == "" || projectID == "" || len(permissionKeys) == 0 {
+		return ErrInvalidInput
+	}
+	for _, key := range permissionKeys {
+		if strings.TrimSpace(key) == "" {
+			return ErrInvalidInput
+		}
+	}
+	return s.repository.CheckProjectPermission(ctx, userID, projectID, permissionKeys...)
+}
+
 func (s *Service) UpdateProject(ctx context.Context, input UpdateProjectInput) (Project, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Description = strings.TrimSpace(input.Description)

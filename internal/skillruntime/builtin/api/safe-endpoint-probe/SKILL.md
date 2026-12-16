@@ -1,0 +1,35 @@
+---
+name: api-safe-endpoint-probe
+description: Make one bounded unauthenticated HTTPS GET to an exact API endpoint already authorized for the current Task.
+domain: API
+capability: api.safe_endpoint_probe
+version: 1.0.0
+---
+
+# API Safe Endpoint Probe
+
+## Purpose
+Collect limited runtime metadata from one exact API endpoint without credentials, request parameters or state-changing methods. This is a separate dynamic observation from static OpenAPI/Swagger review.
+
+## Preconditions
+- The Task must explicitly include the exact `API_ENDPOINT:https://...` reference in its immutable target set.
+- The same exact API_ENDPOINT must be present in the active INCLUDE authorization scope and not overlap an EXCLUDE scope.
+- The endpoint must be HTTPS and contain no embedded credentials, query string or fragment.
+- The Agent Task must include `api.safe_endpoint_probe` in its immutable capability allowlist.
+
+## Procedure
+1. Prefer static `api.schema_review` first to understand the declared operation and its expected method/security contract.
+2. Select one exact API endpoint from Task targets; do not derive sibling paths, enumerate routes or expand to the API host.
+3. Invoke `api.safe_endpoint_probe` once for that exact API_ENDPOINT. The handler sends only one GET with no credentials, cookies, query parameters or request body.
+4. Record status code, selected response headers, TLS observations, bounded response-body hash and JSON top-level key names.
+5. Correlate unauthenticated 401/403/2xx behavior with the static schema and other evidence. A 2xx response alone does not prove broken authorization.
+6. Return coverage only for the exact endpoint and unauthenticated GET behavior observed.
+
+## Output interpretation
+- 401/403 is evidence that this exact unauthenticated request was challenged or denied; it does not prove all routes are protected.
+- 2xx is an observation requiring operation semantics and data sensitivity review; do not infer unauthorized data access without examining authorized evidence.
+- 3xx is recorded without following the redirect.
+- A response hash and JSON key names do not reveal response values and are not proof of sensitive-data exposure.
+
+## Safety limits
+One HTTPS GET only. No credentials, tokens, cookies, query strings, request body, custom headers, alternate HTTP methods, redirect following, route discovery, parameter fuzzing, replay, brute force, state changes, exploit payloads or target expansion. No raw response body or response values are retained. The current shared outbound HTTP transport permits public-routable HTTPS hosts only; private, loopback and link-local targets require a future scope-aware isolated executor and are not probed by this handler.

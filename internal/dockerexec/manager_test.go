@@ -154,6 +154,17 @@ func TestBuildCommandUsesFixedBoundedProfile(t *testing.T) {
 	}
 }
 
+func TestBuildCommandSupportsOnlyReviewedBoundedTCPProfiles(t *testing.T) {
+	command, target, err := buildCommandWithProfile("builtin.kali.nmap_tcp_fingerprint", "192.0.2.10", "tcp-top1000")
+	if err != nil { t.Fatalf("buildCommandWithProfile: %v", err) }
+	if target != "192.0.2.10" { t.Fatalf("target = %q", target) }
+	want := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "1000", "--max-retries", "1", "--host-timeout", "60s", "--reason", "-oX", "-", "192.0.2.10"}
+	if !reflect.DeepEqual(command, want) { t.Fatalf("command = %#v, want %#v", command, want) }
+	if _, _, err := buildCommandWithProfile("builtin.kali.nmap_tcp_fingerprint", "192.0.2.10", "--script=default"); !errors.Is(err, ErrInvalidExecution) {
+		t.Fatalf("unreviewed profile was accepted: %v", err)
+	}
+}
+
 func TestBuildCommandRejectsUntrustedTargetsAndTools(t *testing.T) {
 	targets := []string{
 		"https://example.test",
@@ -211,6 +222,25 @@ func TestManagerExecuteUsesIsolatedContainerAndCleansUp(t *testing.T) {
 	}
 	if result.Stdout != "<nmaprun />" || result.Target != "192.0.2.10" || result.ExitCode != 0 {
 		t.Fatalf("unexpected execution result: %#v", result)
+	}
+}
+
+func TestManagerExecuteAppliesSelectedTCPProfile(t *testing.T) {
+	engine := &fakeEngine{stdout: []byte("<nmaprun />")}
+	manager, err := NewManagerWithEngine(testConfig(t), engine)
+	if err != nil { t.Fatalf("NewManagerWithEngine: %v", err) }
+	input := validExecutionInput()
+	input.Profile = "tcp-top1000"
+	result, err := manager.Execute(context.Background(), input)
+	if err != nil { t.Fatalf("Execute: %v", err) }
+	if result.Profile != "tcp-top1000" {
+		t.Fatalf("result profile = %q", result.Profile)
+	}
+	if engine.created == nil || !reflect.DeepEqual(engine.created.Command, []string{
+		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "1000",
+		"--max-retries", "1", "--host-timeout", "60s", "--reason", "-oX", "-", "192.0.2.10",
+	}) {
+		t.Fatalf("unexpected selected profile command: %#v", engine.created)
 	}
 }
 

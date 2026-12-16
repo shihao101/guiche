@@ -78,6 +78,26 @@ func TestKaliFingerprintUsesOnlyAuthorizedScopeTarget(t *testing.T) {
 	}
 }
 
+func TestKaliFingerprintAcceptsOnlyReviewedProfileIdentifiers(t *testing.T) {
+	executor := &fakeKaliExecutor{}
+	handler, _ := NewKaliTCPFingerprintHandler(executor)
+	request := fingerprintRequest()
+	request.Parameters = map[string]any{"profile": "tcp-top1000"}
+	if _, err := handler.Execute(context.Background(), request); err != nil {
+		t.Fatalf("reviewed top-1000 profile should be accepted: %v", err)
+	}
+	if executor.input.Profile != "tcp-top1000" {
+		t.Fatalf("executor profile = %q", executor.input.Profile)
+	}
+	request.Parameters = map[string]any{"profile": "nmap -A"}
+	if _, err := handler.Execute(context.Background(), request); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("unreviewed command profile must be rejected: %v", err)
+	}
+	if executor.calls != 1 {
+		t.Fatalf("executor calls = %d, want only the valid profile", executor.calls)
+	}
+}
+
 func TestKaliFingerprintRejectsUnmatchedOrMultipleTargets(t *testing.T) {
 	executor := &fakeKaliExecutor{}
 	handler, _ := NewKaliTCPFingerprintHandler(executor)
