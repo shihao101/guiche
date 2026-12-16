@@ -70,6 +70,7 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 			"max_model_calls": 8, "max_retries": 2, "max_concurrency": 1,
 			"max_output_bytes": 8 << 20, "max_cpu_millis": 120000,
 			"max_memory_bytes": 536870912, "max_disk_bytes": 104857600,
+			"max_model_tokens_per_call": 12000, "max_plan_output_tokens": 4000, "max_analysis_output_tokens": 6000,
 		},
 		RuntimeBudgetDefaults: map[string]int64{
 			"TOTAL_RUNTIME_SECONDS": 14400, "MODEL_CALLS": 100, "MODEL_TOKENS": 200000,
@@ -90,6 +91,9 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		"max_cpu_millis": "GQ_AGENT_MAX_CPU_MILLIS",
 		"max_memory_bytes": "GQ_AGENT_MAX_MEMORY_BYTES",
 		"max_disk_bytes": "GQ_AGENT_MAX_DISK_BYTES",
+		"max_model_tokens_per_call": "GQ_AGENT_MAX_MODEL_TOKENS_PER_CALL",
+		"max_plan_output_tokens": "GQ_AGENT_MAX_PLAN_OUTPUT_TOKENS",
+		"max_analysis_output_tokens": "GQ_AGENT_MAX_ANALYSIS_OUTPUT_TOKENS",
 	}
 	for key, envName := range budgetSettings {
 		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
