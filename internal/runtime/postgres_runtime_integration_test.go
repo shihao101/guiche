@@ -1691,7 +1691,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if err != nil || retryLease2 == nil || retryLease2.ResumeFromAgentRunID != retryLease1.AgentRunID {
 		t.Fatalf("claim resumed second Agent attempt: lease=%+v error=%v",retryLease2,err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status='RUNNING' WHERE id=$1 AND project_id=$2", retryLease2.AgentRunID, createdProject.ID); err != nil {
+	if _, err := repository.GetAgentTaskContext(ctx, *retryLease2); err != nil {
 		t.Fatalf("activate resumed parent Agent before child retry: %v", err)
 	}
 	// The delegation must point at the newly resumed child Agent Run, not its failed predecessor.
