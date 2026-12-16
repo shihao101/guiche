@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -60,10 +59,8 @@ func (h *WebSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	response, err := safeClient.Do(req)
 	if err != nil { return nil, fmt.Errorf("single Web endpoint request failed: %w", err) }
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxAPIProbeResponseBytes+1))
-	if err != nil { return nil, errors.New("could not read bounded Web endpoint response") }
-	truncated := len(body) > maxAPIProbeResponseBytes
-	if truncated { body = body[:maxAPIProbeResponseBytes] }
+	body, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
+	if err != nil { return nil, errors.New("could not read Web endpoint response") }
 	hash := sha256.Sum256(body)
 	jsonShape := apiJSONShape(body)
 	jsonShapeStatus := "UNAVAILABLE_NON_JSON"
