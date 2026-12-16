@@ -1169,6 +1169,10 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		"Integration test verifies cascading cancellation and concurrency release."); err != nil {
 		t.Fatalf("cancel parent delegation and all active descendants: %v", err)
 	}
+	replayedAfterCancellation, replayErr := repository.SendAgentMessage(ctx, cancelNoticeInput)
+	if replayErr != nil || replayedAfterCancellation.ID != cancelNotice.ID {
+		t.Fatalf("idempotent Agent message replay after participant cancellation: message=%+v error=%v", replayedAfterCancellation, replayErr)
+	}
 	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
 		"Repeated cancellation must be idempotent."); err != nil {
 		t.Fatalf("repeat Agent delegation cancellation idempotently: %v", err)
