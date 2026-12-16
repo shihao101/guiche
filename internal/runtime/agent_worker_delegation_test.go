@@ -316,3 +316,15 @@ func TestAgentToolCallLimitUsesConfiguredBudgetWithoutCodeCeiling(t *testing.T) 
 		t.Fatalf("tool-call limit = %d, want configured value 75", got)
 	}
 }
+
+func TestExpandAgentDelegationTreeHonorsConfiguredDepth(t *testing.T) {
+	items := []AgentDelegation{
+		{ID: "root", Depth: 1},
+		{ID: "child", ParentDelegationID: "root", Depth: 2},
+		{ID: "grandchild", ParentDelegationID: "child", Depth: 3},
+	}
+	got := expandAgentDelegationTree([]string{"root"}, items, 1)
+	if !reflect.DeepEqual(got, []string{"root"}) {
+		t.Fatalf("delegation tree = %v, want configured depth-one tree", got)
+	}
+}
