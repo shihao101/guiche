@@ -36,7 +36,7 @@ func (r *PostgresRepository) ListRelatedAgentRuns(ctx context.Context, projectID
 			JOIN agent_runs sibling ON sibling.parent_agent_run_id=current.parent_agent_run_id
 			WHERE current.parent_agent_run_id IS NOT NULL
 		),
-		related_lineage(id,depth) AS (
+		related_lineage(id,depth,path) AS (
 			SELECT id,0,ARRAY[id] FROM related_roots WHERE id IS NOT NULL
 			UNION ALL
 			SELECT resumed.id,related_lineage.depth+1,related_lineage.path || resumed.id
