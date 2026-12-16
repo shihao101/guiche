@@ -46,7 +46,7 @@ func TestValidateAgentDelegationProposalEnforcesBoundedInputs(t *testing.T) {
 	}
 }
 
-func TestValidateAgentMessageInputEnforcesTrustAndPayloadLimits(t *testing.T) {
+func TestValidateAgentMessageInputValidatesTrustAndPayload(t *testing.T) {
 	valid := AgentMessageInput{
 		ProjectID: "project", RuntimeRunID: "run", SenderAgentRunID: "sender",
 		ReceiverAgentRunID: "receiver", MessageType: AgentMessageResultReady,
@@ -63,10 +63,12 @@ func TestValidateAgentMessageInputEnforcesTrustAndPayloadLimits(t *testing.T) {
 	if err := validateAgentMessageInput(invalid); !errors.Is(err, ErrAgentCollaborationInvalid) {
 		t.Fatalf("self-message error = %v", err)
 	}
-	invalid = valid
-	invalid.Content = json.RawMessage(strings.Repeat("x", maxAgentMessageBytes+1))
-	if err := validateAgentMessageInput(invalid); !errors.Is(err, ErrAgentCollaborationInvalid) {
-		t.Fatalf("oversized message error = %v", err)
+	largeContent := json.RawMessage(`{"payload":"` + strings.Repeat("x", 128*1024) + `"}`)
+	largeMessage := valid
+	largeMessage.Content = largeContent
+	largeMessage.TrustClassification = json.RawMessage(`{"classification":"` + strings.Repeat("verified", 4096) + `"}`)
+	if err := validateAgentMessageInput(largeMessage); err != nil {
+		t.Fatalf("large valid collaboration payload was rejected by a fixed byte ceiling: %v", err)
 	}
 	invalid = valid
 	invalid.MessageType = "UNTRUSTED_SYSTEM_OVERRIDE"
