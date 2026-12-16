@@ -462,3 +462,16 @@
 - [x] 新增 Go 服务层权限/项目范围/读取审计测试；CI 专用 E2E Seed 在专用项目创建审批与拒绝两个真实 PostgreSQL Memory Candidate，浏览器验证项目隔离、CSRF 拒绝、批准、拒绝、版本历史与归档。
 - [ ] 最新提交 `db5b2e5` 的 GitHub Actions 正在排队；前一提交 `9b03df8` 的 Go 与 PostgreSQL 18 Job 已通过，Web E2E 暴露 Playwright `page.evaluate` 多参数调用错误，已改为传递单个对象参数，等待新 SHA 重新验证。
 - [ ] Memory 整体仍为 PARTIAL：全局/跨项目 Memory 管理、摘要与关系维护、冲突消解、有效期维护/自动过期、长期保留和自动整理/压缩、完整生命周期浏览器验收尚未全部实现。
+
+
+## 2026-12-16 追加研发：项目 Memory 关系生命周期
+
+- [x] 新增项目级 Memory 关系边，支持 RELATED_TO、SUPERSEDES、CONTRADICTS、DERIVED_FROM、DUPLICATES。
+- [x] 关系创建、移除/重新启用必须填写原因；变更人、变更原因、时间和状态保留在关系记录中。
+- [x] 服务端校验项目管理权限、禁止自关联，并在事务中锁定两个 ACTIVE 端点。
+- [x] 数据库使用复合外键强制关系两端与 project_id 属于同一项目，不能只依赖应用层检查。
+- [x] 关系创建/状态变更与两端 Memory 的 WRITE/UPDATE access log 在同一事务提交；读取关系记录时审计源与端点的 READ。
+- [x] 管理界面支持关系类型、原因、查看和移除；浏览器 E2E 覆盖创建、移除与历史状态保留。
+- [x] PostgreSQL 18 集成测试覆盖同项目关系成功、跨项目端点被复合外键拒绝。
+- [ ] 最新 Go / PostgreSQL 18 / Web browser E2E Actions 仍以最新 HEAD 的工作流结果为准；未执行本地构建或测试。
+- [ ] 该功能仅是项目级显式知识关系管理，不代表完整 Memory 自动冲突发现、时效衰减、合并建议和图检索能力已完成。

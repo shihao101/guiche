@@ -8,7 +8,7 @@
 
 - **AI Orchestrator**：LLM 生成计划；Go 校验项目、Engagement、授权目标、Capability、Agent Profile 和依赖。历史计划、Coverage、Evidence、Finding 进入重规划上下文；Task 批次完成时可原子评估 Coverage、消费 REPLAN_COUNT、创建 REPLAN Turn 并重新排队。后续行动由 AI 根据新证据和预算重新决策，不将测试流程固化为扫描步骤。
 - **Agent Runtime**：固定基础 Definition + 项目 / Run 作用域动态专家 Profile；Agent Run 固化 Profile、Capability 和预算快照。Agent 在有界决策轮次内读取最新 Tool Result / Evidence，自主决定下一项已注册 Capability、委派协作或停止。Parent / Child / Peer 消息、取消传播、重试退避、Checkpoint / Resume 已有核心实现；多代恢复、长时故障和多主机负载仍需持续验收。
-- **Skill / Knowledge / Memory**：内置 Skill、用户 Skill Registry、项目绑定和 Agent Profile allowlist 已接入；Memory 具有项目隔离查询、候选记忆人工审核、不可变版本历史、归档/失效和 READ/UPDATE/ARCHIVE/INVALIDATE 审计路径。完整 Skill ZIP 资源包导入、Memory 摘要/关系/保留与自动整理仍在开发和验收中；所有外部指导与记忆均不能授予授权、成为安全 Evidence 或覆盖 Policy。
+- **Skill / Knowledge / Memory**：内置 Skill、用户 Skill Registry、项目绑定和 Agent Profile allowlist 已接入；项目 Memory 支持带理由、操作者和审计日志的项目内关系边（含同项目数据库约束）；Memory 具有项目隔离查询、候选记忆人工审核、不可变版本历史、归档/失效和 READ/UPDATE/ARCHIVE/INVALIDATE 审计路径。完整 Skill ZIP 资源包导入、Memory 摘要/关系/保留与自动整理仍在开发和验收中；所有外部指导与记忆均不能授予授权、成为安全 Evidence 或覆盖 Policy。
 - **Policy Engine / Tool Gateway**：拒绝优先；每次工具执行重新核验用户、项目、Engagement、授权 Scope、Risk Class、Capability 和预算。工具清单用于向 AI 暴露能力、适用场景和执行状态，不替代 AI 决策。
 - **Kali Executor**：Worker 经 Unix Socket 请求独立 Executor；只有 Executor 接触 Docker Socket。Executor 在启动前通过只读数据库账号再次验证 Tool Run、Policy Decision、有效授权和精确 Scope。工具部署生命周期包含 Digest 校验、安装、健康检查、升级、卸载及操作代次 fencing；真实 Docker 生命周期检查已纳入 CI。
 - **Evidence / Finding / Coverage / Report**：Evidence 保存来源与哈希；候选 Finding 必须引用 Evidence；独立 LLM Judge 决定 CONFIRMED / REJECTED / NEEDS_REVIEW；跨计划稳定 Coverage Key 保留测试维度状态；报告范围为 Markdown / HTML。

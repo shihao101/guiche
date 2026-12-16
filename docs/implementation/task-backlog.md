@@ -898,3 +898,13 @@
 - [x] 真实浏览器 E2E 已加入 PostgreSQL Seed Candidate，覆盖审批、拒绝、归档、版本历史与 CSRF 绕过拒绝。
 - [ ] 待当前 SHA Actions 验证；后续继续补 Memory summaries、relationships、冲突/重复记忆合并、TTL/失效和完整的历史版本管理。
 - [ ] Skill 管理继续补开放格式 ZIP 资源包导入、隔离检查、资源文件清单与按需加载；导入脚本不得自动执行。
+
+
+## 项目 Memory 关系生命周期后续
+
+- [x] 项目内关系边 CRUD/移除状态、原因、操作者与变更时间。
+- [x] 同项目双端复合外键、权限校验、端点行锁和读写审计。
+- [x] 管理 UI、浏览器 E2E、PostgreSQL 18 schema isolation 集成覆盖。
+- [ ] 增加关系冲突提示和候选关系人工审核；不能由 LLM 推断直接覆盖用户已确认的关系。
+- [ ] 补齐 Memory 自动过期/衰减、重复候选检测、合并建议与完整图查询/检索策略。
+- [ ] 运行并修复最新 HEAD 的 GitHub Actions，之后继续其它前后端主链路开发。
