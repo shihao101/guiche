@@ -240,9 +240,7 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 			"max_model_calls": {}, "max_retries": {}, "max_concurrency": {},
 			"max_output_bytes": {}, "max_cpu_millis": {}, "max_memory_bytes": {}, "max_disk_bytes": {},
 		}[key]
-		minimum := int64(1)
-		if key == "max_retries" { minimum = 0 }
-		if !supported || value < minimum {
+		if !supported || value < 0 {
 			return fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
 		}
 	}
