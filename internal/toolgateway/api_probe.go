@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,14 +95,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 			jsonShapeStatus = "COMPLETE"
 		}
 	}
-	topLevelKeys := make([]string, 0)
-	var object map[string]json.RawMessage
-	if json.Unmarshal(body, &object) == nil {
-		for key := range object {
-			topLevelKeys = append(topLevelKeys, safeExcerpt(key, 127))
-		}
-		sort.Strings(topLevelKeys)
-	}
+	topLevelKeys := apiJSONTopLevelKeys(body)
 	headers := make(map[string]string)
 	for _, key := range []string{
 		"Content-Type", "Content-Length", "Cache-Control", "WWW-Authenticate",
@@ -204,8 +198,7 @@ func apiJSONShape(body []byte) []map[string]any {
 			}
 			if depth < maxAPIJSONShapeDepth {
 				for _, key := range keys[:sampleCount] {
-					escaped := strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
-					visit(typed[key], path+"."+escaped, depth+1)
+					visit(typed[key], apiJSONChildPath(path, key), depth+1)
 					if len(nodes) >= maxAPIJSONShapeNodes {
 						break
 					}
@@ -220,6 +213,44 @@ func apiJSONShape(body []byte) []map[string]any {
 	visit(root, "$", 0)
 	return nodes
 }
+
+func apiJSONTopLevelKeys(body []byte) []string {
+	var object map[string]json.RawMessage
+	if len(body) == 0 || json.Unmarshal(body, &object) != nil {
+		return []string{}
+	}
+	keys := make([]string, 0, len(object))
+	for key := range object {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	if len(keys) > 100 {
+		keys = keys[:100]
+	}
+	for index, key := range keys {
+		keys[index] = safeExcerpt(key, 127)
+	}
+	return keys
+}
+
+func apiJSONChildPath(parent, key string) string {
+	if key != "" {
+		valid := true
+		for index, char := range key {
+			if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+				char == '_' || (index > 0 && char >= '0' && char <= '9') {
+				continue
+			}
+			valid = false
+			break
+		}
+		if valid {
+			return parent + "." + key
+		}
+	}
+	return parent + "[" + strconv.Quote(key) + "]"
+}
+
 
 func apiEndpointURL(reference string) (string, error) {
 	kind, value, ok := strings.Cut(strings.TrimSpace(reference), ":")

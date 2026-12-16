@@ -276,3 +276,39 @@ func TestAPIJSONShapeEnforcesDepthAndNodeBudgets(t *testing.T) {
 		t.Fatalf("JSON shape exceeded node budget: %d nodes", len(shape))
 	}
 }
+
+func TestAPIJSONTopLevelKeysAreDeterministicAndBounded(t *testing.T) {
+	object := make(map[string]any, 150)
+	for index := 0; index < 150; index++ {
+		object[fmt.Sprintf("key_%03d", index)] = index
+	}
+	body, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := apiJSONTopLevelKeys(body)
+	if len(keys) != 100 || keys[0] != "key_000" || keys[99] != "key_099" {
+		t.Fatalf("top-level key sample is not deterministic and bounded: count=%d first=%q last=%q", len(keys), keys[0], keys[len(keys)-1])
+	}
+}
+
+func TestAPIJSONShapeUsesUnambiguousPathsForSpecialKeys(t *testing.T) {
+	body := []byte(`{"profile.name":{"access/token":"secret"},"simple_key":{"value":true}}`)
+	shape := apiJSONShape(body)
+	paths := make(map[string]bool, len(shape))
+	for _, node := range shape {
+		paths[node["path"].(string)] = true
+	}
+	for _, path := range []string{`$["profile.name"]`, `$["profile.name"]["access/token"]`, "$.simple_key.value"} {
+		if !paths[path] {
+			t.Fatalf("JSON path %q missing from shape: %#v", path, paths)
+		}
+	}
+	encoded, err := json.Marshal(shape)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "secret") {
+		t.Fatal("JSON value was included in structural metadata")
+	}
+}
