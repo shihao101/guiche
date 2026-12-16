@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const maxOpenAPIDocumentBytes = 1 << 20
 
 var openAPIMethods = []string{"get", "head", "post", "put", "patch", "delete", "options", "trace"}
 
@@ -75,13 +73,9 @@ func (h *APIOpenAPIDocumentReviewHandler) Execute(ctx context.Context, request R
 		return nil, fmt.Errorf("single OpenAPI document GET failed: %w", err)
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxOpenAPIDocumentBytes+1))
+	body, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
 	if err != nil {
-		return nil, errors.New("could not read bounded OpenAPI document")
-	}
-	truncated := len(body) > maxOpenAPIDocumentBytes
-	if truncated {
-		body = body[:maxOpenAPIDocumentBytes]
+		return nil, errors.New("could not read OpenAPI document")
 	}
 	hash := sha256.Sum256(body)
 	result := map[string]any{
