@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/shihao101/guiche/internal/modelgateway"
 	"gopkg.in/yaml.v3"
@@ -59,9 +58,7 @@ func (h *APIOpenAPIDocumentReviewHandler) Execute(ctx context.Context, request R
 	safeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, errors.New("could not build exact OpenAPI document GET")
 	}
