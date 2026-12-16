@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shihao101/guiche/internal/evidence"
 )
 
 type apiProbeRoundTripper func(*http.Request) (*http.Response, error)
@@ -131,5 +134,22 @@ func TestAPISafeEndpointProbeReturnsRedirectWithoutFollowing(t *testing.T) {
 	response := result["response"].(map[string]any)
 	if response["status_code"] != float64(http.StatusFound) {
 		t.Fatalf("redirect response was not retained: %#v", response)
+	}
+}
+
+type apiProbeEvidenceReader struct{}
+
+func (apiProbeEvidenceReader) Read(context.Context, string, string) (evidence.Record, []byte, error) {
+	return evidence.Record{}, nil, errors.New("no fixture evidence")
+}
+
+func TestBuiltinRegistryRegistersAPISafeEndpointProbe(t *testing.T) {
+	registry, err := NewBuiltinRegistry(apiProbeEvidenceReader{}, &pgxpool.Pool{})
+	if err != nil {
+		t.Fatalf("NewBuiltinRegistry: %v", err)
+	}
+	handler, ok := registry.Get("builtin.api.safe_endpoint_probe")
+	if !ok || handler == nil {
+		t.Fatal("API safe endpoint probe handler is missing from the production builtin registry")
 	}
 }
