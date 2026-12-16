@@ -138,6 +138,7 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 			profileRows.Close()
 			return PlanningContext{}, fmt.Errorf("decode Agent profile budget defaults: %w", err)
 		}
+		profile.BudgetDefaults = mergeAgentBudgetDefaults(profile.BudgetDefaults, r.defaultAgentBudget)
 		result.AvailableAgentProfiles = append(result.AvailableAgentProfiles, profile)
 	}
 	if err := profileRows.Err(); err != nil {
@@ -566,6 +567,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if baseBudget == nil {
 			baseBudget = make(map[string]int64)
 		}
+		baseBudget = mergeAgentBudgetDefaults(baseBudget, r.defaultAgentBudget)
 		for key, requested := range profileProposal.BudgetDefaults {
 			limit, exists := baseBudget[key]
 			if !exists || requested < 0 || requested > limit {
@@ -667,6 +669,7 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		if err := json.Unmarshal(profileBudgetJSON, &profileBudgetDefaults); err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("decode Agent execution budget for %s: %w", agentRole, err)
 		}
+		profileBudgetDefaults = mergeAgentBudgetDefaults(profileBudgetDefaults, r.defaultAgentBudget)
 		limits := executionBudgetFromProfile(profileBudgetDefaults)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO task_budgets (
