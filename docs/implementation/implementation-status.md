@@ -738,3 +738,10 @@
 - Removed source-code upper and lower ceilings for Tool Manifest health-check duration, memory, CPU, PID and output budgets. The manifest is trusted deployment configuration; resource values are accepted when non-negative, with zero meaning no explicit per-tool ceiling, and the health-check deadline must be explicitly positive.
 - Digest-pinned images, source-controlled manifests, shell-free health-check argv validation, isolated `Network: none` health-check containers, non-root execution, and shared-runtime uninstall protection remain enforced.
 - Added static regression coverage for large operator-selected budgets and zero/unbounded optional resource settings. No local build or tests were run.
+
+## 2026-12-17 Built-in Agent workload defaults
+
+- Added Migration 000066 to clear seeded model-call, tool-call, decision-round, duration and output-byte ceilings from the eight built-in global Agent Profiles. Omitted or zero Operator budgets therefore remain unlimited; authorization Scope and Policy Engine decisions continue to govern permitted testing.
+- Existing project-specific/operator-configured budgets are not overwritten. The down migration restores the previous global built-in profile defaults only for isolated rollback.
+- Added static regression coverage asserting that seeded defaults do not create Agent decision-round or tool-call limits when no Operator ceiling is configured.
+- No local build or tests were run; this change requires PostgreSQL 18 Actions validation on the new commit SHA.
