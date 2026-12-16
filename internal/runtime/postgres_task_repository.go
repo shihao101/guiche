@@ -764,7 +764,7 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		}
 		delegationEvidenceIDs := appendUnique(appendUnique(nil, output.EvidenceIDs...), taskEvidenceIDs...)
 		delegationSummary, marshalErr := json.Marshal(map[string]any{
-			"status": "COMPLETED", "summary": output.Summary,
+			"status": "COMPLETED", "task_output_status": output.Status, "summary": output.Summary,
 			"candidate_finding_count": findingCount, "coverage_update_count": coverageCount,
 			"evidence_ids": delegationEvidenceIDs,
 		})

@@ -223,3 +223,30 @@ func TestAppendDelegationResultPreservesFailureStateAndPartialEvidence(t *testin
 		t.Fatal("child failure reason must remain available in the structured delegation result")
 	}
 }
+func TestAppendDelegationResultPreservesCompletedPartialTaskOutputStatus(t *testing.T) {
+	results := make([]agentToolResult, 0)
+	blocked := make([]string, 0)
+	item := AgentDelegation{
+		ID: "delegation-partial-output",
+		ChildRole: "API Evidence Analyst",
+		Status: "COMPLETED",
+		ResultSummary: map[string]any{
+			"status": "COMPLETED",
+			"task_output_status": "PARTIAL",
+			"summary": "The specialist execution ended with incomplete coverage.",
+			"evidence_ids": []string{"evidence-partial"},
+		},
+	}
+	appendDelegationResult(&results, &blocked, item)
+	if len(results) != 1 || results[0].Status != "COMPLETED" {
+		t.Fatalf("terminal delegation lifecycle status was not preserved: %+v", results)
+	}
+	var output map[string]any
+	if err := json.Unmarshal(results[0].Output, &output); err != nil {
+		t.Fatalf("decode delegated result summary: %v", err)
+	}
+	if output["task_output_status"] != "PARTIAL" {
+		t.Fatalf("child Task output status = %v, want PARTIAL", output["task_output_status"])
+	}
+}
+
