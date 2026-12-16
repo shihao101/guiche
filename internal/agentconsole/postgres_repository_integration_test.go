@@ -462,4 +462,24 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 	if err == nil {
 		t.Fatal("Runtime Run with forged Control Turn source was incorrectly accepted")
 	}
+
+	// Conversely, a stale active-looking Turn must not block a new instruction
+	// after its authoritative Runtime Run has already reached a terminal state.
+	if _, err := pool.Exec(ctx, "UPDATE runtime_runs SET status='CANCELLED', completed_at=NOW() WHERE id=$1", created.RuntimeRunID); err != nil {
+		t.Fatalf("mark synthetic Runtime Run terminal: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE control_turns SET status='RUNNING' WHERE id=$1", created.Turn.ID); err != nil {
+		t.Fatalf("simulate stale active Control Turn state: %v", err)
+	}
+	afterTerminalRun, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: conversation.ID,
+		Content: "Runtime 已终态时允许开始下一条人工指令。",
+		IdempotencyKey: "console-synthetic-message-after-terminal-run",
+	})
+	if err != nil {
+		t.Fatalf("send message after authoritative Runtime terminal state: %v", err)
+	}
+	if afterTerminalRun.RuntimeRunID == "" || afterTerminalRun.RuntimeStatus != "QUEUED" {
+		t.Fatalf("new Turn after terminal Runtime Run did not start: %+v", afterTerminalRun)
+	}
 }
