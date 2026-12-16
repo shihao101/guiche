@@ -99,6 +99,7 @@ func TestValidateDynamicAgentProposalDoesNotImposeFixedCapabilityOrInputCount(t 
 		task.DynamicAgent.InputRequirements = append(task.DynamicAgent.InputRequirements, fmt.Sprintf("additional evidence input requirement %d", i))
 	}
 	task.DynamicAgent.Objective += strings.Repeat(" Additional contextual objective.", 100)
+	task.DynamicAgent.ProposedRole += strings.Repeat(" Extended", 20)
 	if err := validateAgentCreationProposal(planning, task); err != nil {
 		t.Fatalf("proposal with more than the former fixed count was rejected: %v", err)
 	}
