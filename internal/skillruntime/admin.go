@@ -53,11 +53,13 @@ type ProjectSkillBinding struct {
  UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
-type Admin struct { pool *pgxpool.Pool }
+type Admin struct { pool *pgxpool.Pool; limits RegistryLimits }
 
 func NewAdmin(pool *pgxpool.Pool) (*Admin,error) {
 	if pool == nil { return nil, errors.New("Skill administration requires PostgreSQL") }
-	return &Admin{pool:pool},nil
+	limits, err := RegistryLimitsFromEnvironment()
+	if err != nil { return nil, err }
+	return &Admin{pool:pool, limits:limits},nil
 }
 
 func (a *Admin) List(ctx context.Context) ([]AdminItem,error) {
@@ -138,7 +140,11 @@ func (a *Admin) SetEnabled(ctx context.Context,id string,enabled bool) error {
 }
 
 // ParseSkillDocument exposes the exact same strict parser used for embedded Skills.
-func ParseSkillDocument(raw []byte) (Skill,error) { return parseSkill("uploaded/SKILL.md",raw) }
+func ParseSkillDocument(raw []byte) (Skill,error) {
+	limits, err := RegistryLimitsFromEnvironment()
+	if err != nil { return Skill{}, err }
+	return parseSkill("uploaded/SKILL.md", raw, limits.MaxSkillFileBytes)
+}
 
 func contentHash(raw []byte) string { sum:=sha256.Sum256(raw); return hex.EncodeToString(sum[:]) }
 
@@ -208,7 +214,7 @@ func (a *Admin) ListAgentProfiles(ctx context.Context) ([]AgentProfileAdminItem,
 }
 
 func (a *Admin) SetAgentProfileSkills(ctx context.Context,profileID string,names []string) error {
-	if len(names)>maxSkillsPerAgent{return ErrSkillState}
+	if a.limits.MaxSkillsPerAgent > 0 && len(names) > a.limits.MaxSkillsPerAgent { return ErrSkillState }
 	builtin,err:=NewBuiltinRegistry();if err!=nil{return err}
 	available:=make(map[string]Skill,len(builtin.skills))
 	for name,skill:=range builtin.skills{available[name]=skill}
@@ -216,7 +222,7 @@ func (a *Admin) SetAgentProfileSkills(ctx context.Context,profileID string,names
 	if err!=nil{return fmt.Errorf("load active Skill allowlist candidates: %w",err)}
 	for rows.Next(){var name,domain string;var raw []byte
 		if err:=rows.Scan(&name,&domain,&raw);err!=nil{rows.Close();return err}
-		skill,parseErr:=parseSkill("postgres://managed-skill/"+name,raw)
+		skill,parseErr:=parseSkill("postgres://managed-skill/"+name,raw,a.limits.MaxSkillFileBytes)
 		if parseErr!=nil{rows.Close();return fmt.Errorf("validate active Skill %q: %w",name,parseErr)}
 		if skill.Name!=name||skill.Domain!=strings.ToUpper(domain){rows.Close();return fmt.Errorf("managed Skill %q metadata mismatch",name)}
 		available[name]=skill
