@@ -18,12 +18,12 @@ Collect limited runtime metadata from one exact API endpoint using an AI-selecte
 - The Agent Task must include `api.safe_endpoint_probe` in its immutable capability allowlist.
 
 ## Procedure
-1. Prefer static `api.schema_review` first to understand the declared operation and its expected method/security contract.
+1. Decide whether this live observation answers an open assessment question. Existing static schema Evidence may help choose a method, but it is optional context—not a mandatory prerequisite or fixed stage.
 2. Select one exact API endpoint from Task targets; do not derive sibling paths, enumerate routes or expand to the API host.
 3. Choose GET, HEAD or OPTIONS based on the current assessment question, then invoke `api.safe_endpoint_probe` once for that exact API_ENDPOINT with the selected `method` parameter. The handler sends only that one method, without credentials, cookies, query parameters or request body.
 4. Record status code, selected response headers, bounded response-body hash, JSON top-level key names and the handler's bounded JSON structure metadata. The structure metadata contains field paths, JSON types, object key names and array sampling counts only. Simple identifier keys use dot paths (for example `$.account.id`); keys containing punctuation or spaces use quoted bracket paths (for example `$["profile.name"]["access/token"]`). Top-level key inventory is sorted and limited to the first 100 keys.
 5. Correlate unauthenticated 401/403/2xx behavior with the static schema and other evidence. A 2xx response alone does not prove broken authorization.
-6. Return coverage only for the exact endpoint and unauthenticated GET behavior observed.
+6. Return coverage only for the exact endpoint and the exact unauthenticated method actually observed. Do not generalize one method's result to other methods or routes.
 
 ## Output interpretation
 - 401/403 is evidence that this exact unauthenticated request was challenged or denied; it does not prove all routes are protected.
