@@ -45,9 +45,10 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 	leaseHash := sha256.Sum256([]byte(input.LeaseToken))
 	if err := verifyTaskLease(ctx, tx, lease, leaseHash[:]); err != nil { return AgentCheckpoint{}, err }
 
-	var engagementID string
+	var engagementID, sourceControlTurnID string
 	err = tx.QueryRow(ctx, `
-		SELECT COALESCE(task.engagement_id::text,'' )
+		SELECT COALESCE(task.engagement_id::text,'' ),
+		       COALESCE(run.source_control_turn_id::text,'')
 		FROM agent_runs agent
 		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
 		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
@@ -56,7 +57,7 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 		  AND task.status IN ('RUNNING','WAITING_APPROVAL','PAUSED')
 		  AND run.status='RUNNING'
 		FOR UPDATE OF agent,task,run
-	`, input.AgentRunID, input.ProjectID, input.RuntimeRunID, input.TaskID).Scan(&engagementID)
+	`, input.AgentRunID, input.ProjectID, input.RuntimeRunID, input.TaskID).Scan(&engagementID, &sourceControlTurnID)
 	if errors.Is(err, pgx.ErrNoRows) { return AgentCheckpoint{}, ErrAgentCheckpointInvalid }
 	if err != nil { return AgentCheckpoint{}, fmt.Errorf("validate Agent checkpoint owner: %w", err) }
 
@@ -96,6 +97,18 @@ func (r *PostgresRepository) SaveAgentCheckpoint(ctx context.Context, input Agen
 		map[string]any{"checkpoint_id": checkpointID, "checkpoint_number": checkpointNumber,
 			"checkpoint_type": input.CheckpointType, "state_hash": stateHash}); err != nil {
 		return AgentCheckpoint{}, err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"AGENT_CHECKPOINT_SAVED", map[string]any{
+				"checkpoint_id": checkpointID,
+				"checkpoint_number": checkpointNumber,
+				"checkpoint_type": input.CheckpointType,
+				"agent_run_id": input.AgentRunID,
+				"state_hash": stateHash,
+			}); err != nil {
+			return AgentCheckpoint{}, fmt.Errorf("publish Agent checkpoint to Console: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil { return AgentCheckpoint{}, fmt.Errorf("commit Agent checkpoint: %w", err) }
 	return AgentCheckpoint{
