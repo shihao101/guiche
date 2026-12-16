@@ -342,3 +342,12 @@
 - Android APK 静态审查新增 Binary XML Manifest 解码，读取 package、minSdk/targetSdk、exported 组件、权限声明和 debuggable 标志；不依赖仅能读取明文 XML 的不完整实现。
 - GitHub Actions Run #49677196651 的 Go、Python、PostgreSQL 18 均成功；Web E2E 在 API 启动阶段失败，日志证实为新增 androidbinary v1.0.6 缺少 go.sum 记录。已从公开 Go 生态仓库交叉核对并补入模块及 go.mod checksum，修复提交 `977bb8d3ae996bf2617179acd39c998040b66120`；该提交的 Run #49681101191 尚在运行。
 - 本轮遵循要求未在本地构建或运行测试；以 GitHub Actions 最新 HEAD 结果作为后续验收依据。
+
+## 2026-12-16 补充：移动 Manifest 元数据与 Tool Gateway 跨类型排除
+
+- Android Manifest 审查现在同时输出包名、版本 Code/Name、minSdk/targetSdk、debuggable、明文流量开关、组件类型计数、导出组件数量和权限声明数量；对 XML 与 Binary XML 使用同一语义提取路径，并限制解码后的 Manifest 不超过 1 MiB。
+- API 动态探测响应进一步限制 JSON key 名长度、Content-Type 长度和响应体采样长度；响应体截断时哈希范围标记为 captured_prefix，且不将截断 JSON 误报为可解析对象。
+- API Safe Endpoint Probe 明确受当前公共网络出站 HTTP Transport 限制：仅 public-routable HTTPS host 可用；private/loopback/link-local 需要后续独立的 scope-aware isolated executor，本能力不会尝试访问。
+- Tool Gateway 授权排除逻辑补齐 DOMAIN/SUBDOMAIN 与 URL/API_ENDPOINT 的跨类型重叠判断、URL path 前缀重叠判断，以及 IP/CIDR 网络重叠判断，避免精确 API Endpoint 被父域 EXCLUDE Scope 漏掉。
+- 新增 Tool Gateway 跨类型 Scope 单元测试，覆盖 DOMAIN 排除 API_ENDPOINT、URL 路径、CIDR/IP 和排除后不再保留授权引用。
+- 最新代码提交等待 Actions；本轮未执行本地构建/测试。
