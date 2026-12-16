@@ -371,3 +371,15 @@
 - 动态 Agent 资源预算不再被基础 Profile 的历史默认值限制；未配置或为 0 表示无该项配置上限，显式正数 Operator 预算仍为权威上限，Runtime 与 Parent 剩余预算继续独立执行。
 - 新增 AI Capability Selection 单元测试、动态 Agent 预算策略单元测试，以及 PostgreSQL 18 集成场景：API Task 可只选择已注册的 R1 API Safe Endpoint Probe，而不附带 API Schema Review 被动基线。
 - Planner 提示词与预算校验规则已同步；本阶段代码已推送到 integration/v1.0-consolidated。该阶段最新提交尚未取得对应 GitHub Actions 成功结果，不能标记 CI_VERIFIED。
+
+
+## 2026-12-16 Runtime unlimited-budget semantics, retry recovery, and user Run cancellation
+
+- 统一 Runtime 零值预算语义：未配置或为 0 表示不限，正数才是显式上限。Run 预算计数器缺省时写入规范零值，不再使用 `MaxInt64` 伪装无限额度；Task 模型调用预留与 Coverage `REPLAN_COUNT` 消费均识别 `max_amount=0`。
+- 修复 Task Worker Lease 过期接管：`max_retries=0` 不再阻止其他 Worker 重新领取过期 Task；显式正数仍按配置重试次数限制。
+- Agent 委派对未配置父级预算使用零值无限剩余额度；删除固定 40 个可委派 Agent Definition 的 SQL 截断，AI 能看到全部满足领域、能力和授权约束的专家定义。
+- 真实 API E2E 的协作夹具不再把 `API_SECURITY_SPECIALIST` 写死为唯一父角色，而是根据 API 领域和实际可委派角色目录触发独立专家委派；确保测试覆盖 AI 可选择不同合格 Agent Profile 的路径。
+- 新增用户主动取消整个 Runtime Run 的后端事务、HTTP API 与工作台操作：取消原因必填并校验 CSRF；原子停止未完成 Task、Agent、后代 Delegation 与消息，释放运行租约和未结算预留，完成 Manual Console Turn，写入 Activity 与系统审计；已完成 Evidence/Finding 保留。
+- 新增 Run 取消 API 的 CSRF、成功响应与终态冲突测试，以及 PostgreSQL 18 queued Run 取消、审计持久化和重复取消测试。
+- PostgreSQL Runtime 集成测试的预算耗尽场景现在显式配置 Run 级上限，不再把未配置预算误当成隐式限额；配置值留在测试夹具，不进入生产默认预算。
+- 目标分支已推送。最新 HEAD 的 GitHub Actions Run 尚处于 pending；未执行本地构建或测试，不能标记 CI_VERIFIED。
