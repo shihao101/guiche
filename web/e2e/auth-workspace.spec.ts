@@ -309,6 +309,10 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
 test("Skill ZIP upload stores inert resources and exposes version inventory", async ({ page }) => {
   const backend = await mockBackend(page);
   await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", /^(light|dark)$/);
+  const loginSurface = await page.locator(".login-shell").evaluate((element) => getComputedStyle(element).backgroundColor);
+  const documentSurface = await page.locator("body").evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(documentSurface).toBe(loginSurface);
   await page.getByLabel("用户名").fill("e2e-admin");
   await page.getByLabel("密码").fill("correct-horse-battery");
   await page.getByLabel("图形验证码").fill("E2E2E");
