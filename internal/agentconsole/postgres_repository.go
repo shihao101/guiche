@@ -1,12 +1,12 @@
 package agentconsole
 
 import (
-	"time"
-"context"
-"encoding/json"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
