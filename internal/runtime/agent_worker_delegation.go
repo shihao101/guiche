@@ -96,7 +96,7 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 		return ErrAgentCollaborationInvalid
 	}
 	maxDepth := int(task.Run.BudgetPolicy["AGENT_DEPTH"])
-	if maxDepth <= 0 { maxDepth = 1 }
+	// A zero configured depth budget intentionally disables nested delegation traversal.
 	orderedWanted := expandAgentDelegationTree(delegationIDs, nil, maxDepth)
 	for {
 		items, err := repository.ListAgentDelegationsForParent(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
@@ -187,7 +187,7 @@ func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
 	// sweep was collecting descendants. Re-read the authoritative recursive
 	// tree after the parent Agent is stopped and cancel any late descendants.
 	maxDepth := int(task.Run.BudgetPolicy["AGENT_DEPTH"])
-	if maxDepth <= 0 { maxDepth = 1 }
+	// A zero configured depth budget intentionally disables nested delegation traversal.
 	for sweep := 0; sweep <= maxDepth; sweep++ {
 		if err := cleanupCtx.Err(); err != nil {
 			w.logger.Warn("stopped delegated Agent cancellation after cleanup deadline",
