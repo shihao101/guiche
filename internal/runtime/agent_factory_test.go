@@ -117,12 +117,16 @@ func TestValidateDynamicAgentProposalRejectsCapabilityEscalation(t *testing.T) {
 	}
 }
 
-func TestValidateDynamicAgentProposalRejectsBudgetEscalation(t *testing.T) {
+func TestValidateDynamicAgentProposalAllowsBudgetOverridesFromOperatorConfiguration(t *testing.T) {
 	t.Parallel()
 	planning, task := validDynamicAgentFixture()
 	task.DynamicAgent.BudgetDefaults["max_model_calls"] = 9
-	if err := validateAgentCreationProposal(planning, task); err == nil {
-		t.Fatal("dynamic Agent budget above the base Definition was accepted")
+	if err := validateAgentCreationProposal(planning, task); err != nil {
+		t.Fatalf("operator-configured dynamic Agent budget was rejected by a base profile ceiling: %v", err)
+	}
+	task.DynamicAgent.BudgetDefaults["max_model_calls"] = 0
+	if err := validateAgentCreationProposal(planning, task); err != nil {
+		t.Fatalf("unlimited dynamic Agent budget was rejected: %v", err)
 	}
 }
 
