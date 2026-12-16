@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // UnixSocketClient is the only executor adapter used by the Agent Worker.
@@ -34,7 +33,6 @@ func NewUnixSocketClient(socketPath string) (*UnixSocketClient, error) {
 	return &UnixSocketClient{
 		client: &http.Client{
 			Transport: transport,
-			Timeout:   16 * time.Minute,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return errors.New("executor redirects are disabled")
 			},
@@ -63,12 +61,9 @@ func (c *UnixSocketClient) Execute(ctx context.Context, input ExecutionInput) (E
 		return ExecutionResult{}, fmt.Errorf("connect to isolated Kali executor: %w", err)
 	}
 	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	raw, err := io.ReadAll(response.Body)
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("read Kali executor response: %w", err)
-	}
-	if len(raw) > maxResponseBytes {
-		return ExecutionResult{}, ErrOutputLimit
 	}
 	var envelope executeResponse
 	if err := json.Unmarshal(raw, &envelope); err != nil {
