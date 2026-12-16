@@ -49,8 +49,10 @@ func (s *PlannerService) Plan(ctx context.Context, lease RunLease) (PlanRevision
 	if err != nil {
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_CALL_BUDGET_EXHAUSTED", err)
 	}
+	maxTokensPerCall := planning.Run.BudgetPolicy["PLANNING_MODEL_TOKENS_PER_CALL"]
+	if maxTokensPerCall <= 0 { maxTokensPerCall = planning.Run.BudgetPolicy["MODEL_TOKENS"] }
 	tokenReservation, err := s.repository.ReserveBudget(
-		ctx, lease.Run.ID, lease.Run.ProjectID, "MODEL_TOKENS", 16000, idempotencyBase+":tokens",
+		ctx, lease.Run.ID, lease.Run.ProjectID, "MODEL_TOKENS", maxTokensPerCall, idempotencyBase+":tokens",
 	)
 	if err != nil {
 		_ = s.repository.ReleaseBudget(ctx, callReservation.ID)
@@ -75,7 +77,7 @@ func (s *PlannerService) Plan(ctx context.Context, lease RunLease) (PlanRevision
 		return PlanRevision{}, nil, fmt.Errorf("settle model call budget: %w", err)
 	}
 	actualTokens := response.InputTokens + response.OutputTokens
-	if actualTokens < 0 || actualTokens > 16000 {
+	if actualTokens < 0 || actualTokens > maxTokensPerCall {
 		_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_BUDGET_EXCEEDED", ErrBudgetExhausted)
 	}
@@ -197,7 +199,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: string(encoded)},
 		},
-		MaxOutputTokens:      6000,
+		MaxOutputTokens:      int(planning.Run.BudgetPolicy["PLANNING_OUTPUT_TOKENS"]),
 		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
 	}, nil
 }
