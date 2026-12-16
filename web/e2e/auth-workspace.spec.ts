@@ -9,6 +9,8 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
   let loginRequests = 0;
   let projectSkillBindingEnabled = false;
   let projectSkillBindingUpdates = 0;
+  let memoryCandidateDecision: string | null = null;
+  const memoryReviewDecisions: string[] = [];
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
@@ -46,6 +48,41 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
         { id: "50000000-0000-4000-8000-000000000002", workspace_id: "50000000-0000-4000-8000-000000000001", name: "E2E Project" }
       ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/memory" && request.method() === "GET") {
+      const candidateMemory = {
+        id: "b1000000-0000-4000-8000-000000000001",
+        scope_type: "PROJECT", scope_id: "50000000-0000-4000-8000-000000000002",
+        project_id: "50000000-0000-4000-8000-000000000002",
+        memory_type: "PROJECT_CONTEXT", title: "E2E candidate memory",
+        content: "The project uses a documented authentication boundary.",
+        source_type: "LLM_SUMMARY", source_reference: "run:e2e-memory",
+        confidence: 0.82, trust_level: "T4",
+        status: memoryCandidateDecision === "APPROVED" ? "ACTIVE" : "CANDIDATE",
+        version: memoryCandidateDecision === "APPROVED" ? 2 : 1,
+        created_at: "2026-12-16T08:00:00Z", updated_at: "2026-12-16T08:00:00Z"
+      };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
+        items: [
+          { ...candidateMemory, id: "b1000000-0000-4000-8000-000000000002", title: "Existing project memory", status: "ACTIVE", version: 1 },
+          ...(memoryCandidateDecision === "APPROVED" ? [candidateMemory] : [])
+        ],
+        pending_candidates: memoryCandidateDecision === null ? [{
+          id: "c1000000-0000-4000-8000-000000000001",
+          reason: "Preserve a reusable project-level observation after evidence review.",
+          review_status: "PENDING",
+          created_at: "2026-12-16T08:00:00Z",
+          memory: candidateMemory
+        }] : []
+      } }) });
+      return;
+    }
+    if (pathname === "/api/v1/projects/50000000-0000-4000-8000-000000000002/memory/candidates/c1000000-0000-4000-8000-000000000001/review" && request.method() === "POST") {
+      const input = request.postDataJSON() as { decision: string; reason?: string };
+      memoryCandidateDecision = input.decision;
+      memoryReviewDecisions.push(input.decision);
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { decision: input.decision } }) });
       return;
     }
     if (runtimeSnapshotFixture && normalizedPath.startsWith("/api/v1/projects/") && normalizedPath.endsWith("/runs") && request.method() === "GET") {
@@ -166,6 +203,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
     captchaRequests: () => captchaRequests,
     loginRequests: () => loginRequests,
     projectSkillBindingUpdates: () => projectSkillBindingUpdates,
+    memoryReviewDecisions: () => [...memoryReviewDecisions],
   };
 }
 
@@ -240,6 +278,30 @@ test("project Skill binding is an explicit project-scoped opt-in", async ({ page
   await expect(activeSkill.getByRole("button", { name: "绑定到项目" })).toBeVisible();
   expect(backend.projectSkillBindingUpdates()).toBe(2);
 });
+test("Project Memory manager lists scoped records and reviews AI candidates", async ({ page }) => {
+  const backend = await mockBackend(page);
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await page.getByRole("button", { name: "记忆管理" }).click();
+  await expect(page.getByRole("heading", { name: "分层记忆管理" })).toBeVisible();
+  await expect(page.getByLabel("当前项目")).toContainText("E2E Workspace / E2E Project");
+  const candidateCard = page.locator(".capability-card").filter({ hasText: "E2E candidate memory" }).first();
+  await expect(candidateCard).toBeVisible();
+  await expect(candidateCard).toContainText("待审核");
+  await expect(candidateCard).toContainText("T4");
+  await candidateCard.getByLabel("审核备注（可选）").fill("Reviewed against project context and retained as non-evidence Memory.");
+  await candidateCard.getByRole("button", { name: "批准并启用" }).click();
+  await expect(page.getByRole("status")).toContainText("候选记忆已批准");
+  await expect(page.getByText("当前项目没有待审核记忆")).toBeVisible();
+  const approvedCard = page.locator(".capability-card").filter({ hasText: "E2E candidate memory" }).last();
+  await expect(approvedCard).toContainText("已启用");
+  expect(backend.memoryReviewDecisions()).toEqual(["APPROVED"]);
+});
+
 test("Runtime workspace renders Agent Message provenance and complete checkpoint history", async ({ page }) => {
   await mockBackend(page, false, true);
   await page.goto("/");

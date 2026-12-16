@@ -1,0 +1,119 @@
+package memory
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+)
+
+type memoryManagementRepositoryStub struct {
+	Repository
+	records          []Record
+	candidates       []Candidate
+	listedProject    string
+	listedStatus     string
+	candidateProject string
+	accessUser       string
+	accessProject    string
+	accessIDs        []string
+	listCalls        int
+}
+
+func (r *memoryManagementRepositoryStub) ListProjectRecords(_ context.Context, projectID, status string) ([]Record, error) {
+	r.listCalls++
+	r.listedProject, r.listedStatus = projectID, status
+	return r.records, nil
+}
+
+func (r *memoryManagementRepositoryStub) ListPendingCandidates(_ context.Context, projectID string) ([]Candidate, error) {
+	r.candidateProject = projectID
+	return r.candidates, nil
+}
+
+func (r *memoryManagementRepositoryStub) RecordProjectAccess(_ context.Context, userID, projectID string, ids []string) error {
+	r.accessUser, r.accessProject = userID, projectID
+	r.accessIDs = append([]string(nil), ids...)
+	return nil
+}
+
+type memoryProjectAuthorizerStub struct {
+	err       error
+	calls     int
+	userID    string
+	projectID string
+}
+
+func (a *memoryProjectAuthorizerStub) CheckProjectPermission(_ context.Context, userID, projectID string, _ ...string) error {
+	a.calls++
+	a.userID, a.projectID = userID, projectID
+	return a.err
+}
+
+func TestListProjectRecordsAppliesProjectAuthorizationAndAccessAudit(t *testing.T) {
+	repository := &memoryManagementRepositoryStub{
+		records: []Record{
+			{ID: "memory-1", ProjectID: "project-1", ScopeType: "PROJECT", Status: "ACTIVE"},
+			{ID: "memory-2", ProjectID: "project-1", ScopeType: "RUN", Status: "ACTIVE"},
+		},
+	}
+	authorizer := &memoryProjectAuthorizerStub{}
+	service, err := NewService(repository, authorizer)
+	if err != nil { t.Fatal(err) }
+	items, err := service.ListProjectRecords(context.Background(), "user-1", "project-1", "ACTIVE")
+	if err != nil { t.Fatalf("ListProjectRecords: %v", err) }
+	if len(items) != 2 { t.Fatalf("record count = %d, want 2", len(items)) }
+	if authorizer.calls != 1 || authorizer.userID != "user-1" || authorizer.projectID != "project-1" {
+		t.Fatalf("Project authorization was not applied to requested identity/scope: %+v", authorizer)
+	}
+	if repository.listedProject != "project-1" || repository.listedStatus != "ACTIVE" {
+		t.Fatalf("repository filter = %s/%s, want project-1/ACTIVE", repository.listedProject, repository.listedStatus)
+	}
+	if repository.accessUser != "user-1" || repository.accessProject != "project-1" ||
+		!reflect.DeepEqual(repository.accessIDs, []string{"memory-1", "memory-2"}) {
+		t.Fatalf("Memory READ audit = %+v, want both listed records", repository)
+	}
+}
+
+func TestListProjectRecordsRejectsUnsupportedStatusBeforeQuery(t *testing.T) {
+	repository := &memoryManagementRepositoryStub{}
+	service, err := NewService(repository, &memoryProjectAuthorizerStub{})
+	if err != nil { t.Fatal(err) }
+	if _, err := service.ListProjectRecords(context.Background(), "user-1", "project-1", "TRUSTED"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unsupported status error = %v, want ErrInvalidInput", err)
+	}
+	if repository.listCalls != 0 {
+		t.Fatal("invalid Memory status reached repository")
+	}
+}
+
+func TestListProjectRecordsRejectsUnauthorizedProject(t *testing.T) {
+	repository := &memoryManagementRepositoryStub{}
+	authorizer := &memoryProjectAuthorizerStub{err: errors.New("forbidden")}
+	service, err := NewService(repository, authorizer)
+	if err != nil { t.Fatal(err) }
+	if _, err := service.ListProjectRecords(context.Background(), "user-1", "project-2", ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unauthorized Project list error = %v, want ErrForbidden", err)
+	}
+	if repository.listCalls != 0 {
+		t.Fatal("unauthorized Memory list reached repository")
+	}
+}
+
+func TestListPendingCandidatesIsProjectScopedAndAudited(t *testing.T) {
+	repository := &memoryManagementRepositoryStub{
+		candidates: []Candidate{
+			{ID: "candidate-1", Memory: Record{ID: "memory-1", ProjectID: "project-1"}},
+		},
+	}
+	service, err := NewService(repository, &memoryProjectAuthorizerStub{})
+	if err != nil { t.Fatal(err) }
+	items, err := service.ListPendingCandidates(context.Background(), "user-1", "project-1")
+	if err != nil { t.Fatalf("ListPendingCandidates: %v", err) }
+	if len(items) != 1 || repository.candidateProject != "project-1" {
+		t.Fatalf("pending candidate result/scope = %+v / %q", items, repository.candidateProject)
+	}
+	if !reflect.DeepEqual(repository.accessIDs, []string{"memory-1"}) {
+		t.Fatalf("candidate Memory access audit IDs = %v, want memory-1", repository.accessIDs)
+	}
+}

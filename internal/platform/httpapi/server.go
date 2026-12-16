@@ -13,22 +13,22 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/agentconsole"
 	"github.com/shihao101/guiche/internal/assessment"
 	"github.com/shihao101/guiche/internal/asset"
-	"github.com/shihao101/guiche/internal/activity"
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/evidence"
+	"github.com/shihao101/guiche/internal/memory"
 	"github.com/shihao101/guiche/internal/modelgateway"
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/project"
-	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/reporting"
-	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/skillruntime"
-	"github.com/shihao101/guiche/internal/memory"
 	"github.com/shihao101/guiche/internal/tooldeployment"
-)
+	"github.com/shihao101/guiche/internal/toolgateway"
+
 
 type BuildInfo struct {
 	Version string
