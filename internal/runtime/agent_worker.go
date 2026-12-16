@@ -596,14 +596,6 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			iterationLimitReached = true
 		}
 		for _, call := range plan.CapabilityCalls {
-			if maxToolCalls > 0 && toolCallCount >= maxToolCalls {
-				blocked = appendUnique(blocked, "The persisted Task max_tool_calls budget was reached; remaining proposed calls were not executed.")
-				break
-			}
-			toolCallCount++
-			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PRE_TOOL", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
-				blocked = appendUnique(blocked, "Pre-tool Agent checkpoint could not be persisted: "+safeSummary(err.Error()))
-			}
 			fingerprint, err := agentToolCallFingerprint(call)
 			if err != nil {
 				_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_FINGERPRINT_FAILED", err.Error())
@@ -617,7 +609,15 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				})
 				continue
 			}
+			if maxToolCalls > 0 && toolCallCount >= maxToolCalls {
+				blocked = appendUnique(blocked, "The persisted Task max_tool_calls budget was reached; remaining proposed calls were not executed.")
+				break
+			}
+			toolCallCount++
 			executedCalls[fingerprint] = struct{}{}
+			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PRE_TOOL", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+				blocked = appendUnique(blocked, "Pre-tool Agent checkpoint could not be persisted: "+safeSummary(err.Error()))
+			}
 
 			selectedEvidence := make([]evidence.Record, 0, len(call.EvidenceIDs))
 			for _, id := range call.EvidenceIDs {
