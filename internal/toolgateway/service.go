@@ -152,14 +152,14 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 	}
 
 	maxDuration := definition.MaxDuration
-	if maxDuration <= 0 || maxDuration > 30 {
-		maxDuration = 15
-	}
 	maxOutput := definition.MaxOutput
-	if maxOutput <= 0 || maxOutput > evidence.MaxEvidenceBytes {
-		maxOutput = 262144
+	request.MaxDuration = time.Duration(maxDuration) * time.Second
+	request.MaxOutputBytes = maxOutput
+	runCtx := ctx
+	cancel := func() {}
+	if maxDuration > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(maxDuration)*time.Second)
 	}
-	runCtx, cancel := context.WithTimeout(ctx, time.Duration(maxDuration)*time.Second)
 	defer cancel()
 	started := time.Now()
 	if err := s.markToolRunStarted(runCtx, runID); err != nil {
@@ -176,7 +176,7 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey, Duration: duration},
 			fmt.Errorf("execute builtin tool %s: %w", definition.ToolKey, executeErr)
 	}
-	if int64(len(output)) > maxOutput {
+	if maxOutput > 0 && int64(len(output)) > maxOutput {
 		_ = s.markToolRunFailed(ctx, runID, duration, errors.New("tool output exceeded the registered byte limit"))
 		_ = s.commitToolBudget(ctx, reservation)
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey, Duration: duration}, errors.New("tool output exceeded the registered byte limit")
@@ -213,8 +213,7 @@ func validateRequest(request Request) error {
 	if request.RequestID == "" || request.RuntimeRunID == "" || request.ProjectID == "" ||
 		request.EngagementID == "" || request.TaskID == "" || request.AgentRunID == "" ||
 		request.OwnerUserID == "" || request.AuthorizationID == "" ||
-		request.CapabilityKey == "" || len(request.TargetRefs) == 0 ||
-		len(request.TargetRefs) > 20 || len(request.Evidence) > 100 {
+		request.CapabilityKey == "" || len(request.TargetRefs) == 0 {
 		return ErrInvalidRequest
 	}
 	return nil
