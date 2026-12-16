@@ -2,6 +2,7 @@ package toolgateway
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -14,6 +15,8 @@ type CapabilityCatalogItem struct {
 	EffectClass      string `json:"effect_class"`
 	RiskClass        string `json:"risk_class"`
 	Enabled          bool   `json:"enabled"`
+	InputSchema      json.RawMessage `json:"input_schema"`
+	OutputSchema     json.RawMessage `json:"output_schema"`
 	ToolKey          string `json:"tool_key,omitempty"`
 	ToolName         string `json:"tool_name,omitempty"`
 	ToolCategory     string `json:"tool_category,omitempty"`
@@ -29,6 +32,7 @@ func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalo
 	rows, err := s.pool.Query(ctx, `
 		SELECT capability.capability_key,capability.name,capability.description,capability.version,
 		       capability.effect_class,capability.risk_class,capability.enabled,
+		       capability.input_schema,capability.output_schema,
 		       COALESCE(tool.tool_key,''),COALESCE(tool.name,''),COALESCE(tool.category,''),COALESCE(implementation.version,'')
 		FROM capabilities capability
 		LEFT JOIN LATERAL (
@@ -53,7 +57,7 @@ func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalo
 		var item CapabilityCatalogItem
 		if err := rows.Scan(
 			&item.CapabilityKey, &item.Name, &item.Description, &item.Version,
-			&item.EffectClass, &item.RiskClass, &item.Enabled, &item.ToolKey,
+			&item.EffectClass, &item.RiskClass, &item.Enabled, &item.InputSchema, &item.OutputSchema, &item.ToolKey,
 			&item.ToolName, &item.ToolCategory, &item.ToolVersion,
 		); err != nil {
 			return nil, fmt.Errorf("scan capability catalog: %w", err)
