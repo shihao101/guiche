@@ -30,6 +30,7 @@ type Config struct {
 	ShutdownTimeout     time.Duration
 	AgentBudgetDefaults map[string]int64
 	RuntimeBudgetDefaults map[string]int64
+	ToolBudgetDefaults map[string]int64
 }
 
 type lookupEnv func(string) (string, bool)
@@ -67,6 +68,7 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		ShutdownTimeout:     20 * time.Second,
 		AgentBudgetDefaults: make(map[string]int64),
 		RuntimeBudgetDefaults: make(map[string]int64),
+		ToolBudgetDefaults: make(map[string]int64),
 	}
 
 	budgetSettings := map[string]string{
@@ -116,6 +118,20 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 				return Config{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", envName)
 			}
 			cfg.RuntimeBudgetDefaults[key] = value
+		}
+	}
+
+	toolBudgetSettings := map[string]string{
+		"max_duration_seconds": "GQ_TOOL_MAX_DURATION_SECONDS",
+		"max_output_bytes": "GQ_TOOL_MAX_OUTPUT_BYTES",
+	}
+	for key, envName := range toolBudgetSettings {
+		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
+			value, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if parseErr != nil || value < 0 {
+				return Config{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", envName)
+			}
+			cfg.ToolBudgetDefaults[key] = value
 		}
 	}
 	var err error
