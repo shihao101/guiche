@@ -83,7 +83,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	var object map[string]json.RawMessage
 	if json.Unmarshal(body, &object) == nil {
 		for key := range object {
-			topLevelKeys = append(topLevelKeys, key)
+			topLevelKeys = append(topLevelKeys, safeExcerpt(key, 128))
 		}
 		sort.Strings(topLevelKeys)
 	}
@@ -107,12 +107,12 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		"request": map[string]any{
 			"method": "GET", "redirects_followed": 0,
 			"authentication_supplied": false, "query_parameters_supplied": false,
-			"request_body_supplied": false,
+			"request_body_supplied": false, "caller_supplied_headers": false,
 		},
 		"response": map[string]any{
 			"status_code": response.StatusCode,
 			"final_url": finalURL,
-			"content_type": response.Header.Get("Content-Type"),
+			"content_type": safeExcerpt(response.Header.Get("Content-Type"), 256),
 			"headers": headers,
 			"body_sha256": hex.EncodeToString(hash[:]),
 			"body_bytes": len(body),
@@ -126,6 +126,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 			"No credentials, cookies, query parameters, request body, custom method, redirects, route discovery or state-changing requests were used.",
 			"Only response metadata, a bounded body hash and JSON top-level key names are retained; response values and raw body are not included.",
 			"This observation does not establish authenticated authorization behavior or prove an exploitable vulnerability.",
+			"Current shared outbound transport permits public-routable HTTPS hosts only; private, loopback and link-local targets are rejected and require a future scope-aware isolated executor.",
 		},
 	}
 	return json.Marshal(result)
