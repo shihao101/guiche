@@ -1,9 +1,11 @@
 # 鬼車 V1.0 实施状态
 
-最后更新：2026-12-15  
-当前研发分支：`integration/v1.0-consolidated`；合并基线：`main`（HEAD `fbf4b97`）  
-整合记录：PR [#11](https://github.com/shihao101/guiche/pull/11) 已合并；后续稳定 Coverage 校验与部署配置修复直接提交到 main。  
-当前结论：**Run 级 Coverage 自动重规划和 Markdown/HTML 报告生成/下载链路已通过 PostgreSQL 18 集成验证；完整 V1.0 仍 NOT READY。** 当前分支 CI [Run #978](https://github.com/shihao101/guiche/actions/runs/49450520543) 对提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 Job 全部成功。
+最后更新：2026-12-16
+当前研发分支：integration/v1.0-consolidated
+当前分支 HEAD（PR #15 合并前）：9a55b11a01ff91fb6764ea7b14e5bee395c45864
+最新整合提交：4c284c304c56b43ea202880ab255d0e80581417f（PR #15 已合并至 main）
+最新已核验 GitHub Actions：Run #1540，Go checks、Python protocol tests、Web checks and real API browser E2E、PostgreSQL 18 migration and integrity tests 四个 Job 全部成功。
+当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
 
@@ -11,7 +13,7 @@
 |---|---|---|---|
 | P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #978） |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 30 组 Migration，PostgreSQL 18 Run #978 通过；覆盖 Run 级 Coverage 重规划和报告生成端到端断言 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 41 组版本化 Migration；最新整合提交对应 Run #1540 的 PostgreSQL 18 migration and integrity tests 成功 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
@@ -47,6 +49,14 @@
 6. 报告 V1.0 范围仅为 Markdown/HTML；两种格式的生成、快照、哈希和受控下载已由 PG18 集成测试验证；取消/重试和浏览器 E2E 尚未完成。
 7. 浏览器登录、三栏工作台、SSE 实时事件、断线续传、窄屏布局和全流程 E2E 尚未完成。
 8. 目标 Linux 的安装/升级/服务故障恢复、最终安全审计与真实 Docker/Kali E2E 尚未完成。
+
+## 2026-12-16 最新整合与验证记录
+
+- PR #15 已将 integration/v1.0-consolidated 合入 main；研发分支仍保留并作为后续开发目标，不改用其他开发分支。
+- 最新整合提交为 4c284c304c56b43ea202880ab255d0e80581417f；PR head 为 9a55b11a01ff91fb6764ea7b14e5bee395c45864。
+- GitHub Actions Run #1540 的 Go、Python、Web（含真实 API 浏览器 E2E）、PostgreSQL 18 四个 Job 全部成功。
+- Tool deployment 已有 operation generation fencing；真实 Docker Tool deployment lifecycle 已加入 Go CI；非共享 Tool 的安装、健康检查、升级、卸载与失败路径已有 PostgreSQL 集成场景。CI 通过不替代目标部署环境的真实 Docker/Kali 验收。
+- 当前下一阶段仍以六领域可执行能力、工具清单与 Agent 使用指导、Agent 多代故障恢复、真实 Docker/Kali 生命周期、真实模型长流程和浏览器业务闭环为主；系统自身最终安全审计继续留在业务功能之后。
 
 ## 验收原则
 
