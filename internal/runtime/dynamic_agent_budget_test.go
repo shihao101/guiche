@@ -24,18 +24,22 @@ func TestApplyDynamicAgentBudgetOverridesHonorsExplicitOperatorCeilings(t *testi
 	); err == nil {
 		t.Fatal("dynamic Agent exceeded an explicit operator-configured budget")
 	}
-	for _, requested := range []map[string]int64{
-		nil,
-		{"max_tool_calls": 0},
-		{"max_tool_calls": 8},
+	for _, test := range []struct {
+		requested map[string]int64
+		want int64
+	}{
+		{requested: nil, want: 8},
+		{requested: map[string]int64{"max_tool_calls": 0}, want: 8},
+		{requested: map[string]int64{"max_tool_calls": 8}, want: 8},
+		{requested: map[string]int64{"max_tool_calls": 4}, want: 4},
 	} {
 		result, err := applyDynamicAgentBudgetOverrides(
 			map[string]int64{"max_tool_calls": 4},
 			map[string]int64{"max_tool_calls": 8},
-			requested,
+			test.requested,
 		)
-		if err != nil || result["max_tool_calls"] != 8 {
-			t.Fatalf("operator ceiling was not retained for request %v: result=%v error=%v", requested, result, err)
+		if err != nil || result["max_tool_calls"] != test.want {
+			t.Fatalf("operator ceiling allocation for request %v = %v, error=%v; want %d", test.requested, result, err, test.want)
 		}
 	}
 }
