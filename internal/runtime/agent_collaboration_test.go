@@ -160,10 +160,11 @@ func TestNormalizeAgentDelegationBudgetInheritsOnlyOperatorConfiguredParentLimit
 	if err != nil {
 		t.Fatalf("normalize optional budgets: %v", err)
 	}
-	if got["max_iterations"] != 73 || got["max_tool_calls"] != 5 || got["max_model_calls"] != 20 {
-		t.Fatalf("normalized budget = %#v, want AI-selected child allocations within remaining Operator allowance", got)
+	if got["max_iterations"] != 73 || got["max_tool_calls"] != 0 || got["max_model_calls"] != 20 {
+		t.Fatalf("normalized budget = %#v, want AI-selected allocation within explicit limits and zero/unlimited without an Operator ceiling", got)
 	}
-	if got["max_tool_calls"] > remaining["max_tool_calls"] || got["max_model_calls"] > remaining["max_model_calls"] {
+	if (parent["max_tool_calls"] > 0 && got["max_tool_calls"] > remaining["max_tool_calls"]) ||
+		(parent["max_model_calls"] > 0 && got["max_model_calls"] > remaining["max_model_calls"]) {
 		t.Fatalf("AI-selected child allocation exceeded Operator remaining allowance: %#v", got)
 	}
 	if len(got) != len(agentDelegationBudgetKeys) {
