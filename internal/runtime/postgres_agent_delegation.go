@@ -223,21 +223,38 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if attemptCount > 1 {
 		retriesUsed = attemptCount - 1
 	}
+	const unlimitedBudget = int64(1<<63 - 1)
+	remainingFor := func(maximum, used, reserved int64) int64 {
+		if maximum <= 0 {
+			return unlimitedBudget
+		}
+		return maximum - used - reserved
+	}
 	remaining := map[string]int64{
-		"max_duration_seconds": maxDuration - elapsedSeconds - reservedDuration,
-		"max_iterations": maxIterations - usedIterations - reservedIterations,
-		"max_tool_calls": maxToolCalls - usedToolCalls - reservedToolCalls,
-		"max_model_calls": maxModelCalls - usedModelCalls - reservedModelCalls,
-		"max_retries": maxRetries - retriesUsed - reservedRetries,
-		"max_concurrency": maxConcurrency - reservedConcurrency,
-		"max_output_bytes": maxOutputBytes - usedOutputBytes - reservedOutputBytes,
-		"max_cpu_millis": maxCPUMillis - reservedCPUMillis,
-		"max_memory_bytes": maxMemoryBytes - reservedMemoryBytes,
-		"max_disk_bytes": maxDiskBytes - reservedDiskBytes,
+		"max_duration_seconds": remainingFor(maxDuration, elapsedSeconds, reservedDuration),
+		"max_iterations": remainingFor(maxIterations, usedIterations, reservedIterations),
+		"max_tool_calls": remainingFor(maxToolCalls, usedToolCalls, reservedToolCalls),
+		"max_model_calls": remainingFor(maxModelCalls, usedModelCalls, reservedModelCalls),
+		"max_retries": remainingFor(maxRetries, retriesUsed, reservedRetries),
+		"max_concurrency": remainingFor(maxConcurrency, 0, reservedConcurrency),
+		"max_output_bytes": remainingFor(maxOutputBytes, usedOutputBytes, reservedOutputBytes),
+		"max_cpu_millis": remainingFor(maxCPUMillis, 0, reservedCPUMillis),
+		"max_memory_bytes": remainingFor(maxMemoryBytes, 0, reservedMemoryBytes),
+		"max_disk_bytes": remainingFor(maxDiskBytes, 0, reservedDiskBytes),
 	}
 	for key, requested := range input.ProposedBudget {
-		if requested > remaining[key] {
-			return AgentDelegation{}, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, requested, remaining[key])
+		available := remaining[key]
+		if available < 0 {
+			return AgentDelegation{}, fmt.Errorf("%w: parent Task has no remaining %s budget", ErrAgentDelegationBudget, key)
+		}
+		if requested <= 0 {
+			if available < unlimitedBudget {
+				input.ProposedBudget[key] = available
+			}
+			continue
+		}
+		if requested > available {
+			return AgentDelegation{}, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, requested, available)
 		}
 	}
 
