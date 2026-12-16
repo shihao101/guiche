@@ -2190,6 +2190,12 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	`, dispatchID, dispatchConversationID, dispatchTurnID, createdProject.ID, activeCancelTaskLease.AgentRunID); err != nil {
 		t.Fatalf("create active Control Agent Dispatch fixture: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE runtime_runs SET source_type='MANUAL_CONSOLE',source_control_turn_id=$2
+		WHERE id=$1 AND project_id=$3
+	`, activeCancelCandidate.ID, dispatchTurnID, createdProject.ID); err != nil {
+		t.Fatalf("link active Runtime Run to Manual Console Turn: %v", err)
+	}
 	cancelledActiveRun, err := repository.CancelRun(ctx, admin.User.ID, createdProject.ID, activeCancelCandidate.ID,
 		"Integration test verifies cascading cancellation of live Task and Agent leases.")
 	if err != nil || cancelledActiveRun.Status != RunCancelled {
@@ -2214,6 +2220,27 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	}
 	if dispatchStatus != "CANCELLED" {
 		t.Fatalf("Run cancellation left Console Dispatch status=%s, want CANCELLED", dispatchStatus)
+	}
+	var cancellationLifecycleEvents int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM control_turn_events
+		WHERE command_turn_id=$1 AND event_type IN ('AGENT_WORK_CANCELLED','TURN_CANCELLED')
+	`, dispatchTurnID).Scan(&cancellationLifecycleEvents); err != nil {
+		t.Fatalf("count Manual Console cancellation lifecycle events: %v", err)
+	}
+	if cancellationLifecycleEvents != 2 {
+		t.Fatalf("Manual Console cancellation lifecycle events=%d, want Agent work summary and terminal Turn event", cancellationLifecycleEvents)
+	}
+	var cancelledAgentCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT (payload->>'agent_run_count')::integer
+		FROM control_turn_events
+		WHERE command_turn_id=$1 AND event_type='AGENT_WORK_CANCELLED'
+	`, dispatchTurnID).Scan(&cancelledAgentCount); err != nil {
+		t.Fatalf("read Agent work cancellation summary: %v", err)
+	}
+	if cancelledAgentCount < 1 {
+		t.Fatalf("Agent work cancellation summary reports %d active Agent Runs, want at least one", cancelledAgentCount)
 	}
 	var remainingTaskLeases int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_leases WHERE task_id=$1 AND project_id=$2", activeCancelTaskLease.TaskID, createdProject.ID).Scan(&remainingTaskLeases); err != nil {
