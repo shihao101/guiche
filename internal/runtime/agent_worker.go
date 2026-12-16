@@ -766,7 +766,11 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 	output.EvidenceIDs = appendUnique(output.EvidenceIDs, outputEvidence.ID)
 	if err := w.repository.CompleteTask(ctx, lease, output); err != nil {
-		_ = w.repository.FailTask(ctx, lease, "AGENT_TASK_PERSIST_FAILED", err.Error())
+		failureCode := "AGENT_TASK_PERSIST_FAILED"
+		if errors.Is(err, ErrAgentDelegationPending) {
+			failureCode = "AGENT_DELEGATION_WAIT_FAILED"
+		}
+		_ = w.repository.FailTask(ctx, lease, failureCode, err.Error())
 		return err
 	}
 	if w.memory != nil {
