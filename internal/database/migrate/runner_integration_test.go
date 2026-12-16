@@ -139,6 +139,7 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	assertWebSafeEndpointProbeRegistration(t, ctx, pool)
 	assertCloudPublicResourceRegistration(t, ctx, pool)
 	insertFixtureRows(t, ctx, pool)
+	assertMemoryRelationshipEdgeIsolation(t, ctx, pool)
 	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
 	assertCrossProjectAuthorizationScopeIsBlocked(t, ctx, pool)
@@ -180,6 +181,66 @@ func assertCloudPublicResourceRegistration(t *testing.T, ctx context.Context, po
 			capabilityEnabled, methodSchemaEnabled, profileCapability, profileSkill, mappingEnabled)
 	}
 }
+
+
+func assertMemoryRelationshipEdgeIsolation(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	const userID = "10000000-0000-4000-8000-000000000001"
+	const projectA = "30000000-0000-4000-8000-000000000001"
+	const projectB = "30000000-0000-4000-8000-000000000002"
+	const sourceMemory = "81000000-0000-4000-8000-000000000001"
+	const targetMemory = "81000000-0000-4000-8000-000000000002"
+	const foreignMemory = "81000000-0000-4000-8000-000000000003"
+	for _, fixture := range []struct{ id, projectID, title string }{
+		{sourceMemory, projectA, "Project A source"},
+		{targetMemory, projectA, "Project A target"},
+		{foreignMemory, projectB, "Project B memory"},
+	} {
+		_, err := pool.Exec(ctx, `
+			INSERT INTO memory_records(
+				id,scope_type,scope_id,project_id,memory_type,title,content,
+				source_type,trust_level,status
+			) VALUES($1,'PROJECT',$2,$2,'TEST',$3,'Project-scoped test memory',
+				'USER_INPUT','T2','ACTIVE')
+		`, fixture.id, fixture.projectID, fixture.title)
+		if err != nil {
+			t.Fatalf("insert Memory relationship fixture %s: %v", fixture.id, err)
+		}
+	}
+	_, err := pool.Exec(ctx, `
+		INSERT INTO memory_relationship_edges(
+			id,project_id,source_memory_id,target_memory_id,relationship_type,reason,created_by
+		) VALUES(
+			'82000000-0000-4000-8000-000000000001',$1,$2,$3,'RELATED_TO',
+			'Same-project relationship fixture',$4
+		)
+	`, projectA, sourceMemory, targetMemory, userID)
+	if err != nil {
+		t.Fatalf("insert same-project Memory relationship: %v", err)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO memory_relationship_edges(
+			id,project_id,source_memory_id,target_memory_id,relationship_type,reason,created_by
+		) VALUES(
+			'82000000-0000-4000-8000-000000000002',$1,$2,$3,'RELATED_TO',
+			'Cross-project relationship must be rejected',$4
+		)
+	`, projectA, sourceMemory, foreignMemory, userID)
+	if err == nil {
+		t.Fatal("cross-project Memory relationship unexpectedly satisfied composite project foreign keys")
+	}
+	var retained int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM memory_relationship_edges
+		WHERE project_id=$1 AND source_memory_id=$2 AND target_memory_id=$3 AND status='ACTIVE'
+	`, projectA, sourceMemory, targetMemory).Scan(&retained); err != nil {
+		t.Fatalf("verify same-project Memory relationship: %v", err)
+	}
+	if retained != 1 {
+		t.Fatalf("same-project Memory relationship count=%d, want 1", retained)
+	}
+}
+
 
 func insertFixtureRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
