@@ -707,12 +707,22 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
 			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND parent_lineage.depth<8
 		)
+		delegation_tree(id,depth) AS (
+			SELECT id,0 FROM agent_delegations
+			WHERE project_id=$1 AND runtime_run_id=$2
+			  AND parent_agent_run_id IN (SELECT id FROM parent_lineage)
+			UNION ALL
+			SELECT child.id,parent.depth+1
+			FROM agent_delegations child
+			JOIN delegation_tree parent ON child.parent_delegation_id=parent.id
+			WHERE child.project_id=$1 AND child.runtime_run_id=$2 AND parent.depth<$4
+		)
 		SELECT COUNT(*)
 		FROM agent_delegations delegation
 		WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
-		  AND delegation.parent_agent_run_id IN (SELECT id FROM parent_lineage)
+		  AND delegation.id IN (SELECT id FROM delegation_tree)
 		  AND delegation.status NOT IN ('COMPLETED','FAILED','BLOCKED','CANCELLED','REJECTED')
-	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID).Scan(&unresolvedDelegations)
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID, maxAgentDelegationDepth).Scan(&unresolvedDelegations)
 	if err != nil {
 		return fmt.Errorf("verify child Agent delegations before Task completion: %w", err)
 	}
@@ -938,6 +948,32 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		return fmt.Errorf("fail Control Agent Dispatch: %w", err)
 	}
 	if lease.TaskType == "AGENT_DELEGATION" {
+		// A failed intermediate Agent cannot leave an unaccepted proposed
+		// specialist orphaned; accepted descendants remain visible to the
+		// ancestor's recursive wait and can still return useful Evidence.
+		if _, err := tx.Exec(ctx, `
+			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
+				SELECT id,resumes_agent_run_id,0 FROM agent_runs
+				WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+				UNION ALL
+				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+				FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+			)
+			UPDATE agent_delegations delegation
+			SET status='CANCELLED',
+			    result_summary=jsonb_build_object('status','CANCELLED',
+			        'summary','Parent Agent failed before accepting the proposed specialist work.',
+			        'evidence_ids','[]'::jsonb),
+			    error_code='PARENT_AGENT_FAILED',
+			    error_summary='Parent Agent failed before accepting the proposed specialist work.',
+			    completed_at=NOW(),reserved_budget='{}'::jsonb
+			WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
+			  AND delegation.parent_agent_run_id IN (SELECT id FROM lineage)
+			  AND delegation.status='PROPOSED'
+		`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID); err != nil {
+			return fmt.Errorf("cancel unaccepted child delegations after Agent failure: %w", err)
+		}
 		_, err = tx.Exec(ctx, `
 			UPDATE agent_delegations AS delegation
 			SET status='FAILED',

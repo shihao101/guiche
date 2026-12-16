@@ -90,34 +90,36 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 	if !ok {
 		return ErrAgentCollaborationInvalid
 	}
-	wanted := make(map[string]struct{}, len(delegationIDs))
-	for _, id := range delegationIDs { wanted[id] = struct{}{} }
-	for {
-		items, err := repository.ListAgentDelegationsForParent(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
-		if err != nil { return fmt.Errorf("read specialist delegation status: %w", err) }
-		found := make(map[string]AgentDelegation, len(items))
-		pending := false
-		for _, item := range items {
-			if _, ok := wanted[item.ID]; !ok { continue }
-			found[item.ID] = item
-			switch item.Status {
-			case "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "REJECTED":
-			default:
-				pending = true
+		orderedWanted := expandAgentDelegationTree(delegationIDs, nil)
+		for {
+			items, err := repository.ListAgentDelegationsForParent(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
+			if err != nil { return fmt.Errorf("read specialist delegation status: %w", err) }
+			orderedWanted = expandAgentDelegationTree(orderedWanted, items)
+			wanted := make(map[string]struct{}, len(orderedWanted))
+			for _, id := range orderedWanted { wanted[id] = struct{}{} }
+			found := make(map[string]AgentDelegation, len(items))
+			pending := false
+			for _, item := range items {
+				if _, ok := wanted[item.ID]; !ok { continue }
+				found[item.ID] = item
+				switch item.Status {
+				case "COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "REJECTED":
+				default:
+					pending = true
+				}
 			}
-		}
-		// A requested delegation must remain visible under its parent Agent.
-		// Waiting for an ID that no longer exists cannot make progress and would
-		// otherwise occupy a worker until the Task timeout.
-		if missing := missingAgentDelegationIDs(delegationIDs, found); len(missing) > 0 {
-			return fmt.Errorf("requested Agent delegations are missing from parent state: %s", strings.Join(missing, ","))
-		}
-		if len(found) == len(wanted) && !pending {
-			for _, id := range delegationIDs {
-				appendDelegationResult(toolResults, blocked, found[id])
+			// A requested delegation must remain visible under its parent Agent.
+			// Waiting for an ID that no longer exists cannot make progress and would
+			// otherwise occupy a worker until the Task timeout.
+			if missing := missingAgentDelegationIDs(orderedWanted, found); len(missing) > 0 {
+				return fmt.Errorf("requested Agent delegations are missing from parent state: %s", strings.Join(missing, ","))
 			}
-			return nil
-		}
+			if len(found) == len(wanted) && !pending {
+				for _, id := range orderedWanted {
+					appendDelegationResult(toolResults, blocked, found[id])
+				}
+				return nil
+			}
 		if err := ctx.Err(); err != nil {
 			w.cancelDelegatedAgentsAfterParentCancellation(repository, task, delegationIDs)
 			return err
@@ -381,6 +383,32 @@ func validAgentUUID(value string) bool {
 	}
 	_, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
 	return err == nil
+}
+
+func expandAgentDelegationTree(rootIDs []string, items []AgentDelegation) []string {
+	ordered := appendUnique(nil, rootIDs...)
+	wanted := make(map[string]struct{}, len(ordered))
+	for _, id := range ordered { wanted[id] = struct{}{} }
+	for {
+		changed := false
+		for _, item := range items {
+			if item.ParentDelegationID == "" {
+				continue
+			}
+			if _, parentIncluded := wanted[item.ParentDelegationID]; !parentIncluded {
+				continue
+			}
+			if _, included := wanted[item.ID]; included {
+				continue
+			}
+			wanted[item.ID] = struct{}{}
+			ordered = append(ordered, item.ID)
+			changed = true
+		}
+		if !changed {
+			return ordered
+		}
+	}
 }
 
 func hasAgentDelegationOutcome(results []agentToolResult) bool {

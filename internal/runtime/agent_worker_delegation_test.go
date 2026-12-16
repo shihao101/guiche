@@ -92,6 +92,19 @@ func TestAgentMessageIdempotencyKeyIncludesDelegationScope(t *testing.T) {
 	}
 }
 
+func TestExpandAgentDelegationTreeIncludesNestedSpecialists(t *testing.T) {
+	items := []AgentDelegation{
+		{ID: "grandchild", ParentDelegationID: "child"},
+		{ID: "unrelated", ParentDelegationID: "other-root"},
+		{ID: "child", ParentDelegationID: "root"},
+	}
+	got := expandAgentDelegationTree([]string{"root"}, items)
+	want := []string{"root", "child", "grandchild"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("expandAgentDelegationTree() = %v, want %v", got, want)
+	}
+}
+
 func TestHasAgentDelegationOutcomeRecognizesEveryTerminalSpecialist(t *testing.T) {
 	results := []agentToolResult{
 		{CapabilityKey: "AGENT_DELEGATION", DelegationID: "delegation-1", Status: "FAILED"},

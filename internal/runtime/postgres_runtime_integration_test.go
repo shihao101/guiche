@@ -899,6 +899,17 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || !containsRelatedAgentRun(relatedAgents, childLease.AgentRunID) {
 		t.Fatalf("parent Agent could not discover its delegated child: related=%+v error=%v", relatedAgents, err)
 	}
+	delegationTree, err := repository.ListAgentDelegationsForParent(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID)
+	if err != nil {
+		t.Fatalf("list recursive parent/child Agent delegation tree: %v", err)
+	}
+	treeIDs := make(map[string]struct{}, len(delegationTree))
+	for _, item := range delegationTree { treeIDs[item.ID] = struct{}{} }
+	for _, expectedID := range []string{delegation.ID, peerDelegation.ID, acceptedGrandchild.ID} {
+		if _, ok := treeIDs[expectedID]; !ok {
+			t.Fatalf("recursive delegation tree omitted descendant %s: %+v", expectedID, delegationTree)
+		}
+	}
 
 	correlationID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
