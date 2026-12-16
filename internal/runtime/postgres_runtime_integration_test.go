@@ -939,6 +939,12 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil || replayedMessage.ID != sentMessage.ID {
 		t.Fatalf("Agent message idempotency failed: first=%+v replay=%+v error=%v", sentMessage, replayedMessage, err)
 	}
+	mismatchedCorrelation := messageInput
+	mismatchedCorrelation.CorrelationID, err = identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, mismatchErr := repository.SendAgentMessage(ctx, mismatchedCorrelation); !errors.Is(mismatchErr, ErrAgentCollaborationInvalid) {
+		t.Fatalf("idempotency key reused with a different correlation ID error=%v, want ErrAgentCollaborationInvalid", mismatchErr)
+	}
 	inbox, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
 	if err != nil || len(inbox) != 1 || inbox[0].ID != sentMessage.ID || inbox[0].LeaseGeneration != 1 {
 		t.Fatalf("receive fenced Agent mailbox message: inbox=%+v error=%v", inbox, err)
