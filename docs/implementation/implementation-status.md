@@ -648,3 +648,10 @@
 - 同一事务向 Control Turn 事件流追加 `PLAN_REVISION_CREATED`，使初始规划和后续动态重规划都进入人工控制台的统一事件时间线。
 - Agent Console 实时工作区展示当前计划摘要、覆盖目标和待澄清问题；页面刷新后从持久化 Turn 恢复，不依赖前端临时状态。
 - 本轮仅进行源码静态检查；未在本地构建或运行测试。
+
+
+## Runtime Run Cancellation 请求幂等恢复
+
+- CancelRun 在锁定并授权检查后，若 Run 已由先前请求成功取消，则直接返回原始 CANCELLED Runtime Run，不再重复取消 Agent/Task、写入第二条取消事件或追加重复审计记录。
+- 更新 PostgreSQL 集成回归：模拟客户端重复提交取消请求，验证第二次返回原始 USER_CANCELLED 终态，且取消审计记录仍严格只有一条。
+- 本轮仅进行源码静态检查；未在本地构建或执行测试。
