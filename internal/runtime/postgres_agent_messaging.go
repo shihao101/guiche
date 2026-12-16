@@ -131,7 +131,7 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 			WHERE runtime_run_id=$1 AND sender_agent_run_id=$2 AND idempotency_key=$3
 		`, input.RuntimeRunID, input.SenderAgentRunID, input.IdempotencyKey,
 			input.ReceiverAgentRunID, input.DelegationID, string(input.MessageType), input.ContentSchema,
-			[]byte(input.Content), []byte(trust), input.CorrelationID).Scan(
+			[]byte(input.Content), []byte(trust)).Scan(
 			&existing.ID, &existing.ProjectID, &existing.RuntimeRunID,
 			&existing.SenderAgentRunID, &existing.ReceiverAgentRunID,
 			&existing.DelegationID, &existing.MessageType, &existing.CorrelationID,
