@@ -150,6 +150,13 @@ function answer(system, user) {
         blocked_reasons: []
       };
     }
+    if (blockedResult) {
+      return {
+        reasoning_summary: "The previous Capability call was blocked; do not repeat it without new evidence or authorization. Surface the blocker for parent replanning.",
+        capability_calls: [],
+        blocked_reasons: [blockedResult.blocked_reason ?? blockedResult.error_code ?? "The previous Capability call was blocked."]
+      };
+    }
     if (completed) {
       return {
         reasoning_summary: "The new Tool Evidence answers the assigned schema-review question; no additional approved Capability call is useful for this Task.",
