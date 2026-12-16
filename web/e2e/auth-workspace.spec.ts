@@ -11,6 +11,10 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
   let projectSkillBindingUpdates = 0;
   let memoryCandidateDecision: string | null = null;
   const memoryReviewDecisions: string[] = [];
+  let skillArchiveUploadCount = 0;
+  let skillArchiveContentType = "";
+  let skillArchiveBodyBytes = 0;
+  let skillArchiveImported = false;
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
@@ -19,9 +23,46 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "请登录" } }) });
       return;
     }
+    if (pathname === "/api/v1/admin/skills" && request.method() === "POST") {
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: {
+        id: "40000000-0000-4000-8000-000000000009", name: "custom-zip-review", domain: "WEB",
+        description: "Imported from an inert Skill ZIP package.", source_type: "USER_GLOBAL",
+        trust_level: "T3", status: "DISABLED", version: "1.0.0", validator_status: "VALID",
+        content_hash: "c".repeat(64), resource_count: 2
+      } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills/archive" && request.method() === "POST") {
+      skillArchiveUploadCount++;
+      skillArchiveContentType = request.headers()["content-type"] ?? "";
+      skillArchiveBodyBytes = request.postDataBuffer()?.byteLength ?? 0;
+      skillArchiveImported = true;
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: {
+        id: "40000000-0000-4000-8000-000000000009", name: "custom-zip-review", domain: "WEB",
+        description: "Imported from an inert Skill ZIP package.", source_type: "USER_GLOBAL",
+        trust_level: "T3", status: "DISABLED", version: "1.0.0", validator_status: "VALID",
+        content_hash: "c".repeat(64), resource_count: 2
+      } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills/40000000-0000-4000-8000-000000000009/versions" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { id: "41000000-0000-4000-8000-000000000009", version: "1.0.0", validator_status: "VALID",
+          content_hash: "c".repeat(64), resource_count: 2, created_at: "2026-12-16T08:00:00Z" }
+      ] } }) });
+      return;
+    }
+    if (pathname === "/api/v1/admin/skills/40000000-0000-4000-8000-000000000009/versions/41000000-0000-4000-8000-000000000009/files" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
+        { relative_path: "references/authentication.md", resource_type: "REFERENCE", media_type: "text/markdown", size_bytes: 72, content_hash: "d".repeat(64) },
+        { relative_path: "scripts/review.py", resource_type: "SCRIPT", media_type: "text/x-python", size_bytes: 38, content_hash: "e".repeat(64) }
+      ] } }) });
+      return;
+    }
     if (pathname === "/api/v1/admin/skills") {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
         { id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", description: "Project-scoped review guidance.", source_type: "USER_GLOBAL", trust_level: "T3", status: "ACTIVE", version: "1.0.0", validator_status: "VALID", content_hash: "a".repeat(64) }
+        ...(skillArchiveImported ? [{ id:"40000000-0000-4000-8000-000000000009", name:"custom-zip-review", domain:"WEB", description:"Imported from an inert Skill ZIP package.", source_type:"USER_GLOBAL", trust_level:"T3", status:"DISABLED", version:"1.0.0", validator_status:"VALID", content_hash:"c".repeat(64), resource_count:2 }] : [])
       ] } }) });
       return;
     }
@@ -208,6 +249,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
     loginRequests: () => loginRequests,
     projectSkillBindingUpdates: () => projectSkillBindingUpdates,
     memoryReviewDecisions: () => [...memoryReviewDecisions],
+    skillArchiveUpload: () => ({ count: skillArchiveUploadCount, contentType: skillArchiveContentType, bodyBytes: skillArchiveBodyBytes }),
   };
 }
 
@@ -253,6 +295,38 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
 
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录鬼車" })).toBeVisible();
+});
+
+test("Skill ZIP upload stores inert resources and exposes version inventory", async ({ page }) => {
+  const backend = await mockBackend(page);
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", { name: /登录/ }).click();
+
+  await page.getByRole("button", { name: "技能管理" }).click();
+  await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
+  await page.getByLabel("Skill ZIP 文件").setInputFiles({
+    name: "custom-zip-review.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from("synthetic ZIP browser upload fixture")
+  });
+  await page.getByRole("button", { name: "校验并导入 ZIP" }).click();
+  await expect(page.getByRole("status")).toContainText("Skill ZIP 已校验");
+  expect(backend.skillArchiveUpload()).toMatchObject({ count: 1, bodyBytes: expect.any(Number) });
+  expect(backend.skillArchiveUpload().bodyBytes).toBeGreaterThan(0);
+  expect(backend.skillArchiveUpload().contentType).toContain("multipart/form-data");
+  const importedSkill = page.locator(".capability-card").filter({ hasText: "custom-zip-review" });
+  await expect(importedSkill).toContainText("已禁用");
+  await expect(importedSkill).toContainText("2 个资源文件");
+  await importedSkill.getByRole("button", { name: "查看版本历史" }).click();
+  await expect(importedSkill).toContainText("v1.0.0");
+  await expect(importedSkill).toContainText("2 个资源文件");
+  await importedSkill.getByRole("button", { name: "查看资源清单" }).click();
+  await expect(importedSkill).toContainText("references/authentication.md");
+  await expect(importedSkill).toContainText("scripts/review.py");
+  await expect(importedSkill).toContainText("仅存储 · 未执行");
 });
 
 test("project Skill binding is an explicit project-scoped opt-in", async ({ page }) => {
