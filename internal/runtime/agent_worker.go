@@ -199,15 +199,12 @@ func (w *AgentTaskWorker) executeWithHeartbeat(parent context.Context, lease Tas
 	var ctx context.Context
 	var cancel context.CancelFunc
 	if lease.AgentBudget.MaxDurationSeconds > 0 {
-		ctx, cancel = context.WithTimeout(parent, time.Duration(lease.AgentBudget.MaxDurationSeconds)*time.Second)
+		ctx, cancel = context.WithTimeout(parent, runtimeDurationFromSeconds(lease.AgentBudget.MaxDurationSeconds))
 	} else {
 		ctx, cancel = context.WithCancel(parent)
 	}
 	defer cancel()
-	interval := time.Duration(w.leaseSeconds/3) * time.Second
-	if interval < time.Second {
-		interval = time.Second
-	}
+	interval := leaseHeartbeatInterval(w.leaseSeconds)
 	heartbeatDone := make(chan error, 1)
 	go func() {
 		ticker := time.NewTicker(interval)
