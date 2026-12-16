@@ -712,7 +712,9 @@ func scanTurn(row interface{ Scan(...any) error }) (Turn, error) {
 
 func effectiveControlTurnStatus(turnStatus, runtimeStatus string) string {
 	switch runtimeStatus {
-	case "CREATED", "QUEUED", "INITIALIZING":
+	case "CREATED", "QUEUED":
+		return "QUEUED"
+	case "INITIALIZING":
 		return "DISPATCHING"
 	case "PLANNING":
 		return "PLANNING"
