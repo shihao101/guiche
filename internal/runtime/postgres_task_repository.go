@@ -974,6 +974,41 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID); err != nil {
 			return fmt.Errorf("cancel unaccepted child delegations after Agent failure: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `
+			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
+				SELECT id,resumes_agent_run_id,0 FROM agent_runs
+				WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+				UNION ALL
+				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+				FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+			)
+			UPDATE agent_messages
+			SET status='EXPIRED',lease_owner=NULL,lease_until=NULL,
+			    last_error_code='AGENT_RUN_FAILED',
+			    last_error_summary='The receiving or sending Agent Run failed.'
+			WHERE project_id=$1 AND runtime_run_id=$2
+			  AND status IN ('PENDING','PROCESSING')
+			  AND (sender_agent_run_id IN (SELECT id FROM lineage)
+			       OR receiver_agent_run_id IN (SELECT id FROM lineage))
+		`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID); err != nil {
+			return fmt.Errorf("expire messages for failed Agent Run lineage: %w", err)
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE agent_delegations AS delegation
+			SET status='CANCELLED',
+			    result_summary=jsonb_build_object('status','CANCELLED',
+			        'summary','Parent Agent failed before accepting the proposed specialist work.',
+			        'evidence_ids','[]'::jsonb),
+			    error_code='PARENT_AGENT_FAILED',
+			    error_summary='Parent Agent failed before accepting the proposed specialist work.',
+			    completed_at=NOW(),reserved_budget='{}'::jsonb
+			WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
+			  AND delegation.parent_agent_run_id IN (SELECT id FROM lineage)
+			  AND delegation.status='PROPOSED'
+		`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID); err != nil {
+			return fmt.Errorf("cancel unaccepted child delegations after Agent failure: %w", err)
+		}
 		_, err = tx.Exec(ctx, `
 			UPDATE agent_delegations AS delegation
 			SET status='FAILED',
