@@ -1537,10 +1537,27 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if _, err := pool.Exec(ctx, "UPDATE task_budgets SET max_concurrency=2 WHERE task_id=$1 AND project_id=$2", retryLease1.TaskID, createdProject.ID); err != nil {
 		t.Fatalf("allow one bounded retry-test specialist: %v", err)
 	}
+	retryChildProfileID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	retryChildRole := "Integration Retry Specialist"
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_profiles (
+			id,name,domain,description,version,input_schema,output_schema,allowed_skills,
+			requested_capabilities,budget_defaults,enabled,project_id,created_by_run_id,
+			base_profile_id,creation_key,is_dynamic,dynamic_instructions
+		)
+		SELECT $1,$2,domain,description,version,input_schema,output_schema,allowed_skills,
+		       requested_capabilities,budget_defaults,TRUE,$3,$4,COALESCE(base_profile_id,id),
+		       $5,TRUE,'Integration-only retry specialist profile.'
+		FROM agent_profiles WHERE id=$6
+	`, retryChildProfileID, retryChildRole, createdProject.ID, secondRun.ID,
+		fmt.Sprintf("%064x", 44), childProfileID); err != nil {
+		t.Fatalf("create retry-test specialist Agent Definition: %v", err)
+	}
 	retryDelegation, err := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
 		ProjectID: createdProject.ID, RuntimeRunID: secondRun.ID,
 		ParentAgentRunID: retryLease1.AgentRunID, ParentTaskID: retryLease1.TaskID,
-		ChildRole: childRole, Objective: "Preserve a retry-test specialist handoff until the parent Runtime Run is aborted.",
+		ChildRole: retryChildRole, Objective: "Preserve a retry-test specialist handoff until the parent Runtime Run is aborted.",
 		RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
 		TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
 		ContextReferences: []map[string]any{},
