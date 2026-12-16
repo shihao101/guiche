@@ -543,6 +543,17 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	if err != nil { return fmt.Errorf("begin Agent delegation cancellation: %w", err) }
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	var sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(source_control_turn_id::text, '')
+		FROM runtime_runs
+		WHERE id=$1 AND project_id=$2
+		FOR UPDATE
+	`, runtimeRunID, projectID).Scan(&sourceControlTurnID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) { return ErrTaskNotFound }
+		return fmt.Errorf("load Runtime Run for delegation cancellation: %w", err)
+	}
+
 	var rootStatus string
 	if err := tx.QueryRow(ctx, `
 		SELECT status FROM agent_delegations
@@ -618,6 +629,18 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 			return fmt.Errorf("cancel delegated descendant Agent Runs: %w",err)
 		}
 		if _,err:=tx.Exec(ctx,`
+			UPDATE control_agent_dispatches dispatch
+			SET status='CANCELLED',completed_at=COALESCE(dispatch.completed_at,NOW())
+			FROM agent_runs agent
+			WHERE dispatch.agent_execution_id=agent.id
+			  AND dispatch.project_id=agent.project_id
+			  AND agent.task_id=ANY($1::uuid[])
+			  AND agent.project_id=$2 AND agent.runtime_run_id=$3
+			  AND dispatch.status IN ('CREATED','QUEUED','RUNNING')
+		`,activeTaskIDs,projectID,runtimeRunID);err!=nil {
+			return fmt.Errorf("cancel delegated descendant Control Agent Dispatches: %w",err)
+		}
+		if _,err:=tx.Exec(ctx,`
 			UPDATE tasks SET status='CANCELLED',
 			    result_summary=jsonb_build_object('error_code','DELEGATION_CANCELLED','summary',$3::text),
 			    completed_at=NOW(),updated_at=NOW()
@@ -667,9 +690,20 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	}
 	rootTaskID:=""
 	for _,node:=range nodes { if node.id==delegationID { rootTaskID=node.taskID; break } }
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"cancelled_delegation_count": len(activeDelegationIDs),
+		"cancelled_task_count": len(activeTaskIDs),
+		"reason": safeSummary(reason),
+	}
 	if err:=appendRuntimeEvent(ctx,tx,projectID,engagementID,rootTaskID,
-		"AGENT_DELEGATION_CANCELLED","Agent 专家委派及其未完成的子执行树已取消。",
-		map[string]any{"delegation_id":delegationID,"cancelled_delegation_count":len(activeDelegationIDs),"cancelled_task_count":len(activeTaskIDs),"reason":safeSummary(reason)});err!=nil { return err }
+		"AGENT_DELEGATION_CANCELLED","Agent 专家委派及其未完成的子执行树已取消。",eventPayload);err!=nil { return err }
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"AGENT_DELEGATION_CANCELLED", eventPayload); err != nil {
+			return fmt.Errorf("publish delegation cancellation to Agent Console: %w", err)
+		}
+	}
 	if err:=tx.Commit(ctx);err!=nil { return fmt.Errorf("commit Agent delegation cancellation: %w",err) }
 	return nil
 }
