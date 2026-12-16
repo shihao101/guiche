@@ -629,3 +629,12 @@
 - 本轮仅进行源码静态检查；未在本地构建或运行测试。
 
 - Dispatch 状态展示进一步改为优先投影 Agent Run 的权威生命周期：WAITING_APPROVAL、WAITING_MODEL、WAITING_TOOL、PAUSED 及 COMPLETED/FAILED/CANCELLED/TIMED_OUT/QUARANTINED 不再被旧 Dispatch 状态覆盖；前端补齐等待模型、等待工具和隔离状态中文标签。
+
+
+## Agent Console Retry / Resume / Delegation Failure 事件闭环
+
+- Manual Console Task 因可重试错误安排下一次 Attempt 时，同一事务向 Control Turn 事件流追加 `AGENT_TASK_RETRY_SCHEDULED`，包含旧 Agent Run、Task、错误码与实际 Retry 状态信息。
+- 过期租约触发 Agent Run 恢复并创建新 Attempt 时，同一事务追加 `AGENT_ATTEMPT_RESUMED`，关联前后 Agent Run ID 与 Lease Generation；事件与新 Dispatch 创建一起提交。
+- 专家子 Agent 失败但父 Agent 仍可继续重规划时，追加 `AGENT_DELEGATION_FAILED`，使失败和部分结果进入人工控制台事件流，而不只存在于项目级 Runtime 事件。
+- Agent Console 时间线新增上述事件的中文说明；所有事件只在 Manual Console Turn 存在时追加，不影响普通 Runtime Run。
+- 本轮仅做源码静态检查并推送；未在本地构建或执行测试。
