@@ -105,6 +105,12 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 				pending = true
 			}
 		}
+		// A requested delegation must remain visible under its parent Agent.
+		// Waiting for an ID that no longer exists cannot make progress and would
+		// otherwise occupy a worker until the Task timeout.
+		if missing := missingAgentDelegationIDs(delegationIDs, found); len(missing) > 0 {
+			return fmt.Errorf("requested Agent delegations are missing from parent state: %s", strings.Join(missing, ","))
+		}
 		if len(found) == len(wanted) && !pending {
 			for _, id := range delegationIDs {
 				appendDelegationResult(toolResults, blocked, found[id])
@@ -333,4 +339,26 @@ func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, i
 		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
 		TargetRefs: item.TargetRefs, Status: "BLOCKED", BlockedReason: reason, Output: output,
 	})
+}
+
+
+// missingAgentDelegationIDs returns requested IDs absent from the authoritative
+// parent delegation listing. The returned order follows the request for stable
+// diagnostics and deterministic tests.
+func missingAgentDelegationIDs(requested []string, found map[string]AgentDelegation) []string {
+	missing := make([]string, 0)
+	seen := make(map[string]struct{}, len(requested))
+	for _, id := range requested {
+		if id == "" {
+			continue
+		}
+		if _, duplicate := seen[id]; duplicate {
+			continue
+		}
+		seen[id] = struct{}{}
+		if _, exists := found[id]; !exists {
+			missing = append(missing, id)
+		}
+	}
+	return missing
 }
