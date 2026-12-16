@@ -605,7 +605,7 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   expect(memoryListResponse.payload.data.pending_candidates.every((item: { memory: { project_id: string; scope_type: string } }) =>
     item.memory.project_id === memoryProject!.id && item.memory.scope_type === "PROJECT")).toBe(true);
 
-  const memoryReviewCSRFBypass = await page.evaluate(async (projectID, candidateID) => {
+  const memoryReviewCSRFBypass = await page.evaluate(async ({ projectID, candidateID }) => {
     const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) +
       "/memory/candidates/" + encodeURIComponent(candidateID) + "/review", {
       method: "POST", credentials: "same-origin",
@@ -613,7 +613,10 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
       body: JSON.stringify({ decision: "APPROVED", reason: "The request must be rejected without CSRF." })
     });
     return response.status;
-  }, memoryProject!.id, memoryListResponse.payload.data.pending_candidates[0].id);
+  }, {
+    projectID: memoryProject!.id,
+    candidateID: memoryListResponse.payload.data.pending_candidates[0].id
+  });
   expect(memoryReviewCSRFBypass).toBe(403);
 
   await page.getByRole("button", { name: "记忆管理" }).click();
