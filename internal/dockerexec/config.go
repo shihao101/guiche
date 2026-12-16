@@ -28,11 +28,11 @@ func ConfigFromEnvironment() (Config, error) {
 		HTTPSProxy: strings.TrimSpace(os.Getenv("GQ_HTTPS_PROXY")),
 		AllProxy: strings.TrimSpace(os.Getenv("GQ_ALL_PROXY")),
 		NoProxy: strings.TrimSpace(os.Getenv("GQ_NO_PROXY")),
-		MemoryBytes: int64Env("GQ_KALI_MEMORY_BYTES", 1073741824),
-		NanoCPUs: int64Env("GQ_KALI_NANO_CPUS", 1000000000),
-		PidsLimit: int64Env("GQ_KALI_PIDS_LIMIT", 256),
-		OutputLimit: int64Env("GQ_KALI_OUTPUT_LIMIT_BYTES", 262144),
-		ExecutionTimeout: durationEnv("GQ_KALI_EXECUTION_TIMEOUT", 90*time.Second),
+		MemoryBytes: int64Env("GQ_KALI_MEMORY_BYTES", 0),
+		NanoCPUs: int64Env("GQ_KALI_NANO_CPUS", 0),
+		PidsLimit: int64Env("GQ_KALI_PIDS_LIMIT", 0),
+		OutputLimit: int64Env("GQ_KALI_OUTPUT_LIMIT_BYTES", 0),
+		ExecutionTimeout: durationEnv("GQ_KALI_EXECUTION_TIMEOUT", 0),
 		StopTimeoutSeconds: int(int64Env("GQ_KALI_STOP_TIMEOUT_SECONDS", 5)),
 	}
 	if err := cfg.Validate(); err != nil { return Config{}, err }
@@ -50,11 +50,8 @@ func (c Config) Validate() error {
 		if err != nil { return fmt.Errorf("%w: resolve work root: %v", ErrInvalidConfig, err) }
 		c.WorkRoot = absolute
 	}
-	if c.MemoryBytes < 134217728 || c.MemoryBytes > 17179869184 ||
-		c.NanoCPUs < 250000000 || c.NanoCPUs > 8000000000 ||
-		c.PidsLimit < 32 || c.PidsLimit > 4096 ||
-		c.OutputLimit < 1024 || c.OutputLimit > 4194304 ||
-		c.ExecutionTimeout < 5*time.Second || c.ExecutionTimeout > 15*time.Minute ||
+	if c.MemoryBytes < 0 || c.NanoCPUs < 0 || c.PidsLimit < 0 ||
+		c.OutputLimit < 0 || c.ExecutionTimeout < 0 ||
 		c.StopTimeoutSeconds < 1 || c.StopTimeoutSeconds > 30 {
 		return ErrInvalidConfig
 	}
