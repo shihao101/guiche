@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface Capability {
   capability_key:string;name:string;description:string;version:string;effect_class:string;risk_class:string;
-  enabled:boolean;tool_key?:string;tool_name?:string;tool_category?:string;tool_version?:string;handler_available:boolean;execution_mode:string;agent_guidance:string;
+  enabled:boolean;tool_key?:string;tool_name?:string;tool_category?:string;tool_version?:string;handler_available:boolean;input_schema:unknown;output_schema:unknown;execution_mode:string;agent_guidance:string;
 }
 interface Tool {
   id:string;tool_key:string;name:string;description:string;category:string;enabled:boolean;version_id?:string;
@@ -189,6 +189,7 @@ export function ToolCapabilityCatalog() {
         <div className="capability-tool-binding"><span>Tool 实现</span><strong>{item.tool_name||"未绑定可用 Tool Version"}</strong><small>{item.tool_key?item.tool_key+" · "+(item.tool_version??"版本未知"):"当前无活动映射"}</small><span className={"handler-state "+(item.handler_available?"handler-state-ready":"handler-state-unavailable")}>{item.handler_available?"当前 API Handler 已注册":"当前 API 实例无执行 Handler"}</span></div>
         <div className="capability-tool-binding"><span>实际执行模式</span><strong>{item.execution_mode==="STATIC_EVIDENCE_REVIEW"?"静态 Evidence 审查":item.execution_mode==="PASSIVE_LIVE_READ_ONLY"?"实时目标被动只读":item.execution_mode==="CONTROLLED_ACTIVE_READ_ONLY"?"授权范围受控主动只读":item.execution_mode==="LIVE_READ_ONLY"?"授权目标只读实测":item.execution_mode==="ACTIVE_VALIDATION"?"授权范围主动验证":"尚未声明"}</strong>{item.execution_mode==="STATIC_EVIDENCE_REVIEW"&&<small>只分析已上传或已关联的 Evidence，不访问实时目标。不能将其计为动态实战测试。</small>}{item.execution_mode==="PASSIVE_LIVE_READ_ONLY"&&<small>只对授权目标发送单次 HTTPS GET，不爬取、不登录、不修改状态。</small>}{item.execution_mode==="CONTROLLED_ACTIVE_READ_ONLY"&&<small>只对授权范围内的精确 API Endpoint 发送一次 HTTPS GET，不带凭据、不跟随跳转、不执行状态变更。</small>}</div>
         <details className="capability-agent-guidance"><summary>查看 AI Agent 使用指导</summary><p>{item.agent_guidance||"当前能力尚未提供 Agent 使用指导。"}</p></details>
+        <details className="capability-agent-contract"><summary>查看输入 / 输出 JSON Schema</summary><strong>输入契约</strong><pre>{JSON.stringify(item.input_schema??{},null,2)}</pre><strong>输出契约</strong><pre>{JSON.stringify(item.output_schema??{},null,2)}</pre></details>
       </article>)}</div>}
     </section>
   );
