@@ -422,6 +422,10 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			blocked = appendUnique(blocked, "Prior delegated Agent results could not be restored: "+safeSummary(err.Error()))
 		}
 		pendingDelegationIDs = nil
+	}
+	// Also restore Evidence from already-completed delegations when a resumed
+	// Agent has no pending child work left to wait for.
+	if lease.ResumeFromAgentRunID != "" {
 		if err := w.loadDelegatedEvidence(ctx, taskContext.Run.ProjectID, toolResults, evidenceByID, &evidenceItems, &newEvidenceIDs, &blocked); err != nil {
 			return err
 		}
