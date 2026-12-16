@@ -638,7 +638,6 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 			                WHERE evidence_record.project_id=delegation.project_id
 			                  AND evidence_record.task_id=delegation.child_task_id
 			                ORDER BY evidence_record.collected_at,evidence_record.id
-			                LIMIT 100
 			            ) child_evidence
 			        ),'[]'::jsonb)
 			    ),
@@ -680,7 +679,6 @@ func (r *PostgresRepository) CompleteAgentDelegation(ctx context.Context, projec
 		                WHERE evidence_record.project_id=delegation.project_id
 		                  AND evidence_record.task_id=delegation.child_task_id
 		                ORDER BY evidence_record.collected_at,evidence_record.id
-		                LIMIT 100
 		            ) child_evidence
 		        ),'[]'::jsonb)
 		    ),
