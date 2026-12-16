@@ -28,13 +28,22 @@ var (
 
 type PostgresRepository struct {
 	pool *pgxpool.Pool
+	defaultAgentBudget map[string]int64
 }
 
-func NewPostgresRepository(pool *pgxpool.Pool) (*PostgresRepository, error) {
+func NewPostgresRepository(pool *pgxpool.Pool, configuredDefaults ...map[string]int64) (*PostgresRepository, error) {
 	if pool == nil {
 		return nil, errors.New("runtime PostgreSQL pool is required")
 	}
-	return &PostgresRepository{pool: pool}, nil
+	defaults := map[string]int64{
+		"max_duration_seconds": 900, "max_iterations": 4, "max_tool_calls": 12,
+		"max_model_calls": 8, "max_retries": 2, "max_concurrency": 1,
+		"max_output_bytes": 8 << 20,
+	}
+	if len(configuredDefaults) > 0 {
+		for key, value := range configuredDefaults[0] { defaults[key] = value }
+	}
+	return &PostgresRepository{pool: pool, defaultAgentBudget: defaults}, nil
 }
 
 func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, input StartRunInput) (RuntimeRun, error) {
