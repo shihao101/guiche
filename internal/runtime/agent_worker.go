@@ -1091,6 +1091,7 @@ func buildAgentPlanRequest(
 		"prior_tool_results": compactAgentToolResults(priorToolResults, task.ExecutionLimits),
 		"delegation_outcomes": compactAgentDelegationResults(priorToolResults, task.ExecutionLimits),
 		"agent_profile": task.AgentProfileSnapshot,
+		"agent_profile_name": task.AgentProfileName,
 		"allowed_capabilities": task.AgentAllowedCapabilities,
 		"available_agent_roles": task.AvailableAgentRoles,
 		"related_agent_runs": task.RelatedAgentRuns,
