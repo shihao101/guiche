@@ -137,7 +137,7 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
   const conversationLoadRef = useRef(0);
   const selectedConversationRef = useRef("");
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSubmissionRef = useRef<{ conversationID: string; content: string; key: string } | null>(null);
+  const pendingSubmissionRef = useRef<{ conversationID: string; content: string; key: ReturnType<Crypto["randomUUID"]> } | null>(null);
   selectedConversationRef.current = conversationID;
 
   useEffect(() => {
