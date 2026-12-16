@@ -464,7 +464,7 @@ func expandAgentDelegationTree(rootIDs []string, items []AgentDelegation, maxDep
 				continue
 			}
 			parentDepth, parentIncluded := depthByID[item.ParentDelegationID]
-			if !parentIncluded || parentDepth >= maxDepth {
+			if !parentIncluded || (maxDepth > 0 && parentDepth >= maxDepth) {
 				continue
 			}
 			if _, included := wanted[item.ID]; included {
