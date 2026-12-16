@@ -1348,8 +1348,31 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		t.Fatalf("load built-in Agent Skills: %v", err)
 	}
 	agentWorker.SetSkillRegistry(skillRegistry)
+	// This delegated Agent is the final end-to-end execution fixture. Its
+	// execution headroom is configured explicitly here rather than inherited
+	// from any built-in or AI-proposed default ceiling.
+	if _, err := pool.Exec(ctx, `
+		UPDATE task_budgets
+		SET max_model_calls=1000,max_tool_calls=1000,max_iterations=1000
+		WHERE task_id=$1 AND project_id=$2
+	`, secondAgentLease.TaskID, createdProject.ID); err != nil {
+		t.Fatalf("configure delegated Agent execution test budget: %v", err)
+	}
 	if err := agentWorker.executeWithHeartbeat(ctx, *secondAgentLease); err != nil {
-		t.Fatalf("execute LLM-directed Agent, static API tool and Evidence analysis: %v", err)
+		var runBudgetState, taskBudgetState string
+		_ = pool.QueryRow(ctx, `
+			SELECT COALESCE(string_agg(
+				format('%s used=%s reserved=%s max=%s',resource_type,used_amount,reserved_amount,max_amount),
+				';' ORDER BY resource_type
+			),'none')
+			FROM runtime_budget_counters WHERE runtime_run_id=$1 AND project_id=$2
+		`, run.ID, createdProject.ID).Scan(&runBudgetState)
+		_ = pool.QueryRow(ctx, `
+			SELECT COALESCE(to_jsonb(budget)::text,'none')
+			FROM task_budgets budget WHERE task_id=$1 AND project_id=$2
+		`, secondAgentLease.TaskID, createdProject.ID).Scan(&taskBudgetState)
+		t.Fatalf("execute LLM-directed Agent, static API tool and Evidence analysis: %v; Run counters=%s; Task budget=%s",
+			err, runBudgetState, taskBudgetState)
 	}
 
 	var findingID, findingStatus, judgeModelID, judgePromptVersion string
