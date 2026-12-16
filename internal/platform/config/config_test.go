@@ -63,13 +63,19 @@ func TestLoadFromLookupAllowsAgentBudgetOverrides(t *testing.T) {
 		"GQ_AGENT_MAX_ITERATIONS": "24",
 		"GQ_AGENT_MAX_TOOL_CALLS": "80",
 		"GQ_AGENT_MAX_MODEL_CALLS": "40",
+		"GQ_AGENT_MAX_CPU_MILLIS": "500000",
+		"GQ_AGENT_MAX_MEMORY_BYTES": "1073741824",
+		"GQ_AGENT_MAX_DISK_BYTES": "2147483648",
 	}))
 	if err != nil {
 		t.Fatalf("LoadFromLookup() error = %v", err)
 	}
 	if cfg.AgentBudgetDefaults["max_iterations"] != 24 ||
 		cfg.AgentBudgetDefaults["max_tool_calls"] != 80 ||
-		cfg.AgentBudgetDefaults["max_model_calls"] != 40 {
+		cfg.AgentBudgetDefaults["max_model_calls"] != 40 ||
+		cfg.AgentBudgetDefaults["max_cpu_millis"] != 500000 ||
+		cfg.AgentBudgetDefaults["max_memory_bytes"] != 1073741824 ||
+		cfg.AgentBudgetDefaults["max_disk_bytes"] != 2147483648 {
 		t.Fatalf("Agent budget overrides not applied: %#v", cfg.AgentBudgetDefaults)
 	}
 }
