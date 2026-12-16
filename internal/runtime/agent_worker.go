@@ -525,9 +525,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			// over specialist Evidence and coverage, without exceeding action budgets.
 			blocked = appendUnique(blocked, w.sendAgentMessages(ctx, lease, taskContext, plan.MessagesToSend)...)
 			blocked = appendUnique(blocked, plan.BlockedReasons...)
-			if len(plan.CapabilityCalls) > 0 || len(plan.DelegationRequests) > 0 {
+			if len(plan.CapabilityCalls) > 0 || len(plan.DelegationRequests) > 0 || len(plan.MessagesToSend) > 0 {
 				iterationLimitReached = true
-				blocked = appendUnique(blocked, "Post-delegation AI re-planning identified additional work, but the configured action-round budget is exhausted; the Task remains PARTIAL.")
+				blocked = appendUnique(blocked, "Post-delegation AI re-planning identified additional capability, delegation, or peer-coordination work, but the configured action-round budget is exhausted; the Task remains PARTIAL.")
 			} else {
 				iterationLimitReached = false
 			}
