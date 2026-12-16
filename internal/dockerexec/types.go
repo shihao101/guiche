@@ -40,14 +40,22 @@ type ExecutionInput struct {
 	TaskID            string
 	AgentRunID        string
 	ToolKey           string
-	Profile           string
+	Ports              string
+	ServiceDetection   bool
+	TimingTemplate     *int
+	MaxRetries         *int64
+	HostTimeoutSeconds int64
 	Target            string
 	ResolvedIP        string
 }
 
 type ExecutionResult struct {
 	ToolKey     string
-	Profile     string
+	Ports              string
+	ServiceDetection   bool
+	TimingTemplate     *int
+	MaxRetries         *int64
+	HostTimeoutSeconds int64
 	Target      string
 	ResolvedIP  string
 	ContainerID string
