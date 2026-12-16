@@ -28,6 +28,7 @@ type Config struct {
 	WriteTimeout        time.Duration
 	IdleTimeout         time.Duration
 	ShutdownTimeout     time.Duration
+	AgentBudgetDefaults map[string]int64
 }
 
 type lookupEnv func(string) (string, bool)
@@ -63,6 +64,30 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		WriteTimeout:        30 * time.Second,
 		IdleTimeout:         60 * time.Second,
 		ShutdownTimeout:     20 * time.Second,
+		AgentBudgetDefaults: map[string]int64{
+			"max_duration_seconds": 900, "max_iterations": 4, "max_tool_calls": 12,
+			"max_model_calls": 8, "max_retries": 2, "max_concurrency": 1,
+			"max_output_bytes": 8 << 20,
+		},
+	}
+
+	budgetSettings := map[string]string{
+		"max_duration_seconds": "GQ_AGENT_MAX_DURATION_SECONDS",
+		"max_iterations": "GQ_AGENT_MAX_ITERATIONS",
+		"max_tool_calls": "GQ_AGENT_MAX_TOOL_CALLS",
+		"max_model_calls": "GQ_AGENT_MAX_MODEL_CALLS",
+		"max_retries": "GQ_AGENT_MAX_RETRIES",
+		"max_concurrency": "GQ_AGENT_MAX_CONCURRENCY",
+		"max_output_bytes": "GQ_AGENT_MAX_OUTPUT_BYTES",
+	}
+	for key, envName := range budgetSettings {
+		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
+			value, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if parseErr != nil || value < 0 {
+				return Config{}, fmt.Errorf("%s must be a non-negative integer", envName)
+			}
+			cfg.AgentBudgetDefaults[key] = value
+		}
 	}
 
 	var err error
