@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"fmt"
-
 )
 
 // ListAgentDelegationsForParent returns the bounded delegation tree for one
@@ -29,12 +28,12 @@ func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, 
 			SELECT child.id,parent.depth+1
 			FROM agent_delegations child
 			JOIN delegation_tree parent ON child.parent_delegation_id=parent.id
-			WHERE child.project_id=$1 AND child.runtime_run_id=$2 AND parent.depth<3
+			WHERE child.project_id=$1 AND child.runtime_run_id=$2 AND parent.depth<$4
 		)
 	`+agentDelegationSelect+`
 		WHERE project_id=$1 AND runtime_run_id=$2 AND id IN (SELECT id FROM delegation_tree)
 		ORDER BY created_at,id
-	`, projectID, runtimeRunID, parentAgentRunID)
+	`, projectID, runtimeRunID, parentAgentRunID, maxAgentDelegationDepth)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent delegations: %w", err)
 	}
