@@ -896,8 +896,10 @@
 - [x] Project Memory 浏览、候选审核、版本历史、归档/失效的 Go Service、PostgreSQL Repository、HTTP API 和 React 管理界面已接通。
 - [x] 项目读取权限与管理权限分别验证；READ/UPDATE/ARCHIVE/INVALIDATE 行为进入 Memory Access Log；候选判断不升级为 Finding 或 Evidence。
 - [x] 真实浏览器 E2E 已加入 PostgreSQL Seed Candidate，覆盖审批、拒绝、归档、版本历史与 CSRF 绕过拒绝。
-- [ ] 待当前 SHA Actions 验证；后续继续补 Memory summaries、relationships、冲突/重复记忆合并、TTL/失效和完整的历史版本管理。
-- [ ] Skill 管理继续补开放格式 ZIP 资源包导入、隔离检查、资源文件清单与按需加载；导入脚本不得自动执行。
+- [x] 项目级 Memory relationship edges、关系原因/操作者/状态审计、同项目复合外键、关系 UI 与读取/写入审计已接入；最新 SHA Actions 待验证。
+- [x] Skill ZIP 资源包导入、不可变资源文件存储、清单、项目绑定/Agent Profile allowlist 和 Planner 按需读取已接入；导入脚本不自动执行。
+- [ ] 后续补 Memory summaries、冲突/重复记忆合并、TTL/失效和完整的历史版本管理。
+- [ ] Skill 资源安全审核、脚本隔离执行和引用内容来源可视化仍待完成。
 
 
 ## 项目 Memory 关系生命周期后续

@@ -19,7 +19,7 @@
 | P6 | Model Gateway | PARTIAL | Provider/Model 管理、凭据加密、模型能力路由和调用适配器已存在；真实外部 Provider 端到端验证未完成 |
 | P7 | AI Orchestrator | PARTIAL | LLM 计划生成/校验/持久化、历史上下文和 Evidence/Finding/Coverage 输入已接入；Task 批次清空时原子检查 Coverage、消费 REPLAN_COUNT、创建 REPLAN Turn 并重新排队，PG18 E2E 已验证；自动完成仍受限于 Planner 产出的新计划和预算 |
 | P8 | Agent Runtime | PARTIAL | 固定基础 Definition、Run 作用域动态 Profile、不可变 Agent Snapshot、有界多轮模型/工具决策和预算已接入；Agent-to-Agent Delegation/Messaging、Checkpoint/Recovery 已有核心实现和 PG18 集成验证；多代恢复压力、长时故障恢复和真实多 Worker 负载仍待验收 |
-| P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill 有严格 Registry、Profile allowlist 和不可信上下文隔离；用户 Skill 导入/审批/版本/隔离执行与完整 Memory 生命周期仍待验收 |
+| P9 | Skill / Knowledge / Memory | PARTIAL | 7 个内置 Skill、用户 Skill ZIP 导入/版本资源持久化/项目绑定/审批与 Profile allowlist、Planner 按需加载已接入；导入脚本不自动执行。Memory 有项目记录/候选审核/版本/生命周期/关系边及审计；自动过期、冲突/重复合并、全局 Memory 与完整图检索仍待完成 |
 | P10 | Policy Engine | PARTIAL | 拒绝优先 R0/R1/R2/R3 决策、R1 门禁及 Executor 数据库最后授权核验已接入；全工具面绕过测试仍待完成 |
 | P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；项目级 Runtime Run 列表 API 复用项目读取权限并由 PG18 集成测试覆盖；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
 | P12 | Docker / Kali / Executor | PARTIAL | 独立 Go Executor、Unix Socket、只读 DB 授权复核、DNS 固定 IPv4 和单一固定 Nmap Profile 已实现；真实 Docker/Kali 部署 E2E 未完成 |
@@ -44,7 +44,7 @@
 2. 真实 Digest 固定 Kali 镜像、Docker Daemon 网络/代理/资源限制/停止/清理尚未在用户部署环境验证。
 3. 真实模型供应商和长流程模型路由、预算、超时/重试/错误回退尚未完成用户环境 E2E。
 4. Agent-to-Agent Parent/Child/Peer 委派、消息信任级别、循环检测、深度预算、取消/暂停/Checkpoint/Recovery 已有核心实现；多代恢复、并发压力和长时故障恢复验收仍未完成。
-5. 用户 Skill ZIP 导入、审核、版本管理、启停、隔离执行及完整 Memory 生命周期尚未完成。
+5. 用户 Skill ZIP 导入、版本资源存储、审核、启停和 Agent 按需读取已接入；脚本隔离执行仍未实现。Memory 项目级关系与生命周期已有基础，自动过期、冲突/重复合并、全局 Memory 和完整图检索仍未完成。
 6. 报告 V1.0 范围仅为 Markdown/HTML；两种格式的生成、快照、哈希和受控下载已由 PG18 集成测试验证；取消/重试和浏览器 E2E 尚未完成。
 7. 浏览器登录、三栏工作台、SSE 实时事件、断线续传、窄屏布局和全流程 E2E 尚未完成。
 8. 目标 Linux 的安装/升级/服务故障恢复、最终安全审计与真实 Docker/Kali E2E 尚未完成。
