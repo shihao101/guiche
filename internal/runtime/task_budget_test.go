@@ -1,6 +1,9 @@
 package runtime
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestExecutionBudgetFromProfileAppliesConfiguredValues(t *testing.T) {
 	t.Parallel()
@@ -68,5 +71,45 @@ func TestMergeRunBudgetsUsesOperatorConfiguration(t *testing.T) {
 		map[string]int64{"MODEL_CALLS": 500, "AGENT_DEPTH": 6})
 	if got["MODEL_CALLS"] != 500 || got["AGENT_DEPTH"] != 6 {
 		t.Fatalf("merged Run budgets = %#v", got)
+	}
+}
+
+func TestAgentPromptEvidenceCompactionUsesConfiguredBudgets(t *testing.T) {
+	results := []agentToolResult{
+		{CapabilityKey: "web.probe", Output: json.RawMessage(`{"item":1}`)},
+		{CapabilityKey: "AGENT_DELEGATION", Output: json.RawMessage(`{"delegation":1,"evidence":"first"}`)},
+		{CapabilityKey: "AGENT_DELEGATION", Output: json.RawMessage(`{"delegation":2,"evidence":"second"}`)},
+	}
+	limits := map[string]int64{"max_tool_calls": 2, "max_output_bytes": 16}
+	compacted := compactAgentToolResults(results, limits)
+	if len(compacted) != 2 || compacted[0].CapabilityKey != "AGENT_DELEGATION" {
+		t.Fatalf("tool results were not retained according to configured count budget: %+v", compacted)
+	}
+	var marker map[string]any
+	if err := json.Unmarshal(compacted[0].Output, &marker); err != nil || marker["truncated"] != true {
+		t.Fatalf("tool output was not compacted according to configured byte budget: output=%s error=%v", compacted[0].Output, err)
+	}
+	delegations := compactAgentDelegationResults(results, limits)
+	if len(delegations) != 2 {
+		t.Fatalf("delegation outcomes count=%d; want configured maximum 2", len(delegations))
+	}
+	if err := json.Unmarshal(delegations[0].Output, &marker); err != nil || marker["truncated"] != true {
+		t.Fatalf("delegation evidence was not compacted according to configured byte budget: output=%s error=%v", delegations[0].Output, err)
+	}
+}
+
+func TestAgentPromptEvidenceCompactionDoesNotApplyHiddenDefaults(t *testing.T) {
+	results := make([]agentToolResult, 20)
+	for i := range results {
+		results[i] = agentToolResult{CapabilityKey: "web.probe", Output: json.RawMessage(`{"evidence":"preserve"}`)}
+	}
+	compacted := compactAgentToolResults(results, nil)
+	if len(compacted) != len(results) {
+		t.Fatalf("unconfigured compaction dropped results: got=%d want=%d", len(compacted), len(results))
+	}
+	for i := range compacted {
+		if string(compacted[i].Output) != string(results[i].Output) {
+			t.Fatalf("unconfigured compaction changed result %d: %s", i, compacted[i].Output)
+		}
 	}
 }
