@@ -227,10 +227,4 @@ func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 	}
 }
 
-func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
-	input := validExecutionInput()
-	input.TaskID = "not-a-uuid"
-	if !errors.Is(validateExecutionRequest(input), ErrInvalidExecution) {
-		t.Fatal("invalid task id must be rejected")
-	}
-}
+
