@@ -18,8 +18,8 @@ func TestLoadFromLookupDefaults(t *testing.T) {
 	if cfg.ShutdownTimeout != 20*time.Second {
 		t.Fatalf("ShutdownTimeout = %s, want 20s", cfg.ShutdownTimeout)
 	}
-	if cfg.AgentBudgetDefaults["max_iterations"] != 4 || cfg.AgentBudgetDefaults["max_tool_calls"] != 12 {
-		t.Fatalf("AgentBudgetDefaults = %#v, want shipped defaults", cfg.AgentBudgetDefaults)
+	if len(cfg.AgentBudgetDefaults) != 0 || len(cfg.RuntimeBudgetDefaults) != 0 {
+		t.Fatalf("resource budgets must be unlimited unless explicitly configured: agent=%#v runtime=%#v", cfg.AgentBudgetDefaults, cfg.RuntimeBudgetDefaults)
 	}
 }
 
@@ -83,6 +83,24 @@ func TestLoadFromLookupAllowsAgentBudgetOverrides(t *testing.T) {
 		cfg.AgentBudgetDefaults["max_plan_output_tokens"] != 8000 ||
 		cfg.AgentBudgetDefaults["max_analysis_output_tokens"] != 10000 {
 		t.Fatalf("Agent budget overrides not applied: %#v", cfg.AgentBudgetDefaults)
+	}
+}
+
+
+func TestLoadFromLookupAllowsZeroToDisableResourceBudgets(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"GQ_AGENT_MAX_ITERATIONS": "0",
+		"GQ_AGENT_MAX_TOOL_CALLS": "0",
+		"GQ_RUNTIME_MAX_AGENT_DEPTH": "0",
+		"GQ_RUNTIME_MAX_CONCURRENCY": "0",
+	}))
+	if err != nil {
+		t.Fatalf("zero budget should disable the configured limit: %v", err)
+	}
+	if cfg.AgentBudgetDefaults["max_iterations"] != 0 || cfg.AgentBudgetDefaults["max_tool_calls"] != 0 ||
+		cfg.RuntimeBudgetDefaults["AGENT_DEPTH"] != 0 || cfg.RuntimeBudgetDefaults["CONCURRENCY"] != 0 {
+		t.Fatalf("zero budget values were not preserved: agent=%#v runtime=%#v", cfg.AgentBudgetDefaults, cfg.RuntimeBudgetDefaults)
 	}
 }
 
