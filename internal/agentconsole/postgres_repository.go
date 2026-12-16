@@ -269,7 +269,8 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 			WHERE conversation_id = $1
 			  AND status IN (
 				'RECEIVED', 'UNDERSTANDING', 'PLANNING',
-				'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED'
+				'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED',
+				'WAITING_FOR_USER'
 			  )
 		)
 	`, input.ConversationID).Scan(&active); err != nil {
