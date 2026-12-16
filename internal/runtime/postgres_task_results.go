@@ -184,7 +184,37 @@ func persistTaskAgentResults(
 			)
 			ON CONFLICT (engagement_id, fingerprint)
 			WHERE engagement_id IS NOT NULL AND status <> 'DUPLICATE'
-			DO UPDATE SET updated_at = NOW()
+			DO UPDATE SET
+				status = CASE
+					WHEN findings.status IN ('DUPLICATE', 'ACCEPTED_RISK', 'CONFIRMED') THEN findings.status
+					WHEN EXCLUDED.status = 'CANDIDATE' THEN findings.status
+					ELSE EXCLUDED.status
+				END,
+				severity = CASE
+					WHEN findings.status IN ('DUPLICATE', 'ACCEPTED_RISK', 'CONFIRMED') OR EXCLUDED.status = 'CANDIDATE' THEN findings.severity
+					ELSE EXCLUDED.severity
+				END,
+				confidence = CASE
+					WHEN findings.status IN ('DUPLICATE', 'ACCEPTED_RISK', 'CONFIRMED') OR EXCLUDED.status = 'CANDIDATE' THEN findings.confidence
+					ELSE EXCLUDED.confidence
+				END,
+				reasoning = CASE
+					WHEN findings.status IN ('DUPLICATE', 'ACCEPTED_RISK', 'CONFIRMED') OR EXCLUDED.status = 'CANDIDATE' THEN findings.reasoning
+					ELSE EXCLUDED.reasoning
+				END,
+				judge_model_id = CASE
+					WHEN findings.status IN ('DUPLICATE', 'ACCEPTED_RISK', 'CONFIRMED') OR EXCLUDED.status = 'CANDIDATE' THEN findings.judge_model_id
+					ELSE EXCLUDED.judge_model_id
+				END,
+				judge_prompt_version = CASE
+					WHEN findings.status IN ('DUPLICATE', 'ACCEPTED_RISK', 'CONFIRMED') OR EXCLUDED.status = 'CANDIDATE' THEN findings.judge_prompt_version
+					ELSE EXCLUDED.judge_prompt_version
+				END,
+				reviewed_at = CASE
+					WHEN findings.status IN ('DUPLICATE', 'ACCEPTED_RISK', 'CONFIRMED') OR EXCLUDED.status = 'CANDIDATE' THEN findings.reviewed_at
+					ELSE EXCLUDED.reviewed_at
+				END,
+				updated_at = NOW()
 			RETURNING id::text
 		`, findingID, lease.ProjectID, lease.EngagementID,
 			candidate.Title, candidate.Description, taskDomain, candidate.Category,
