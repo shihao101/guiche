@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
 
-const maxCloudProbeResponseBytes = 64 << 10
 
 type CloudPublicResourceProbeHandler struct {
 	clientFactory func(string) (*http.Client, error)
@@ -78,13 +76,9 @@ func (h *CloudPublicResourceProbeHandler) Execute(ctx context.Context, request R
 	}
 	defer response.Body.Close()
 
-	body, readErr := io.ReadAll(io.LimitReader(response.Body, maxCloudProbeResponseBytes+1))
+	body, truncated, readErr := readToolResponseBody(response.Body, request.MaxOutputBytes)
 	if readErr != nil {
-		return nil, errors.New("could not read bounded cloud resource response")
-	}
-	truncated := len(body) > maxCloudProbeResponseBytes
-	if truncated {
-		body = body[:maxCloudProbeResponseBytes]
+		return nil, errors.New("could not read cloud resource response")
 	}
 	hash := sha256.Sum256(body)
 	headers := make(map[string]string)
