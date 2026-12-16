@@ -13,6 +13,7 @@ function timeLabel(value: string): string {
 function eventLabel(value: string): string {
   const labels: Record<string, string> = {
     RUNTIME_RUN_CREATED: "AI Runtime 已创建",
+    RUNTIME_RUN_CANCELLED: "Runtime Run 已由用户取消",
     AGENT_RUN_STARTED: "Agent 开始执行",
     AGENT_TASK_COMPLETED: "Agent Task 已完成",
     AGENT_TASK_FAILED: "Agent Task 执行失败",
