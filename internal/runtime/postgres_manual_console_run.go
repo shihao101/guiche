@@ -147,7 +147,7 @@ func (r *PostgresRepository) StartManualConsoleRun(
 	if err != nil {
 		return RuntimeRun{}, err
 	}
-	budgets := defaultRunBudgets()
+	budgets := mergeRunBudgets(defaultRunBudgets(), r.defaultRunBudget)
 	budgetPolicy, err := json.Marshal(budgets)
 	if err != nil {
 		return RuntimeRun{}, fmt.Errorf("encode Manual Console Run budgets: %w", err)
