@@ -647,3 +647,13 @@
 - [x] Retain only bounded metadata, response hash and resource structure counts; omit contact values, robots path values and sitemap URLs.
 - [x] Add reversible Migration 000045, Tool Registry registration, Skill allowlist, PostgreSQL registration assertion and handler tests.
 - [ ] Verify Go, PostgreSQL 18 and real API/browser Actions on latest HEAD; local builds/tests were not run by request.
+
+## 2026-12-16 追加研发记录：API 单端点动态观察与 Android Manifest 语义解析
+
+- [x] 增加 `api.safe_endpoint_probe`，单次无凭据 HTTPS GET，目标必须是 Task 内的精确 API_ENDPOINT 且由 Tool Gateway 校验 Task target 与 INCLUDE/EXCLUDE 授权 Scope。
+- [x] 限制无认证、无 Cookie、无查询参数、无请求体、无自定义方法、无重定向、无路由枚举；响应只保存有界元数据、JSON 顶层键和哈希，不保存敏感响应值。
+- [x] 新增 Tool / Tool Version / Capability / Agent Profile Skill 绑定 Migration 000044 及 Down Migration。
+- [x] 新增 API Safe Endpoint Probe Skill 与单元测试；PG18 集成测试覆盖 Capability、Profile allowlist 和 Tool Mapping。
+- [x] APK Binary XML Manifest 解码与权限/组件语义检查；新增 Android binary parser 依赖锁定。
+- [ ] 最新 Go、Python、PostgreSQL 18、Web + 真实 API Browser E2E 仍以 Run #49681101191 为准；上一轮 Web 启动失败的 go.sum 缺项已修复，禁止将尚未完成的 Run 标记为通过。
+- [ ] API 动态验证仍限单端点、单次匿名 GET；认证态、授权矩阵、业务流程和参数级验证需独立能力与显式授权设计，不能由本能力冒充完成。
