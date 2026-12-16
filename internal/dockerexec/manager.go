@@ -316,7 +316,12 @@ func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
 func effectiveExecutionTimeout(configured time.Duration, requestedSeconds int64) time.Duration {
 	requested := time.Duration(0)
 	if requestedSeconds > 0 {
-		requested = time.Duration(requestedSeconds) * time.Second
+		maxSeconds := int64((1<<63 - 1) / int64(time.Second))
+		if requestedSeconds > maxSeconds {
+			requested = time.Duration(1<<63 - 1)
+		} else {
+			requested = time.Duration(requestedSeconds) * time.Second
+		}
 	}
 	if configured <= 0 { return requested }
 	if requested <= 0 || configured < requested { return configured }
