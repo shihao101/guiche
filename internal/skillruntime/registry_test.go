@@ -11,8 +11,8 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	if len(registry.Names()) != 13 {
-		t.Fatalf("loaded %d Skills, want 13: %#v", len(registry.Names()), registry.Names())
+	if len(registry.Names()) != 14 {
+		t.Fatalf("loaded %d Skills, want 14: %#v", len(registry.Names()), registry.Names())
 	}
 	context, err := registry.LoadForAgent(
 		[]string{"web-passive-surface-review", "evidence-analysis"},
@@ -72,6 +72,28 @@ func TestAPISafeEndpointProbeSkillDefinesAISelectedReadOnlyMethods(t *testing.T)
 	)
 	if err != nil { t.Fatal(err) }
 	if withoutCapability != "" { t.Fatal("API probe Skill must not load without its capability") }
+}
+
+
+func TestLLMSafeEndpointProbeSkillDefinesAISelectedReadOnlyMethods(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil { t.Fatal(err) }
+	guidance, err := registry.LoadForAgent(
+		[]string{"llm-safe-endpoint-probe"},
+		"LLM",
+		[]string{"llm.safe_endpoint_probe"},
+	)
+	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
+	for _, phrase := range []string{"GET, HEAD or OPTIONS", "LLM_ENDPOINT", "No credentials", "does not send prompts", "not a mandatory workflow"} {
+		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
+			t.Errorf("LLM endpoint probe Skill missing %q", phrase)
+		}
+	}
+	withoutCapability, err := registry.LoadForAgent(
+		[]string{"llm-safe-endpoint-probe"}, "LLM", []string{"llm.application_surface_review"},
+	)
+	if err != nil { t.Fatal(err) }
+	if withoutCapability != "" { t.Fatal("LLM probe Skill must not load without its exact capability") }
 }
 
 func TestWebTCPFingerprintSkillProvidesAISelectedParameterGuidance(t *testing.T) {
