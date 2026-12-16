@@ -75,14 +75,20 @@ func TestCancelDelegatedAgentsAfterParentCancellationUsesBoundedCleanup(t *testi
 
 func TestAgentMessageIdempotencyKeyIncludesDelegationScope(t *testing.T) {
 	content := []byte(`{"finding":"same-observation"}`)
-	first := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, content)
-	retry := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, content)
-	otherDelegation := agentMessageIdempotencyKey("parent", "child", "delegation-b", AgentMessageEvidenceReference, content)
+	trust := []byte(`{"claims":"UNVERIFIED"}`)
+	first := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, "agent_message_v1", content, trust)
+	retry := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, "agent_message_v1", content, trust)
+	otherDelegation := agentMessageIdempotencyKey("parent", "child", "delegation-b", AgentMessageEvidenceReference, "agent_message_v1", content, trust)
+	otherSchema := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, "agent_message_v2", content, trust)
+	otherTrust := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, "agent_message_v1", content, []byte(`{"claims":"VERIFIED"}`))
 	if first != retry {
 		t.Fatal("same logical message must have a stable idempotency key")
 	}
 	if first == otherDelegation {
 		t.Fatal("identical payloads in different delegations must not collide")
+	}
+	if first == otherSchema || first == otherTrust {
+		t.Fatal("different message schemas or trust classifications must not collide")
 	}
 }
 

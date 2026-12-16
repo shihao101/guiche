@@ -307,7 +307,8 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 		idempotencyKey := call.IdempotencyKey
 		if idempotencyKey == "" {
 			idempotencyKey = agentMessageIdempotencyKey(
-				lease.AgentRunID, call.ReceiverAgentRunID, call.DelegationID, call.MessageType, content,
+				lease.AgentRunID, call.ReceiverAgentRunID, call.DelegationID,
+				call.MessageType, contentSchema, content, trustJSON,
 			)
 		}
 		contentSchema := call.ContentSchema
@@ -332,11 +333,12 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 }
 
 
-func agentMessageIdempotencyKey(senderAgentRunID, receiverAgentRunID, delegationID string, messageType AgentMessageType, content []byte) string {
-	// Include the delegation scope: identical message bodies sent to the same
-	// specialist for different delegated objectives are distinct operations.
+func agentMessageIdempotencyKey(senderAgentRunID, receiverAgentRunID, delegationID string, messageType AgentMessageType, contentSchema string, content, trustClassification []byte) string {
+	// Match the persisted same-payload contract. Identical message bodies with
+	// a different delegation, schema or trust classification are distinct.
 	sum := sha256.Sum256([]byte(strings.Join([]string{
-		senderAgentRunID, receiverAgentRunID, delegationID, string(messageType), string(content),
+		senderAgentRunID, receiverAgentRunID, delegationID, string(messageType),
+		contentSchema, string(content), string(trustClassification),
 	}, "\x00")))
 	return "agent-msg-" + hex.EncodeToString(sum[:])
 }
