@@ -53,7 +53,7 @@ func (r *PostgresRepository) Retrieve(ctx context.Context, input SearchInput) ([
 		  CASE trust_level WHEN 'T1' THEN 1 WHEN 'T2' THEN 2 WHEN 'T3' THEN 3
 		                   WHEN 'T4' THEN 4 ELSE 5 END,
 		  updated_at DESC
-		LIMIT $7
+		LIMIT NULLIF($7, 0)
 	`, input.UserID, input.ProjectID, input.RuntimeRunID, input.TaskID, input.RuntimeTurnID,
 		input.Query, input.Limit)
 	if err != nil {
