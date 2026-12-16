@@ -29,6 +29,7 @@ type Config struct {
 	IdleTimeout         time.Duration
 	ShutdownTimeout     time.Duration
 	AgentBudgetDefaults map[string]int64
+	RuntimeBudgetDefaults map[string]int64
 }
 
 type lookupEnv func(string) (string, bool)
@@ -70,6 +71,12 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 			"max_output_bytes": 8 << 20, "max_cpu_millis": 120000,
 			"max_memory_bytes": 536870912, "max_disk_bytes": 104857600,
 		},
+		RuntimeBudgetDefaults: map[string]int64{
+			"TOTAL_RUNTIME_SECONDS": 14400, "MODEL_CALLS": 100, "MODEL_TOKENS": 200000,
+			"TOOL_CALLS": 80, "AGENT_COUNT": 12, "AGENT_DEPTH": 2,
+			"REPLAN_COUNT": 3, "RETRY_COUNT": 5, "CONCURRENCY": 3,
+			"OUTPUT_BYTES": 52428800,
+		},
 	}
 
 	budgetSettings := map[string]string{
@@ -96,6 +103,28 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		}
 	}
 
+
+	 runtimeBudgetSettings := map[string]string{
+		"TOTAL_RUNTIME_SECONDS": "GQ_RUNTIME_MAX_TOTAL_SECONDS",
+		"MODEL_CALLS": "GQ_RUNTIME_MAX_MODEL_CALLS",
+		"MODEL_TOKENS": "GQ_RUNTIME_MAX_MODEL_TOKENS",
+		"TOOL_CALLS": "GQ_RUNTIME_MAX_TOOL_CALLS",
+		"AGENT_COUNT": "GQ_RUNTIME_MAX_AGENT_COUNT",
+		"AGENT_DEPTH": "GQ_RUNTIME_MAX_AGENT_DEPTH",
+		"REPLAN_COUNT": "GQ_RUNTIME_MAX_REPLAN_COUNT",
+		"RETRY_COUNT": "GQ_RUNTIME_MAX_RETRY_COUNT",
+		"CONCURRENCY": "GQ_RUNTIME_MAX_CONCURRENCY",
+		"OUTPUT_BYTES": "GQ_RUNTIME_MAX_OUTPUT_BYTES",
+	}
+	for key, envName := range runtimeBudgetSettings {
+		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
+			value, parseErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+			if parseErr != nil || value < 1 {
+				return Config{}, fmt.Errorf("%s must be a positive integer", envName)
+			}
+			cfg.RuntimeBudgetDefaults[key] = value
+		}
+	}
 	var err error
 	if cfg.ReadHeaderTimeout, err = durationOr(lookup, "GQ_READ_HEADER_TIMEOUT", cfg.ReadHeaderTimeout); err != nil {
 		return Config{}, err
