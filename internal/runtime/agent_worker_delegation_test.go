@@ -337,3 +337,24 @@ func TestAgentDecisionAndToolLimitsRespectExplicitZeroBudgets(t *testing.T) {
 		t.Fatalf("tool-call limit = %d, want zero", got)
 	}
 }
+
+func TestAgentPostDelegationReviewRequiresRemainingModelBudget(t *testing.T) {
+	cases := []struct {
+		name string
+		limits map[string]int64
+		completedRounds int
+		want bool
+	}{
+		{name:"two model calls leave no review slot",limits:map[string]int64{"max_model_calls":2},completedRounds:1,want:false},
+		{name:"three model calls leave review and analysis",limits:map[string]int64{"max_model_calls":3},completedRounds:1,want:true},
+		{name:"review after two rounds with four calls",limits:map[string]int64{"max_model_calls":4},completedRounds:2,want:true},
+		{name:"no slot after two rounds with three calls",limits:map[string]int64{"max_model_calls":3},completedRounds:2,want:false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name,func(t *testing.T){
+			if got:=agentHasPostDelegationReviewBudget(tc.limits,tc.completedRounds);got!=tc.want{
+				t.Fatalf("agentHasPostDelegationReviewBudget()=%v,want %v",got,tc.want)
+			}
+		})
+	}
+}
