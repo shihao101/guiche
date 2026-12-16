@@ -925,8 +925,8 @@ func agentDecisionRoundLimit(limits map[string]int64) int {
 	if limit <= 0 {
 		limit = 1
 	}
-	if limit > 4 {
-		limit = 4
+	if limit > 12 {
+		limit = 12
 	}
 	// Reserve one model call for Evidence Analysis and, when the budget permits,
 	// one additional call for the post-delegation AI review.
