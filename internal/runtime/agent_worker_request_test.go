@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -27,6 +28,17 @@ func TestBuildAgentPlanRequestIncludesExecutingProfileIdentity(t *testing.T) {
 	}
 	if len(request.Messages) < 2 {
 		t.Fatalf("Agent plan request messages=%d, want system and user messages", len(request.Messages))
+	}
+	systemPrompt := request.Messages[0].Content
+	for _, want := range []string{
+		"decision_round_limit of 0 means no configured iteration ceiling",
+		"Delegation proposed_budget is optional",
+		"Do not invent resource ceilings",
+		"proposed_budget?:object",
+	} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("Agent decision system prompt is missing budget/round guidance %q", want)
+		}
 	}
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(request.Messages[len(request.Messages)-1].Content), &payload); err != nil {
