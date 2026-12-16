@@ -576,10 +576,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		// to re-evaluate the updated Evidence before selecting another call.
 		discardedCalls := retainFirstAgentCapabilityCall(&plan)
 		if discardedCalls > 0 {
-			blocked = appendUnique(blocked, fmt.Sprintf(
-				"AI proposed %d additional direct Capability calls in one decision; they were deferred so the next AI decision can use fresh Evidence.",
-				discardedCalls,
-			))
+			w.logger.InfoContext(ctx, "deferred additional Agent Capability calls until fresh Evidence is reviewed",
+				"agent_run_id", lease.AgentRunID, "deferred_count", discardedCalls)
 		}
 		blocked = appendUnique(blocked, w.sendAgentMessages(ctx, lease, taskContext, plan.MessagesToSend)...)
 		blocked = appendUnique(blocked, plan.BlockedReasons...)
