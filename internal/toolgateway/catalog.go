@@ -19,6 +19,7 @@ type CapabilityCatalogItem struct {
 	ToolCategory string `json:"tool_category,omitempty"`
 	ToolVersion string `json:"tool_version,omitempty"`
 	HandlerAvailable bool `json:"handler_available"`
+	ExecutionMode string `json:"execution_mode"`
 	AgentGuidance string `json:"agent_guidance"`
 }
 
@@ -53,6 +54,7 @@ func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalo
 			return nil,fmt.Errorf("scan capability catalog: %w",err)
 		}
 		if item.ToolKey!="" { _,item.HandlerAvailable=s.registry.Get(item.ToolKey) }
+		item.ExecutionMode = capabilityExecutionMode(item.CapabilityKey)
 		item.AgentGuidance = buildAgentGuidance(item)
 		items=append(items,item)
 	}
@@ -74,6 +76,9 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 		parts = append(parts, "Implementation: no active tool version is mapped.")
 	}
 	parts = append(parts, fmt.Sprintf("Effect class: %s; risk class: %s.", item.EffectClass, item.RiskClass))
+	if item.ExecutionMode == "STATIC_EVIDENCE_REVIEW" {
+		parts = append(parts, "Execution mode: static review of evidence already attached to this project. This capability does not contact a live target, cloud control plane, mobile device, mini-program runtime or LLM endpoint; do not report runtime testing as performed.")
+	}
 	if !item.Enabled {
 		parts = append(parts, "Availability: capability is disabled; do not request execution.")
 	} else if item.ToolKey == "" {
@@ -87,4 +92,17 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 		"Decision guidance: independently decide whether this capability is relevant to the current target and unanswered assessment questions. Do not follow a fixed scan sequence or invoke it merely because it is listed.",
 		"Before requesting execution, derive parameters from the current task, authorized target scope and available evidence. After execution, inspect the returned evidence and decide the next action; tool output alone is not a vulnerability verdict.")
 	return strings.Join(parts, " ")
+}
+
+// capabilityExecutionMode describes what the registered handler actually does.
+// Unknown capabilities remain explicitly unspecified rather than being advertised
+// as live testing based on their domain label alone.
+func capabilityExecutionMode(capabilityKey string) string {
+	switch capabilityKey {
+	case "api.schema_review", "cloud.configuration_review", "mobile.app_structure_review",
+		"mini_program.surface_review", "llm.application_surface_review":
+		return "STATIC_EVIDENCE_REVIEW"
+	default:
+		return "UNSPECIFIED"
+	}
 }
