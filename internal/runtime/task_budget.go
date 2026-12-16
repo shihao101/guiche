@@ -46,3 +46,15 @@ func executionBudgetFromProfile(defaults map[string]int64) AgentExecutionBudget 
 	}
 	return budget
 }
+
+func mergeAgentBudgetDefaults(profileDefaults, configuredDefaults map[string]int64) map[string]int64 {
+	merged := make(map[string]int64, len(profileDefaults)+len(configuredDefaults))
+	for key, value := range profileDefaults {
+		merged[key] = value
+	}
+	// Operator configuration is authoritative for global Agent budget defaults.
+	for key, value := range configuredDefaults {
+		merged[key] = value
+	}
+	return merged
+}
