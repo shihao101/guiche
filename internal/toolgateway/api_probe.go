@@ -83,7 +83,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	var object map[string]json.RawMessage
 	if json.Unmarshal(body, &object) == nil {
 		for key := range object {
-			topLevelKeys = append(topLevelKeys, safeExcerpt(key, 128))
+			topLevelKeys = append(topLevelKeys, safeExcerpt(key, 127))
 		}
 		sort.Strings(topLevelKeys)
 	}
