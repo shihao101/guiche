@@ -388,3 +388,25 @@ func TestAPIJSONShapeBoundsUntrustedStructure(t *testing.T) {
 		t.Fatalf("deep JSON did not record depth limit: %#v", deepShape[len(deepShape)-1])
 	}
 }
+
+
+func TestAPIJSONTopLevelKeysAreBoundedAndDeterministic(t *testing.T) {
+	fields := make([]string, 100)
+	for index := range fields {
+		fields[index] = fmt.Sprintf("%q:%d", fmt.Sprintf("field_%03d", index), index)
+	}
+	body := []byte("{" + strings.Join(fields, ",") + "}")
+	first := apiJSONTopLevelKeys(body)
+	second := apiJSONTopLevelKeys(body)
+	if len(first) != apiJSONShapeMaxKeys {
+		t.Fatalf("top-level keys=%d, want %d", len(first), apiJSONShapeMaxKeys)
+	}
+	for index := range first {
+		if first[index] != second[index] {
+			t.Fatalf("key inventory is not deterministic at %d: %q != %q", index, first[index], second[index])
+		}
+		if index > 0 && first[index-1] >= first[index] {
+			t.Fatalf("key inventory is not sorted: %#v", first)
+		}
+	}
+}
