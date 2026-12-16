@@ -487,7 +487,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			if inboxErr != nil {
 				blocked = appendUnique(blocked, "Agent inbox could not be read: "+safeSummary(inboxErr.Error()))
 				taskContext.InboxMessages = nil
-				leasedInboxMessages = nil
+				// receiveAgentMessages returns any earlier lineage claims on a
+				// later-lineage error so deferred cleanup can retry a failed NACK.
+				leasedInboxMessages = append(leasedInboxMessages, inbox...)
 			} else {
 				taskContext.InboxMessages = inbox
 				leasedInboxMessages = append(leasedInboxMessages, inbox...)
