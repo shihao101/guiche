@@ -17,7 +17,6 @@ import (
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
 
-const maxWellKnownResponseBytes = 128 << 10
 
 type WebWellKnownResourceHandler struct {
 	clientFactory func(string) (*http.Client, error)
@@ -76,13 +75,9 @@ func (h *WebWellKnownResourceHandler) Execute(ctx context.Context, request Reque
 		return nil, err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxWellKnownResponseBytes+1))
+	body, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
 	if err != nil {
-		return nil, errors.New("could not read bounded well-known resource response")
-	}
-	truncated := len(body) > maxWellKnownResponseBytes
-	if truncated {
-		body = body[:maxWellKnownResponseBytes]
+		return nil, errors.New("could not read well-known resource response")
 	}
 	hash := sha256.Sum256(body)
 	headers := make(map[string]string)
