@@ -208,7 +208,7 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		FROM agent_messages
 		WHERE project_id=$1 AND runtime_run_id=$2
 		  AND receiver_agent_run_id IN (SELECT id FROM lineage)
-		  AND expires_at > NOW() AND attempts < max_attempts
+		  AND expires_at > NOW() AND (max_attempts <= 0 OR attempts < max_attempts)
 		  AND (status='PENDING' OR (status='PROCESSING' AND lease_until <= NOW()))
 		ORDER BY created_at,id
 		LIMIT $4
@@ -274,7 +274,7 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 			last_error_summary='Message exceeded its delivery attempt limit.'
 		WHERE project_id=$1 AND runtime_run_id=$2
 		  AND receiver_agent_run_id IN (SELECT id FROM lineage)
-		  AND status IN ('PENDING','PROCESSING') AND attempts >= max_attempts
+		  AND status IN ('PENDING','PROCESSING') AND max_attempts > 0 AND attempts >= max_attempts
 		  AND expires_at > NOW()
 		  AND (status='PENDING' OR lease_until <= NOW())
 	`, projectID, runtimeRunID, receiverAgentRunID); err != nil {
@@ -317,9 +317,9 @@ func (r *PostgresRepository) NackAgentMessage(ctx context.Context, projectID, ru
 	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || messageID == "" || workerID == "" || leaseGeneration <= 0 || strings.TrimSpace(errorCode) == "" || len(errorCode) > 120 || len(errorSummary) > 1200 { return ErrAgentCollaborationInvalid }
 	command, err := r.pool.Exec(ctx, `
 		UPDATE agent_messages
-		SET status=CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PROCESSING' END,
+		SET status=CASE WHEN max_attempts > 0 AND attempts >= max_attempts THEN 'FAILED' ELSE 'PROCESSING' END,
 		    lease_owner=NULL,
-		    lease_until=CASE WHEN attempts >= max_attempts THEN NULL
+		    lease_until=CASE WHEN max_attempts > 0 AND attempts >= max_attempts THEN NULL
 		      ELSE NOW() + make_interval(secs => LEAST(900, 5 * power(2, GREATEST(0, attempts-1)))::int) END,
 		    last_error_code=$7,last_error_summary=$8
 		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND receiver_agent_run_id=$4
