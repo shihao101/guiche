@@ -11,8 +11,8 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	if len(registry.Names()) != 12 {
-		t.Fatalf("loaded %d Skills, want 12: %#v", len(registry.Names()), registry.Names())
+	if len(registry.Names()) != 13 {
+		t.Fatalf("loaded %d Skills, want 13: %#v", len(registry.Names()), registry.Names())
 	}
 	context, err := registry.LoadForAgent(
 		[]string{"web-passive-surface-review", "evidence-analysis"},
@@ -212,4 +212,23 @@ func TestCloudPublicResourceSkillIsBoundToItsCapability(t *testing.T) {
 	)
 	if err != nil { t.Fatal(err) }
 	if withoutCapability != "" { t.Fatal("Cloud live Skill loaded without its exact capability") }
+}
+
+func TestWebSafeEndpointProbeSkillIsBoundToItsCapability(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil { t.Fatal(err) }
+	guidance, err := registry.LoadForAgent(
+		[]string{"web-safe-endpoint-probe"}, "WEB", []string{"web.safe_endpoint_probe"},
+	)
+	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
+	for _, phrase := range []string{"GET, HEAD or OPTIONS", "one exact HTTPS WEB_ENDPOINT", "No credentials", "No redirects", "not as a vulnerability verdict"} {
+		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
+			t.Errorf("Web endpoint Skill missing %q", phrase)
+		}
+	}
+	withoutCapability, err := registry.LoadForAgent(
+		[]string{"web-safe-endpoint-probe"}, "WEB", []string{"web.passive_surface_review"},
+	)
+	if err != nil { t.Fatal(err) }
+	if withoutCapability != "" { t.Fatal("Web endpoint Skill must not load without its exact capability") }
 }
