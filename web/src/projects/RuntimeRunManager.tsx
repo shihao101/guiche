@@ -30,7 +30,7 @@ function runBudgetSummary(run:RuntimeRun):string[] {
     if(typeof maximum!=="number")return [];
     const used=typeof usage[key]==="number"?usage[key]:0;
     const unit=key==="TOTAL_RUNTIME_SECONDS"?" 秒":key==="OUTPUT_BYTES"?" B":"";
-    return [`${label} ${used}/${maximum}${unit}`];
+    return [maximum === 0 ? `${label} ${used} · 不限` : `${label} ${used}/${maximum}${unit}`];
   });
 }
 
