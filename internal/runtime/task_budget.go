@@ -8,6 +8,9 @@ type AgentExecutionBudget struct {
 	MaxRetries         int
 	MaxConcurrency     int
 	MaxOutputBytes     int64
+	MaxCPUMillis       int64
+	MaxMemoryBytes     int64
+	MaxDiskBytes       int64
 }
 
 func executionBudgetFromProfile(defaults map[string]int64) AgentExecutionBudget {
@@ -19,6 +22,7 @@ func executionBudgetFromProfile(defaults map[string]int64) AgentExecutionBudget 
 		MaxRetries:         2,
 		MaxConcurrency:     1,
 		MaxOutputBytes:     8 << 20,
+		MaxCPUMillis: 120000, MaxMemoryBytes: 536870912, MaxDiskBytes: 104857600,
 	}
 	if defaults == nil {
 		return budget
@@ -44,6 +48,9 @@ func executionBudgetFromProfile(defaults map[string]int64) AgentExecutionBudget 
 	if value := defaults["max_output_bytes"]; value > 0 {
 		budget.MaxOutputBytes = value
 	}
+	if value := defaults["max_cpu_millis"]; value > 0 { budget.MaxCPUMillis = value }
+	if value := defaults["max_memory_bytes"]; value > 0 { budget.MaxMemoryBytes = value }
+	if value := defaults["max_disk_bytes"]; value > 0 { budget.MaxDiskBytes = value }
 	return budget
 }
 
