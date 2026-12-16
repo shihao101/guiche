@@ -35,4 +35,4 @@ Do not blindly select all ports or the most aggressive timing. Explain why the s
 - Coverage updates only for the exact host and ports actually examined.
 
 ## Execution boundary
-This capability performs TCP connect scanning and optional service/version detection on one explicitly authorized host. It does not accept arbitrary shell commands, executables, Nmap scripts, UDP flags, credential attacks or target expansion. Resource budgets and execution deadlines are operator-configurable; authorization scope and Policy Engine decisions remain mandatory.
+This capability performs TCP connect scanning and optional service/version detection on one explicitly authorized host. No UDP scanning is performed by this capability. It does not accept arbitrary shell commands, executables, Nmap scripts, UDP flags, credential attacks or target expansion. Resource budgets and execution deadlines are operator-configurable; authorization scope and Policy Engine decisions remain mandatory.
