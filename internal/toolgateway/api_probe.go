@@ -138,7 +138,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		},
 		"security_review": inspectWebResponse(response),
 		"limitations": []string{
-			"Exactly one HTTPS GET was sent to the exact API_ENDPOINT reference already included in the Task and active authorization scope.",
+			"Exactly one HTTPS GET, HEAD or OPTIONS request selected by the AI was sent to the exact API_ENDPOINT reference already included in the Task and active authorization scope.",
 			"No credentials, cookies, query parameters, request body, custom method, redirects, route discovery or state-changing requests were used.",
 			"Only response metadata, a bounded body hash, JSON key names and bounded JSON value-type structure are retained; response values and raw body are not included.",
 			"This observation does not establish authenticated authorization behavior or prove an exploitable vulnerability.",
