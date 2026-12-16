@@ -100,9 +100,14 @@ type agentToolResult struct {
 	EvidenceID    string          `json:"evidence_id,omitempty"`
 	Output        json.RawMessage `json:"output,omitempty"`
 	BlockedReason string          `json:"blocked_reason,omitempty"`
-	Fingerprint string            `json:"fingerprint,omitempty"`
-	DelegationID string            `json:"delegation_id,omitempty"`
-	EvidenceIDs []string           `json:"evidence_ids,omitempty"`
+	Fingerprint        string          `json:"fingerprint,omitempty"`
+	DelegationID       string          `json:"delegation_id,omitempty"`
+	ParentDelegationID string          `json:"parent_delegation_id,omitempty"`
+	ParentAgentRunID   string          `json:"parent_agent_run_id,omitempty"`
+	ChildAgentRunID    string          `json:"child_agent_run_id,omitempty"`
+	ChildTaskID        string          `json:"child_task_id,omitempty"`
+	AgentRole          string          `json:"agent_role,omitempty"`
+	EvidenceIDs        []string        `json:"evidence_ids,omitempty"`
 }
 
 func NewAgentTaskWorker(

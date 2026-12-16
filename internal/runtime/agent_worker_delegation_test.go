@@ -164,6 +164,10 @@ func TestAppendDelegationResultPreservesFailureStateAndPartialEvidence(t *testin
 	blocked := make([]string, 0)
 	item := AgentDelegation{
 		ID: "delegation-failed",
+		ParentDelegationID: "parent-delegation",
+		ParentAgentRunID: "parent-agent-run",
+		ChildAgentRunID: "child-agent-run",
+		ChildTaskID: "child-task",
 		ChildRole: "web-specialist",
 		Status: "FAILED",
 		TargetRefs: []string{"target-1"},
@@ -178,6 +182,13 @@ func TestAppendDelegationResultPreservesFailureStateAndPartialEvidence(t *testin
 	}
 	if results[0].Status != "FAILED" {
 		t.Fatalf("delegation status = %q, want FAILED", results[0].Status)
+	}
+	if results[0].ParentDelegationID != "parent-delegation" ||
+		results[0].ParentAgentRunID != "parent-agent-run" ||
+		results[0].ChildAgentRunID != "child-agent-run" ||
+		results[0].ChildTaskID != "child-task" ||
+		results[0].AgentRole != "web-specialist" {
+		t.Fatalf("delegation result lost parent/child hierarchy: %+v", results[0])
 	}
 	wantEvidence := []string{"evidence-partial-1", "evidence-partial-2"}
 	if !reflect.DeepEqual(results[0].EvidenceIDs, wantEvidence) {

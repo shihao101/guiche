@@ -480,6 +480,11 @@ func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, i
 	if item.Status == "COMPLETED" {
 		*toolResults = append(*toolResults, agentToolResult{
 			CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
+			ParentDelegationID: item.ParentDelegationID,
+			ParentAgentRunID: item.ParentAgentRunID,
+			ChildAgentRunID: item.ChildAgentRunID,
+			ChildTaskID: item.ChildTaskID,
+			AgentRole: item.ChildRole,
 			TargetRefs: item.TargetRefs, Status: "COMPLETED", Output: output,
 			EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
 		})
@@ -496,6 +501,11 @@ func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, i
 	// the Task instead of forcing every non-success child to make it PARTIAL.
 	*toolResults = append(*toolResults, agentToolResult{
 		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
+			ParentDelegationID: item.ParentDelegationID,
+			ParentAgentRunID: item.ParentAgentRunID,
+			ChildAgentRunID: item.ChildAgentRunID,
+			ChildTaskID: item.ChildTaskID,
+			AgentRole: item.ChildRole,
 		TargetRefs: item.TargetRefs, Status: item.Status, BlockedReason: reason, Output: output,
 		EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
 	})
