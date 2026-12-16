@@ -34,6 +34,7 @@ type AgentTaskWorker struct {
 	evidenceLimit int
 	knowledgeLimit int
 	memoryLimit int
+	inboxMessageLimit int
 	pollInterval  time.Duration
 	logger        *slog.Logger
 }
@@ -44,6 +45,7 @@ type AgentTaskWorkerConfig struct {
 	EvidenceLimit int
 	KnowledgeLimit int
 	MemoryLimit int
+	InboxMessageLimit int
 	PollInterval time.Duration
 	Logger       *slog.Logger
 }
@@ -132,8 +134,8 @@ func NewAgentTaskWorker(
 	if config.LeaseSeconds < 1 {
 		return nil, errors.New("Agent Task Worker lease must be positive")
 	}
-	if config.EvidenceLimit < 0 || config.KnowledgeLimit < 0 || config.MemoryLimit < 0 {
-		return nil, errors.New("Agent Evidence, Knowledge and Memory limits must be non-negative; zero means unlimited")
+	if config.EvidenceLimit < 0 || config.KnowledgeLimit < 0 || config.MemoryLimit < 0 || config.InboxMessageLimit < 0 {
+		return nil, errors.New("Agent Evidence, Knowledge, Memory and inbox message limits must be non-negative; zero means unlimited")
 	}
 	if config.PollInterval <= 0 {
 		config.PollInterval = time.Second
