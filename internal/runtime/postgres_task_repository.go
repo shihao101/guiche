@@ -785,6 +785,19 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err != nil {
 		return fmt.Errorf("persist Agent findings, coverage and execution lineage: %w", err)
 	}
+	if lease.ControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_EVIDENCE_AND_FINDINGS_PERSISTED", map[string]any{
+				"task_id": lease.TaskID,
+				"agent_run_id": lease.AgentRunID,
+				"evidence_count": len(output.EvidenceIDs),
+				"candidate_finding_count": findingCount,
+				"coverage_update_count": coverageCount,
+				"output_status": output.Status,
+			}); err != nil {
+			return fmt.Errorf("publish Agent Evidence and Finding persistence to Console: %w", err)
+		}
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE tasks
 		SET status = 'COMPLETED', result_summary = $3, completed_at = NOW(), updated_at = NOW()
