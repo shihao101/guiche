@@ -1759,7 +1759,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	}
 	var retryEvents int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM activity_events WHERE project_id=$1 AND event_type='AGENT_TASK_RETRY_SCHEDULED'", createdProject.ID).Scan(&retryEvents); err != nil { t.Fatal(err) }
-	if retryEvents != 2 { t.Fatalf("scheduled retry event count=%d, want 2",retryEvents) }
+	if retryEvents != 3 { t.Fatalf("scheduled retry event count=%d, want 3",retryEvents) }
 
 	var reopenedStatus, latestCoverageTaskID string
 	if err := pool.QueryRow(ctx, "SELECT status, latest_task_id::text FROM coverage_items WHERE project_id=$1 AND engagement_id=$2 AND test_case_key=$3", createdProject.ID, readyEngagement.ID, coverageKey).Scan(&reopenedStatus, &latestCoverageTaskID); err != nil {

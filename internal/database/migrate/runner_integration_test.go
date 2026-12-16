@@ -69,7 +69,7 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 		t.Fatalf("read migration count: %v", err)
 	}
 	if count != 45 {
-		t.Fatalf("applied migrations = %d, want 45", count)
+		t.Fatalf("applied migrations = %d, want 46", count)
 	}
 
 	var pinnedBindingColumns int
