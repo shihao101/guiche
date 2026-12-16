@@ -316,8 +316,9 @@ const server = createServer(async (request, response) => {
       eval_count: 180
     });
   } catch (error) {
-    process.stderr.write("Deterministic Guiche Ollama error: " + String(error) + "\n");
-    return json(response, 500, { error: String(error) });
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(JSON.stringify({ event: "mock_error", message }) + "\n");
+    return json(response, 500, { error: message });
   }
 });
 
