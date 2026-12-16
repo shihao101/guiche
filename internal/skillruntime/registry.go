@@ -396,6 +396,7 @@ func (r *Registry) LoadForProjectAgent(ctx context.Context, projectID string, al
 		skills: make(map[string]Skill, len(r.skills)),
 		managedNames: make(map[string]struct{}, len(r.managedNames)),
 		disabledNames: make(map[string]struct{}, len(r.disabledNames)+len(r.managedNames)),
+		limits: r.limits,
 	}
 	for name, skill := range r.skills {
 		scoped.skills[name] = skill
