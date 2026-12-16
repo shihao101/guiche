@@ -1368,9 +1368,9 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	// end-to-end Agent execution scenario unlimited at Run and Task scope.
 	if _, err := pool.Exec(ctx, `
 		UPDATE runtime_budget_counters SET max_amount=0,updated_at=NOW()
-		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type IN ('CONCURRENCY','TOOL_CALLS')
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type = 'CONCURRENCY'
 	`, run.ID, createdProject.ID); err != nil {
-		t.Fatalf("restore unlimited Runtime concurrency and Tool-call budgets after peer assertion: %v", err)
+		t.Fatalf("restore unlimited Runtime concurrency after peer assertion: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
 		UPDATE task_budgets
@@ -1396,6 +1396,19 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		`, secondAgentLease.TaskID, createdProject.ID).Scan(&taskBudgetState)
 		t.Fatalf("execute LLM-directed Agent, static API tool and Evidence analysis: %v; Run counters=%s; Task budget=%s",
 			err, runBudgetState, taskBudgetState)
+	}
+
+	var toolCallsUsed, toolCallsReserved, toolCallsMaximum int64
+	if err := pool.QueryRow(ctx, `
+		SELECT used_amount, reserved_amount, max_amount
+		FROM runtime_budget_counters
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='TOOL_CALLS'
+	`, run.ID, createdProject.ID).Scan(&toolCallsUsed, &toolCallsReserved, &toolCallsMaximum); err != nil {
+		t.Fatalf("read first-use Tool-call budget counter: %v", err)
+	}
+	if toolCallsUsed != 1 || toolCallsReserved != 0 || toolCallsMaximum != 0 {
+		t.Fatalf("first-use Tool-call counter = used:%d reserved:%d max:%d, want committed one call with zero/unlimited ceiling",
+			toolCallsUsed, toolCallsReserved, toolCallsMaximum)
 	}
 
 	var findingID, findingStatus, judgeModelID, judgePromptVersion string
