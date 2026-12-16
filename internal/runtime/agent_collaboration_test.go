@@ -153,7 +153,7 @@ func TestValidateAgentDelegationProposalAllowsUnconfiguredBudgets(t *testing.T) 
 
 func TestNormalizeAgentDelegationBudgetInheritsOnlyConfiguredParentLimits(t *testing.T) {
 	parent := map[string]int64{"max_iterations": 100, "max_tool_calls": 0}
-	remaining := map[string]int64{"max_iterations": 73, "max_tool_calls": int64(^uint64(0) >> 1)}
+	remaining := map[string]int64{"max_iterations": 73, "max_tool_calls": 0}
 	got, err := normalizeAgentDelegationBudget(map[string]int64{"max_model_calls": 20}, parent, remaining)
 	if err != nil {
 		t.Fatalf("normalize optional budgets: %v", err)
