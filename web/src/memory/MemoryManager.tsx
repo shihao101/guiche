@@ -44,6 +44,22 @@ interface MemoryCandidate {
   created_at: string;
   memory: MemoryRecord;
 }
+interface MemoryRelationship {
+  id:string;
+  project_id:string;
+  source_memory_id:string;
+  source_title:string;
+  target_memory_id:string;
+  target_title:string;
+  relationship_type:string;
+  reason:string;
+  status:string;
+  created_by:string;
+  created_at:string;
+  updated_by?:string;
+  change_reason?:string;
+  updated_at:string;
+}
 interface MemoryResponse {
   data?: { items?: MemoryRecord[]; pending_candidates?: MemoryCandidate[] };
   error?: { message?: string };
@@ -94,6 +110,14 @@ export function MemoryManager() {
   const [busyCandidateID, setBusyCandidateID] = useState<string | null>(null);
   const [busyMemoryID, setBusyMemoryID] = useState<string | null>(null);
   const [versions, setVersions] = useState<Record<string, MemoryVersion[]>>({});
+  const [relationshipSourceID,setRelationshipSourceID]=useState("");
+  const [relationshipTargetID,setRelationshipTargetID]=useState("");
+  const [relationshipType,setRelationshipType]=useState("RELATED_TO");
+  const [relationshipReason,setRelationshipReason]=useState("");
+  const [relationshipRemovalReason,setRelationshipRemovalReason]=useState("");
+  const [relationships,setRelationships]=useState<MemoryRelationship[]>([]);
+  const [relationshipsLoading,setRelationshipsLoading]=useState(false);
+  const [relationshipSaving,setRelationshipSaving]=useState(false);
   const [statusReasons, setStatusReasons] = useState<Record<string, string>>({});
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingMemory, setLoadingMemory] = useState(false);
@@ -242,6 +266,65 @@ export function MemoryManager() {
     }
   };
 
+  const loadRelationships = async (sourceMemoryID:string) => {
+    const sourceID=sourceMemoryID.trim();
+    if(!projectID||!sourceID){setRelationships([]);return;}
+    setRelationshipsLoading(true);
+    try{
+      const response=await apiRequest("/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/"+encodeURIComponent(sourceID)+"/relationships");
+      const payload=await response.json() as {data?:{items?:MemoryRelationship[]};error?:{message?:string}};
+      if(!response.ok)throw new Error(payload.error?.message??"读取记忆关联失败");
+      setRelationships(payload.data?.items??[]);
+    }catch(reason){setError(reason instanceof Error?reason.message:"读取记忆关联失败");setRelationships([]);}
+    finally{setRelationshipsLoading(false);}
+  };
+
+  const createRelationship = async () => {
+    if(relationshipSaving)return;
+    if(!projectID||!relationshipSourceID||!relationshipTargetID||!relationshipReason.trim()){
+      setError("请选择两条不同的项目记忆，并填写关联原因。");
+      return;
+    }
+    setRelationshipSaving(true);setError(null);setNotice(null);
+    try{
+      const response=await apiRequest(
+        "/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/"+encodeURIComponent(relationshipSourceID)+"/relationships",
+        {method:"POST",body:JSON.stringify({
+          target_memory_id:relationshipTargetID,
+          relationship_type:relationshipType,
+          reason:relationshipReason.trim()
+        })}
+      );
+      const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
+      if(!response.ok)throw new Error(payload?.error?.message??"创建记忆关联失败");
+      setRelationshipReason("");
+      setNotice("项目记忆关联已建立。关联只表示人工维护的知识关系，不会被视为安全证据。");
+      await loadRelationships(relationshipSourceID);
+    }catch(reason){setError(reason instanceof Error?reason.message:"创建记忆关联失败");}
+    finally{setRelationshipSaving(false);}
+  };
+
+  const removeRelationship = async (item:MemoryRelationship) => {
+    if(relationshipSaving)return;
+    if(!relationshipRemovalReason.trim()){
+      setError("移除记忆关联前必须填写原因。");
+      return;
+    }
+    setRelationshipSaving(true);setError(null);setNotice(null);
+    try{
+      const response=await apiRequest(
+        "/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/relationships/"+encodeURIComponent(item.id),
+        {method:"PATCH",body:JSON.stringify({status:"REMOVED",reason:relationshipRemovalReason.trim()})}
+      );
+      const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
+      if(!response.ok)throw new Error(payload?.error?.message??"移除记忆关联失败");
+      setRelationshipRemovalReason("");
+      setNotice("记忆关联已移除，历史记录仍保留。");
+      await loadRelationships(relationshipSourceID);
+    }catch(reason){setError(reason instanceof Error?reason.message:"移除记忆关联失败");}
+    finally{setRelationshipSaving(false);}
+  };
+
   const visibleRecords = records.filter(item => item.status !== "CANDIDATE");
   const activeCount = records.filter(item => item.status === "ACTIVE").length;
 
@@ -382,6 +465,57 @@ export function MemoryManager() {
               </article>
             ))}
           </div>}
-    </section>
+        <article className="capability-card memory-relationship-manager">
+      <div className="capability-card-heading">
+        <div><strong>项目记忆关系</strong><code>PROJECT-SCOPED KNOWLEDGE GRAPH</code></div>
+        <span className="worker-state worker-state-restarting">人工维护 · 非安全证据</span>
+      </div>
+      <p>为同一项目的 ACTIVE 记忆建立关系。SUPERSEDES、CONTRADICTS 等关系只表达知识关联，不会自动修改记忆内容，也不会成为 Finding 或 Evidence。</p>
+      <label className="capability-search-label" htmlFor="memory-relationship-source">源记忆</label>
+      <select id="memory-relationship-source" className="capability-search-input" value={relationshipSourceID}
+        onChange={event=>{setRelationshipSourceID(event.target.value);setRelationshipTargetID("");void loadRelationships(event.target.value);}}>
+        <option value="">选择源记忆</option>
+        {records.filter(item=>item.status==="ACTIVE").map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+      </select>
+      <label className="capability-search-label" htmlFor="memory-relationship-target">目标记忆</label>
+      <select id="memory-relationship-target" className="capability-search-input" value={relationshipTargetID} onChange={event=>setRelationshipTargetID(event.target.value)}>
+        <option value="">选择目标记忆</option>
+        {records.filter(item=>item.status==="ACTIVE"&&item.id!==relationshipSourceID).map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+      </select>
+      <label className="capability-search-label" htmlFor="memory-relationship-type">关系类型</label>
+      <select id="memory-relationship-type" className="capability-search-input" value={relationshipType} onChange={event=>setRelationshipType(event.target.value)}>
+        <option value="RELATED_TO">相关</option>
+        <option value="SUPERSEDES">替代旧记忆</option>
+        <option value="CONTRADICTS">存在冲突</option>
+        <option value="DERIVED_FROM">来源/派生</option>
+        <option value="DUPLICATES">重复记录</option>
+      </select>
+      <label className="capability-search-label" htmlFor="memory-relationship-reason">建立关联原因</label>
+      <textarea id="memory-relationship-reason" className="skill-document-editor" rows={2} value={relationshipReason}
+        onChange={event=>setRelationshipReason(event.target.value)} placeholder="说明两条记忆之间的关系及依据。"/>
+      <div className="model-form-footer">
+        <span>只允许当前项目内的 ACTIVE 记忆建立关系。</span>
+        <button className="primary-button" type="button" onClick={()=>void createRelationship()}
+          disabled={relationshipSaving||!relationshipSourceID||!relationshipTargetID||!relationshipReason.trim()}>
+          {relationshipSaving?"保存中…":"建立关联"}
+        </button>
+      </div>
+      <div className="model-admin-section-heading"><h3>已建立的关联</h3><span>{relationships.length} 条</span></div>
+      {relationshipsLoading?<p className="workspace-shortcut-copy">正在读取关联…</p>:relationships.length===0?<p className="workspace-shortcut-copy">选择源记忆后查看关联；没有关联时可在上方创建。</p>:
+        <div className="skill-version-list">{relationships.map(item=><div className="skill-version-row" key={item.id}>
+          <div><strong>{item.relationship_type} · {item.status==="ACTIVE"?"有效":"已移除"}</strong>
+            <small>{item.source_title} → {item.target_title}</small>
+            <small>{item.reason}{item.change_reason?" · "+item.change_reason:""}</small>
+          </div>
+          {item.status==="ACTIVE"&&<button className="secondary-button" type="button" onClick={()=>void removeRelationship(item)} disabled={relationshipSaving}>移除关联</button>}
+        </div>)}</div>}
+      {relationships.some(item=>item.status==="ACTIVE")&&<div>
+        <label className="capability-search-label" htmlFor="memory-relationship-removal-reason">移除原因</label>
+        <textarea id="memory-relationship-removal-reason" className="skill-document-editor" rows={2}
+          value={relationshipRemovalReason} onChange={event=>setRelationshipRemovalReason(event.target.value)}
+          placeholder="移除关联需要保留原因。"/>
+      </div>}
+    </article>
+</section>
   );
 }
