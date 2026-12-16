@@ -900,7 +900,7 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		`, lease.TaskID, lease.ProjectID, lease.AgentBudget.MaxRetries).Scan(&attemptCount, &maxRetries); err != nil {
 			return fmt.Errorf("load Task retry budget: %w", err)
 		}
-		if attemptCount <= maxRetries {
+		if maxRetries <= 0 || attemptCount <= maxRetries {
 			_, err = tx.Exec(ctx, `
 				UPDATE tasks SET status='READY',
 					result_summary=jsonb_build_object('error_code',$3::text,'summary',$4::text,'retry_scheduled',TRUE),
