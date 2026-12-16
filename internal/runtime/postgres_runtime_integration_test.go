@@ -1279,6 +1279,55 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("persist partial child Evidence before cancellation: %v", err)
 	}
 	partialEvidenceID := partialEvidence.ID
+
+	// Attach a Console Turn and a live Dispatch to the delegated Agent Run.
+	// Cancelling the delegation tree must publish both durable UI state and a
+	// replayable Control Turn event, not only mutate Agent/Task rows.
+	delegationConsoleConversationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	delegationConsoleMessageID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	delegationConsoleTurnID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	delegationConsoleDispatchID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_conversations (id, owner_user_id, workspace_id, project_id, engagement_id, title)
+		VALUES ($1, $2, $3, $4, $5, 'Delegation cancellation event integration')
+	`, delegationConsoleConversationID, admin.User.ID, admin.WorkspaceID, createdProject.ID, readyEngagement.ID); err != nil {
+		t.Fatalf("create delegation cancellation Console conversation: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_messages (id, conversation_id, role, sender_user_id, content)
+		VALUES ($1, $2, 'USER_MESSAGE', $3, 'Cancel the specialist delegation tree')
+	`, delegationConsoleMessageID, delegationConsoleConversationID, admin.User.ID); err != nil {
+		t.Fatalf("create delegation cancellation Console source message: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_turns (
+			id, conversation_id, source_message_id, initiating_user_id,
+			source_type, project_id, engagement_id, status
+		) VALUES ($1, $2, $3, $4, 'HUMAN_MESSAGE', $5, $6, 'RUNNING')
+	`, delegationConsoleTurnID, delegationConsoleConversationID, delegationConsoleMessageID,
+		admin.User.ID, createdProject.ID, readyEngagement.ID); err != nil {
+		t.Fatalf("create delegation cancellation Console Turn: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE runtime_runs SET source_control_turn_id=$1
+		WHERE id=$2 AND project_id=$3
+	`, delegationConsoleTurnID, run.ID, createdProject.ID); err != nil {
+		t.Fatalf("attach Console Turn to delegated Runtime Run: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_agent_dispatches (
+			id, conversation_id, command_turn_id, project_id,
+			agent_execution_id, agent_type, agent_name, assigned_objective, status, started_at
+		) VALUES ($1, $2, $3, $4, $5, 'SPECIALIST', 'delegated-specialist', 'cancel subtree fixture', 'RUNNING', NOW())
+	`, delegationConsoleDispatchID, delegationConsoleConversationID, delegationConsoleTurnID,
+		createdProject.ID, childLease.AgentRunID); err != nil {
+		t.Fatalf("create delegated Console Dispatch fixture: %v", err)
+	}
+
 	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
 		"Integration test verifies cascading cancellation and concurrency release."); err != nil {
 		t.Fatalf("cancel parent delegation and all active descendants: %v", err)
@@ -1296,6 +1345,23 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT status FROM agent_delegations WHERE id=$1", grandchildDelegation.ID).Scan(&cancelledGrandchildDelegation); err != nil { t.Fatal(err) }
 	if cancelledParentDelegation != "CANCELLED" || cancelledGrandchildDelegation != "CANCELLED" {
 		t.Fatalf("cascading delegation statuses parent=%s grandchild=%s; want both CANCELLED", cancelledParentDelegation, cancelledGrandchildDelegation)
+	}
+	var delegatedDispatchStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM control_agent_dispatches WHERE id=$1", delegationConsoleDispatchID).Scan(&delegatedDispatchStatus); err != nil {
+		t.Fatalf("read cancelled delegated Console Dispatch: %v", err)
+	}
+	if delegatedDispatchStatus != "CANCELLED" {
+		t.Fatalf("delegated Console Dispatch status=%s, want CANCELLED", delegatedDispatchStatus)
+	}
+	var delegationCancelEventCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM control_turn_events
+		WHERE command_turn_id=$1 AND event_type='AGENT_DELEGATION_CANCELLED'
+	`, delegationConsoleTurnID).Scan(&delegationCancelEventCount); err != nil {
+		t.Fatalf("read delegated Console cancellation event: %v", err)
+	}
+	if delegationCancelEventCount != 1 {
+		t.Fatalf("delegated Console cancellation events=%d, want exactly one", delegationCancelEventCount)
 	}
 	var partialEvidencePreserved bool
 	if err := pool.QueryRow(ctx, `
