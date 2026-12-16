@@ -31,6 +31,7 @@ type AgentTaskWorker struct {
 	skills        *skillruntime.Registry
 	workerID      string
 	leaseSeconds  int
+	evidenceLimit int
 	pollInterval  time.Duration
 	logger        *slog.Logger
 }
@@ -38,6 +39,7 @@ type AgentTaskWorker struct {
 type AgentTaskWorkerConfig struct {
 	WorkerID     string
 	LeaseSeconds int
+	EvidenceLimit int
 	PollInterval time.Duration
 	Logger       *slog.Logger
 }
@@ -124,7 +126,10 @@ func NewAgentTaskWorker(
 		config.LeaseSeconds = 45
 	}
 	if config.LeaseSeconds < 1 {
-		return nil, errors.New("Agent Task Worker lease must be between 5 and 300 seconds")
+		return nil, errors.New("Agent Task Worker lease must be positive")
+	}
+	if config.EvidenceLimit < 0 {
+		return nil, errors.New("Agent evidence list limit must be non-negative; zero means unlimited")
 	}
 	if config.PollInterval <= 0 {
 		config.PollInterval = time.Second
@@ -135,7 +140,7 @@ func NewAgentTaskWorker(
 	return &AgentTaskWorker{
 		repository: repository, models: models, tools: tools, evidence: evidenceStore,
 		workerID: config.WorkerID, leaseSeconds: config.LeaseSeconds,
-		pollInterval: config.PollInterval, logger: config.Logger,
+		evidenceLimit: config.EvidenceLimit, pollInterval: config.PollInterval,
 	}, nil
 }
 
@@ -251,7 +256,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		_ = w.repository.FailTask(context.Background(), lease, "AGENT_CAPABILITY_CATALOG_INVALID", catalogContextErr.Error())
 		return catalogContextErr
 	}
-	evidenceItems, err := w.evidence.ListForEngagement(ctx, taskContext.Run.ProjectID, lease.EngagementID, 60)
+	evidenceItems, err := w.evidence.ListForEngagement(ctx, taskContext.Run.ProjectID, lease.EngagementID, w.evidenceLimit)
 	if err != nil {
 		_ = w.repository.FailTask(context.Background(), lease, "EVIDENCE_LIST_FAILED", err.Error())
 		return err
