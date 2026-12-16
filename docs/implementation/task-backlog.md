@@ -746,3 +746,12 @@
 - [x] 增加专家终态识别、部分 Evidence 可用性、模型调用预算预留和失败原因保留测试。
 - [x] 若 PostgreSQL 完成事务检测到仍有未决子委派，Worker 将该不变量冲突映射到委派恢复重试路径，而非普通持久化失败。
 - [ ] 最新代码提交 `2a4f125` 后的 GitHub Actions 尚待完整结果；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：子 Agent 失败/取消时的部分 Evidence 回传
+
+- [x] 修复子 Agent 因运行错误进入 FAILED 时，委派结果摘要此前只保存错误信息、丢失已持久化 Evidence ID 的问题。
+- [x] 修复父级取消委派树时，CANCELLED 结果摘要此前未包含子 Task 已收集 Evidence ID 的问题。
+- [x] 将 CompleteAgentDelegation 的终态摘要也统一补充 Evidence Store 中该 child Task 的 Evidence ID。
+- [x] 三条结果归并路径均按 child Task 从 PostgreSQL Evidence 表读取已持久化 Evidence ID，按 collected_at/id 确定性排序并限制最多 100 条；父 Agent 仍必须通过 Evidence Store 读取真实 Evidence 内容。
+- [x] 扩展 PostgreSQL Runtime 集成测试：在取消子 Agent 前写入部分 Evidence，断言 CANCELLED 委派结果保留该 Evidence ID。
+- [ ] 最新提交 `a4bf4b8` 的 GitHub Actions 尚待执行完整验证；未执行本地构建或测试。
