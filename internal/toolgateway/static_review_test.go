@@ -519,6 +519,35 @@ func TestReviewMobilePackageExtractsBoundedAndroidManifestSecurityObservations(t
 	}
 }
 
+func TestReviewMobilePackageParsesIOSPrivacyManifest(t *testing.T) {
+	privacyManifest := map[string]interface{}{
+		"NSPrivacyTracking": true,
+		"NSPrivacyTrackingDomains": []interface{}{"tracking.example.test"},
+		"NSPrivacyCollectedDataTypes": []interface{}{
+			map[string]interface{}{"NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeEmailAddress"},
+		},
+		"NSPrivacyAccessedAPITypes": []interface{}{
+			map[string]interface{}{"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults"},
+		},
+	}
+	privacyBytes, err := plist.Marshal(privacyManifest, plist.BinaryFormat)
+	if err != nil { t.Fatalf("marshal privacy manifest: %v", err) }
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	file, err := writer.Create("Payload/Sample.app/PrivacyInfo.xcprivacy")
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write(privacyBytes); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	result, err := reviewMobilePackage(evidence.Record{Title: "sample.ipa", ContentType: "application/zip"}, buffer.Bytes())
+	if err != nil { t.Fatalf("reviewMobilePackage: %v", err) }
+	metadata, ok := result["ios_privacy_manifest"].(map[string]any)
+	if !ok || metadata["status"] != "PARSED" || metadata["tracking_declared"] != true ||
+		metadata["tracking_domain_count"] != 1 || metadata["collected_data_type_count"] != 1 ||
+		metadata["accessed_api_category_count"] != 1 {
+		t.Fatalf("iOS privacy manifest metadata was not summarized: %#v", result["ios_privacy_manifest"])
+	}
+}
+
 func TestReviewMobilePackageReadsAllMetadataEntries(t *testing.T) {
 	var buffer bytes.Buffer
 	writer:=zip.NewWriter(&buffer)
