@@ -735,3 +735,14 @@
 - [x] 新增消息幂等键稳定性、跨委派、跨 Schema 和跨 trust classification 回归用例。
 - [x] 静态回读新增 SQL、事务检查顺序、测试断言和消息幂等调用点；未执行本地构建或测试。
 - [ ] 当前最新代码提交 `166d6e5` 尚待 GitHub Actions 对 Go、Python、PostgreSQL 18、Web/真实 API Browser E2E 的完整验证；中间提交触发的旧 Workflow 被并发 push 取消，不代表失败。
+
+## 2026-12-16 追加研发记录：委派结果后的 AI 复盘与部分交付判断
+
+- [x] 对在最后一个常规决策轮才返回的子 Agent 结果，预留独立的 post-delegation review 模型调用；该轮重新读取专家结果、Evidence、coverage、related Agent 和 inbox 上下文，让 AI 重新判断任务是否完成。
+- [x] 模型预算允许时，为委派结果复盘额外预留一个模型调用；决策轮上限按 max_model_calls 为复盘与最终 Evidence Analysis 留出预算，不超出既定模型调用上限。
+- [x] 复盘轮只允许 AI 给出最终判断与消息协作，不执行超出 action-round budget 的新 Capability/委派；若 AI 判断仍需工作，明确标记 PARTIAL 和剩余工作，不伪造执行。
+- [x] 区分“专家执行结果”和“可用专家交付”：FAILED/BLOCKED/CANCELLED 等终态仍触发 AI 复盘；只有 COMPLETED 或携带部分 Evidence 的委派结果才替代父 Agent 的直接 Capability 执行要求。
+- [x] 不再把任何子 Agent 非成功状态机械地加入父级 blocked 列表并强制 PARTIAL；保留子 Agent 原始状态、失败原因和部分 Evidence，由父 AI 结合证据与覆盖判断是否仍满足 Task 目标。
+- [x] 增加专家终态识别、部分 Evidence 可用性、模型调用预算预留和失败原因保留测试。
+- [x] 若 PostgreSQL 完成事务检测到仍有未决子委派，Worker 将该不变量冲突映射到委派恢复重试路径，而非普通持久化失败。
+- [ ] 最新代码提交 `2a4f125` 后的 GitHub Actions 尚待完整结果；未执行本地构建或测试。
