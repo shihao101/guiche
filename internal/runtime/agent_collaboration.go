@@ -211,24 +211,24 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 		strings.TrimSpace(input.Objective) != input.Objective {
 		return ErrAgentCollaborationInvalid
 	}
-	if err := validateUniqueValues(input.RequiredCapabilities, 1, 12, 120); err != nil {
+	if err := validateUniqueValues(input.RequiredCapabilities, 1, 0, 120); err != nil {
 		return fmt.Errorf("%w: required capabilities: %v", ErrAgentCollaborationInvalid, err)
 	}
-	if err := validateUniqueValues(input.TargetRefs, 1, 12, 512); err != nil {
+	if err := validateUniqueValues(input.TargetRefs, 1, 0, 512); err != nil {
 		return fmt.Errorf("%w: target references: %v", ErrAgentCollaborationInvalid, err)
 	}
-	if err := validateUniqueValues(input.DependencyTaskIDs, 0, 12, 64); err != nil {
+	if err := validateUniqueValues(input.DependencyTaskIDs, 0, 0, 64); err != nil {
 		return fmt.Errorf("%w: dependency task IDs: %v", ErrAgentCollaborationInvalid, err)
 	}
 	if containsString(input.DependencyTaskIDs, input.ParentTaskID) {
 		return fmt.Errorf("%w: a delegation cannot depend on its parent Task", ErrAgentCollaborationInvalid)
 	}
-	if err := validateUniqueValues(input.CompletionCriteria, 1, 12, 240); err != nil {
+	if err := validateUniqueValues(input.CompletionCriteria, 1, 0, 240); err != nil {
 		return fmt.Errorf("%w: completion criteria: %v", ErrAgentCollaborationInvalid, err)
 	}
 	requiredBudgetKeys := []string{"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls", "max_retries", "max_concurrency", "max_output_bytes",
 		"max_cpu_millis", "max_memory_bytes", "max_disk_bytes"}
-	if len(input.ContextReferences) > 20 || len(input.ProposedBudget) != len(requiredBudgetKeys) {
+	if len(input.ProposedBudget) != len(requiredBudgetKeys) {
 		return ErrAgentCollaborationInvalid
 	}
 	for _, key := range requiredBudgetKeys {
@@ -280,7 +280,7 @@ func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
 }
 
 func validateUniqueValues(values []string, minimum, maximum, maxLength int) error {
-	if len(values) < minimum || len(values) > maximum {
+	if len(values) < minimum || (maximum > 0 && len(values) > maximum) {
 		return errors.New("value count is outside the supported range")
 	}
 	seen := make(map[string]struct{}, len(values))
