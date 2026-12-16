@@ -73,3 +73,12 @@ Migration Runner 使用 PostgreSQL advisory lock、逐版本事务与 SHA-256 �
 ## 发布验收状态
 
 当前 CI Run #1540：Go checks、Python protocol tests、Web checks and real API browser E2E、PostgreSQL 18 migration and integrity tests 均成功。真实生产环境 Docker / Kali、六领域实战覆盖、真实模型供应商、多主机 Agent 故障恢复、浏览器完整业务链和目标 Linux 部署仍需分别提供可复核证据。
+## Agent 与 Runtime 预算配置
+
+Agent 与 Runtime 的执行预算由部署环境配置文件控制，不使用代码中的业务上限作为最终预算。可参考 `configs/guiche.example.env`，部署时将对应配置写入 API 与 Worker 使用的 systemd EnvironmentFile。
+
+- `GQ_AGENT_MAX_*`：单个 Agent Task 的时长、决策轮数、工具/模型调用、重试、并发、输出、CPU、内存、磁盘和模型 Token 预算。
+- `GQ_RUNTIME_MAX_*`：单个 Runtime Run 的总时长、模型/工具调用、Token、Agent 数量与委派深度、重规划、重试、并发和输出预算。
+- `GQ_RUNTIME_PLANNING_*`：Planner 单次模型 Token 预留和输出 Token 上限。
+
+配置在创建新的 Runtime Run / Task 时形成预算快照；修改配置不会追溯改变已经运行中的任务预算。子 Agent 的委派预算还必须受父 Agent 剩余预算约束。
