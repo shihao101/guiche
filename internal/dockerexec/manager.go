@@ -108,7 +108,11 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	if err != nil { return ExecutionResult{}, err }
 
 	started := time.Now().UTC()
-	runCtx, cancel := context.WithTimeout(ctx, m.config.ExecutionTimeout)
+	runCtx := ctx
+	cancel := func() {}
+	if m.config.ExecutionTimeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, m.config.ExecutionTimeout)
+	}
 	defer cancel()
 	if err := m.ensureRuntime(runCtx); err != nil { return ExecutionResult{}, err }
 
@@ -159,7 +163,7 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	}
 	stdout, stderr, err := m.engine.ContainerLogs(runCtx, containerID, m.config.OutputLimit)
 	if err != nil { return result, err }
-	if int64(len(stdout)+len(stderr)) > m.config.OutputLimit { return result, ErrOutputLimit }
+	if m.config.OutputLimit > 0 && int64(len(stdout)+len(stderr)) > m.config.OutputLimit { return result, ErrOutputLimit }
 	result.ExitCode = exitCode
 	result.Stdout = string(stdout)
 	result.Stderr = string(stderr)
