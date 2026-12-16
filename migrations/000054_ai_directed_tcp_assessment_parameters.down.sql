@@ -22,3 +22,10 @@ SET name = 'Web Target TCP Service Fingerprint',
     output_schema = '{"type":"object","required":["status","target","profile","exit_code"]}'::jsonb,
     updated_at = NOW()
 WHERE capability_key = 'web.tcp_service_fingerprint';
+
+ALTER TABLE tool_versions
+    DROP CONSTRAINT IF EXISTS tool_versions_max_duration_seconds_check;
+ALTER TABLE tool_versions
+    ADD CONSTRAINT tool_versions_max_duration_seconds_check
+    CHECK (max_duration_seconds > 0);
+
