@@ -545,3 +545,109 @@ func (r *PostgresRepository) ReviewCandidate(
 }
 
 var _ Repository = (*PostgresRepository)(nil)
+
+func (r *PostgresRepository) ListRelationships(ctx context.Context, projectID, memoryID string) ([]Relationship, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT relationship.id::text, relationship.project_id::text,
+		       relationship.source_memory_id::text, source.title,
+		       relationship.target_memory_id::text, target.title,
+		       relationship.relationship_type, relationship.reason, relationship.status,
+		       relationship.created_by::text, relationship.created_at,
+		       COALESCE(relationship.updated_by::text,''), relationship.change_reason,
+		       relationship.updated_at
+		FROM memory_relationship_edges relationship
+		JOIN memory_records source ON source.id=relationship.source_memory_id
+		JOIN memory_records target ON target.id=relationship.target_memory_id
+		WHERE relationship.project_id=$1
+		  AND (relationship.source_memory_id=$2 OR relationship.target_memory_id=$2)
+		ORDER BY relationship.updated_at DESC, relationship.id
+	`, projectID, memoryID)
+	if err != nil {
+		return nil, fmt.Errorf("list Project Memory relationships: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Relationship, 0)
+	for rows.Next() {
+		var item Relationship
+		if err := rows.Scan(
+			&item.ID, &item.ProjectID, &item.SourceMemoryID, &item.SourceTitle,
+			&item.TargetMemoryID, &item.TargetTitle, &item.RelationshipType,
+			&item.Reason, &item.Status, &item.CreatedBy, &item.CreatedAt,
+			&item.UpdatedBy, &item.ChangeReason, &item.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan Project Memory relationship: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate Project Memory relationships: %w", err)
+	}
+	return items, nil
+}
+
+func (r *PostgresRepository) CreateRelationship(ctx context.Context, input RelationshipInput) (Relationship, error) {
+	if input.SourceMemoryID == input.TargetMemoryID {
+		return Relationship{}, ErrInvalidInput
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Relationship{}, fmt.Errorf("begin Project Memory relationship: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var eligible int
+	err = tx.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM memory_records
+		WHERE project_id=$1
+		  AND id=ANY($2::uuid[])
+		  AND status='ACTIVE'
+		FOR UPDATE
+	`, input.ProjectID, []string{input.SourceMemoryID,input.TargetMemoryID}).Scan(&eligible)
+	if err != nil {
+		return Relationship{}, fmt.Errorf("validate Project Memory relationship endpoints: %w", err)
+	}
+	if eligible != 2 {
+		return Relationship{}, ErrNotFound
+	}
+	id, err := identity.NewUUID()
+	if err != nil {
+		return Relationship{}, err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO memory_relationship_edges(
+			id,project_id,source_memory_id,target_memory_id,relationship_type,
+			reason,status,created_by
+		) VALUES($1,$2,$3,$4,$5,$6,'ACTIVE',$7)
+		ON CONFLICT(project_id,source_memory_id,target_memory_id,relationship_type)
+		DO UPDATE SET status='ACTIVE',reason=EXCLUDED.reason,updated_by=EXCLUDED.created_by,
+			change_reason='Reactivated by an authorized Project manager.',updated_at=NOW()
+	`, id,input.ProjectID,input.SourceMemoryID,input.TargetMemoryID,input.RelationshipType,input.Reason,input.UserID)
+	if err != nil {
+		return Relationship{}, fmt.Errorf("persist Project Memory relationship: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Relationship{}, fmt.Errorf("commit Project Memory relationship: %w", err)
+	}
+	rows, err := r.ListRelationships(ctx,input.ProjectID,input.SourceMemoryID)
+	if err != nil { return Relationship{},err }
+	for _, item := range rows {
+		if item.SourceMemoryID==input.SourceMemoryID && item.TargetMemoryID==input.TargetMemoryID &&
+			item.RelationshipType==input.RelationshipType {
+			return item,nil
+		}
+	}
+	return Relationship{}, ErrNotFound
+}
+
+func (r *PostgresRepository) SetRelationshipStatus(ctx context.Context,userID,projectID,relationshipID,status,reason string) error {
+	command,err:=r.pool.Exec(ctx,`
+		UPDATE memory_relationship_edges
+		SET status=$4,updated_by=$5,change_reason=$6,updated_at=NOW()
+		WHERE id=$1 AND project_id=$2
+		  AND ($3::text IS NULL OR project_id=$2)
+	`,relationshipID,projectID,nil,status,userID,reason)
+	if err!=nil { return fmt.Errorf("update Project Memory relationship state: %w",err) }
+	if command.RowsAffected()==0 { return ErrNotFound }
+	return nil
+}
+

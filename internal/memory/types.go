@@ -30,6 +30,38 @@ type Record struct {
 	UpdatedAt       time.Time      `json:"updated_at"`
 }
 
+type Relationship struct {
+	ID string `json:"id"`
+	ProjectID string `json:"project_id"`
+	SourceMemoryID string `json:"source_memory_id"`
+	SourceTitle string `json:"source_title"`
+	TargetMemoryID string `json:"target_memory_id"`
+	TargetTitle string `json:"target_title"`
+	RelationshipType string `json:"relationship_type"`
+	Reason string `json:"reason"`
+	Status string `json:"status"`
+	CreatedBy string `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedBy string `json:"updated_by,omitempty"`
+	ChangeReason string `json:"change_reason,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type RelationshipInput struct {
+	ProjectID string
+	SourceMemoryID string
+	TargetMemoryID string
+	RelationshipType string
+	UserID string
+	Reason string
+}
+
+type relationshipRepository interface {
+	ListRelationships(ctx context.Context, projectID, memoryID string) ([]Relationship, error)
+	CreateRelationship(ctx context.Context, input RelationshipInput) (Relationship, error)
+	SetRelationshipStatus(ctx context.Context, userID, projectID, relationshipID, status, reason string) error
+}
+
 type SearchInput struct {
 	UserID       string
 	ProjectID    string
@@ -257,6 +289,69 @@ func (s *Service) UpdateStatus(ctx context.Context, userID, projectID, memoryID,
 		return ErrDependenciesRequired
 	}
 	return repository.UpdateMemoryStatus(ctx, userID, projectID, memoryID, status, reason)
+}
+
+func (s *Service) ListRelationships(ctx context.Context, userID, projectID, memoryID string) ([]Relationship, error) {
+	if userID == "" || projectID == "" || memoryID == "" {
+		return nil, ErrInvalidInput
+	}
+	if err := s.projects.CheckProjectPermission(ctx, userID, projectID,
+		"project.read", "assessment.read", "assessment.execute", "assessment.manage"); err != nil {
+		return nil, ErrForbidden
+	}
+	repository, ok := s.repository.(relationshipRepository)
+	if !ok {
+		return nil, ErrDependenciesRequired
+	}
+	return repository.ListRelationships(ctx, projectID, memoryID)
+}
+
+func (s *Service) CreateRelationship(ctx context.Context, input RelationshipInput) (Relationship, error) {
+	input.RelationshipType = strings.ToUpper(strings.TrimSpace(input.RelationshipType))
+	input.Reason = normalize(input.Reason, 2000)
+	if input.UserID == "" || input.ProjectID == "" || input.SourceMemoryID == "" ||
+		input.TargetMemoryID == "" || input.SourceMemoryID == input.TargetMemoryID ||
+		input.Reason == "" || !validRelationshipType(input.RelationshipType) {
+		return Relationship{}, ErrInvalidInput
+	}
+	if err := s.projects.CheckProjectPermission(ctx, input.UserID, input.ProjectID,
+		"assessment.manage", "project.manage"); err != nil {
+		return Relationship{}, ErrForbidden
+	}
+	repository, ok := s.repository.(relationshipRepository)
+	if !ok {
+		return Relationship{}, ErrDependenciesRequired
+	}
+	return repository.CreateRelationship(ctx, input)
+}
+
+func (s *Service) SetRelationshipStatus(
+	ctx context.Context, userID, projectID, relationshipID, status, reason string,
+) error {
+	status = strings.ToUpper(strings.TrimSpace(status))
+	reason = normalize(reason, 2000)
+	if userID == "" || projectID == "" || relationshipID == "" ||
+		(status != "ACTIVE" && status != "REMOVED") || reason == "" {
+		return ErrInvalidInput
+	}
+	if err := s.projects.CheckProjectPermission(ctx, userID, projectID,
+		"assessment.manage", "project.manage"); err != nil {
+		return ErrForbidden
+	}
+	repository, ok := s.repository.(relationshipRepository)
+	if !ok {
+		return ErrDependenciesRequired
+	}
+	return repository.SetRelationshipStatus(ctx, userID, projectID, relationshipID, status, reason)
+}
+
+func validRelationshipType(value string) bool {
+	switch value {
+	case "RELATED_TO", "SUPERSEDES", "CONTRADICTS", "DERIVED_FROM", "DUPLICATES":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Service) ReviewCandidate(
