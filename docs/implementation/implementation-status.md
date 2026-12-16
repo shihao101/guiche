@@ -627,3 +627,5 @@
 - Agent Console 的 Agent 树现在同时展示父 Agent / Delegation 深度和恢复来源，区分动态专家委派关系与同一 Task 的重试/检查点恢复关系。
 - PostgreSQL 18 集成场景构造已超时的前次 Agent Run 与指向它的恢复 Agent Run，验证 Dispatch 同时保留父 Agent、Delegation ID、深度及恢复来源。
 - 本轮仅进行源码静态检查；未在本地构建或运行测试。
+
+- Dispatch 状态展示进一步改为优先投影 Agent Run 的权威生命周期：WAITING_APPROVAL、WAITING_MODEL、WAITING_TOOL、PAUSED 及 COMPLETED/FAILED/CANCELLED/TIMED_OUT/QUARANTINED 不再被旧 Dispatch 状态覆盖；前端补齐等待模型、等待工具和隔离状态中文标签。
