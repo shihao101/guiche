@@ -53,8 +53,19 @@ func TestBuildPlanningModelRequestIncludesExecutableCapabilityInventory(t *testi
 	if strings.Contains(request.Messages[0].Content, "Every task MUST include the domain's required passive review capability") {
 		t.Fatal("Planner must not force a passive scan baseline into every Task")
 	}
-	if !strings.Contains(request.Messages[0].Content, "Passive review is optional") ||
-		!strings.Contains(request.Messages[0].Content, "no fixed scan sequence") {
-		t.Fatal("Planner must explicitly preserve AI-led capability selection without a fixed scan sequence")
+	constraints, ok := payload["constraints"].([]any)
+	if !ok {
+		t.Fatalf("planning constraints missing from model payload: %#v", payload["constraints"])
+	}
+	joinedConstraints := make([]string, 0, len(constraints))
+	for _, item := range constraints {
+		if value, ok := item.(string); ok {
+			joinedConstraints = append(joinedConstraints, value)
+		}
+	}
+	constraintText := strings.Join(joinedConstraints, "\n")
+	if !strings.Contains(constraintText, "Passive review is optional") ||
+		!strings.Contains(constraintText, "no fixed capability sequence") {
+		t.Fatal("Planner payload must explicitly preserve AI-led capability selection without a fixed scan sequence")
 	}
 }
