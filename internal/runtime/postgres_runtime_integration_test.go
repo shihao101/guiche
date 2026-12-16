@@ -1573,6 +1573,9 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if _, err := pool.Exec(ctx, "UPDATE task_budgets SET max_concurrency=2 WHERE task_id=$1 AND project_id=$2", retryLease1.TaskID, createdProject.ID); err != nil {
 		t.Fatalf("allow one bounded retry-test specialist: %v", err)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status='RUNNING' WHERE id=$1 AND project_id=$2", retryLease1.AgentRunID, createdProject.ID); err != nil {
+		t.Fatalf("mark retry-test parent Agent Run as executing: %v", err)
+	}
 	retryChildProfileID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	retryChildRole := "Integration Retry Specialist"
