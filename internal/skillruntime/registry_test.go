@@ -202,7 +202,7 @@ func TestCloudPublicResourceSkillIsBoundToItsCapability(t *testing.T) {
 		[]string{"cloud.public_resource_probe"},
 	)
 	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
-	for _, phrase := range []string{"CLOUD_RESOURCE_ENDPOINT", "Range: bytes=0-0", "No credentials", "not proof of cloud-account compromise"} {
+	for _, phrase := range []string{"CLOUD_RESOURCE_ENDPOINT", "Range: bytes=0-0", "No credentials", "does not establish that an entire bucket/container is public"} {
 		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
 			t.Errorf("Cloud Skill missing %q", phrase)
 		}
