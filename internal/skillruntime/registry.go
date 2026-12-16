@@ -406,9 +406,9 @@ func (r *Registry) ListProjectAgentResources(
 		  AND upper(skill.domain) IN (upper($3),'GENERAL')
 		  AND bound_version.validator_status='VALID'
 		  AND current_version.validator_status='VALID'
-		  AND bound_version.manifest->>'capability'=ANY($5::text[])
+		  AND bound_version.manifest->>'capability'=ANY($4::text[])
 		ORDER BY skill.name,file.relative_path
-	\`, projectID, allowedNames, domain, requiredCapabilities)
+	\`, projectID, agentProfileID, domain, requiredCapabilities)
 	if err != nil {
 		return nil, fmt.Errorf("list project-bound Skill resources: %w", err)
 	}
