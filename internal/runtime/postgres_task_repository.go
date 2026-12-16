@@ -880,12 +880,12 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if shouldRetryTaskFailure(lease.TaskType, errorCode) {
 		var attemptCount, maxRetries int
 		if err := tx.QueryRow(ctx, `
-			SELECT task.attempt_count, COALESCE(budget.max_retries, ($1::jsonb->>'max_retries')::bigint)
+			SELECT task.attempt_count, COALESCE(budget.max_retries, $3)
 			FROM tasks task
 			LEFT JOIN task_budgets budget ON budget.task_id=task.id AND budget.project_id=task.project_id
 			WHERE task.id=$1 AND task.project_id=$2
 			FOR UPDATE OF task
-		`, lease.TaskID, lease.ProjectID).Scan(&attemptCount, &maxRetries); err != nil {
+		`, lease.TaskID, lease.ProjectID, lease.AgentBudget.MaxRetries).Scan(&attemptCount, &maxRetries); err != nil {
 			return fmt.Errorf("load Task retry budget: %w", err)
 		}
 		if attemptCount <= maxRetries {
