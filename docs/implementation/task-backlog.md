@@ -781,3 +781,11 @@
 - [x] 区分瞬时委派读取失败与父执行上下文已取消：前者按 Task Retry Budget 重试，后者使用非重试错误码终结，避免取消操作反而重新排队父 Task。
 - [x] 新增取消错误码非重试断言；未执行本地构建或测试。
 - [ ] 最新提交 `231cc38` 后的 GitHub Actions 尚待本阶段统一验证。
+
+## 2026-12-16 追加研发记录：完成子 Agent 的完整 Evidence 清单
+
+- [x] 修复 child Task 成功完成时，委派 result_summary 只包含最终模型输出 Evidence IDs、可能遗漏此前已持久化 Evidence 的问题。
+- [x] CompleteTask 在同一事务内按 child Task 查询最多 100 条 Evidence ID，与最终输出 Evidence IDs 去重合并后写入委派结果；父 Agent 仍通过 Evidence Store 读取内容。
+- [x] 集成测试夹具改用 Evidence Service 创建真实文件与元数据，并使用受支持的 TOOL_OUTPUT source type，且绑定到 child Task 所属 Engagement。
+- [x] CI 对前一版测试夹具指出 source type 不受支持；已修正，不放宽 Evidence 来源或 Engagement 校验。
+- [ ] 最新提交 `5abbcb1` 后的 GitHub Actions 尚待完整验证；未执行本地构建或测试。
