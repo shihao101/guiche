@@ -361,3 +361,13 @@
 - Tool Gateway 授权排除逻辑补齐 DOMAIN/SUBDOMAIN 与 URL/API_ENDPOINT 的跨类型重叠判断、URL path 前缀重叠判断，以及 IP/CIDR 网络重叠判断，避免精确 API Endpoint 被父域 EXCLUDE Scope 漏掉。
 - 新增 Tool Gateway 跨类型 Scope 单元测试，覆盖 DOMAIN 排除 API_ENDPOINT、URL 路径、CIDR/IP 和排除后不再保留授权引用。
 - 最新代码提交等待 Actions；本轮未执行本地构建/测试。
+
+
+## 2026-12-16 追加研发记录：AI-led Capability Selection 与动态预算语义校正
+
+- Planner 与 Go 计划校验不再强制每个领域 Task 包含预设的被动审查 Capability；AI 可根据目标、当前证据、风险和预期信息增益选择任意已注册且可执行的授权 Capability。
+- 计划校验继续验证 Capability 已启用、存在活动 Tool Version、基础 Agent Profile 具备相应能力，并逐项校验精确授权 TargetRefs；本次修改没有放宽 Scope 或 Policy Engine。
+- 移除计划 Task 数、每个 Task 的 Capability 数、Completion Criteria 数和 TargetRefs 数的固定代码上限；保留非空、唯一性、字段格式、依赖无环及精确授权范围校验。
+- 动态 Agent 资源预算不再被基础 Profile 的历史默认值限制；未配置或为 0 表示无该项配置上限，显式正数 Operator 预算仍为权威上限，Runtime 与 Parent 剩余预算继续独立执行。
+- 新增 AI Capability Selection 单元测试、动态 Agent 预算策略单元测试，以及 PostgreSQL 18 集成场景：API Task 可只选择已注册的 R1 API Safe Endpoint Probe，而不附带 API Schema Review 被动基线。
+- Planner 提示词与预算校验规则已同步；本阶段代码已推送到 integration/v1.0-consolidated。该阶段最新提交尚未取得对应 GitHub Actions 成功结果，不能标记 CI_VERIFIED。
