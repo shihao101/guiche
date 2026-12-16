@@ -18,9 +18,9 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 		return nil
 	}
 	if len(proposal.ProposedRole) < 3 || len(proposal.ProposedRole) > 80 ||
-		len(proposal.Objective) < 8 || len(proposal.Objective) > 1200 ||
-		len(proposal.InputRequirements) == 0 || len(proposal.InputRequirements) > 12 ||
-		len(proposal.RequiredCapabilities) == 0 || len(proposal.RequiredCapabilities) > 12 {
+		len(proposal.Objective) < 8 ||
+		len(proposal.InputRequirements) == 0 ||
+		len(proposal.RequiredCapabilities) == 0 {
 		return errInvalidAgentCreationProposal
 	}
 	if strings.TrimSpace(proposal.ProposedRole) != proposal.ProposedRole ||
@@ -70,7 +70,7 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 	seenInputs := make(map[string]struct{}, len(proposal.InputRequirements))
 	for _, requirement := range proposal.InputRequirements {
 		value := strings.TrimSpace(requirement)
-		if value == "" || value != requirement || len(value) > 240 {
+		if value == "" || value != requirement {
 			return errInvalidAgentCreationProposal
 		}
 		if _, duplicate := seenInputs[value]; duplicate {
