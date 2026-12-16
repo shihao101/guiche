@@ -151,18 +151,31 @@ func TestValidateAgentDelegationProposalAllowsUnconfiguredBudgets(t *testing.T) 
 	}
 }
 
-func TestNormalizeAgentDelegationBudgetInheritsOnlyConfiguredParentLimits(t *testing.T) {
-	parent := map[string]int64{"max_iterations": 100, "max_tool_calls": 0}
-	remaining := map[string]int64{"max_iterations": 73, "max_tool_calls": 0}
-	got, err := normalizeAgentDelegationBudget(map[string]int64{"max_model_calls": 20}, parent, remaining)
+func TestNormalizeAgentDelegationBudgetInheritsOnlyOperatorConfiguredParentLimits(t *testing.T) {
+	parent := map[string]int64{"max_iterations": 100, "max_tool_calls": 0, "max_model_calls": 50}
+	remaining := map[string]int64{"max_iterations": 73, "max_tool_calls": 0, "max_model_calls": 33}
+	got, err := normalizeAgentDelegationBudget(
+		map[string]int64{"max_model_calls": 20, "max_tool_calls": 5},
+		parent, remaining)
 	if err != nil {
 		t.Fatalf("normalize optional budgets: %v", err)
 	}
-	if got["max_iterations"] != 73 || got["max_tool_calls"] != 0 || got["max_model_calls"] != 20 {
-		t.Fatalf("normalized budget = %#v, want remaining configured allowance and unlimited zero", got)
+	if got["max_iterations"] != 73 || got["max_tool_calls"] != 0 || got["max_model_calls"] != 33 {
+		t.Fatalf("normalized budget = %#v, want full remaining Operator allowance and unlimited zero", got)
 	}
 	if len(got) != len(agentDelegationBudgetKeys) {
 		t.Fatalf("normalized budget fields = %d, want %d canonical fields", len(got), len(agentDelegationBudgetKeys))
+	}
+
+	unlimited, err := normalizeAgentDelegationBudget(
+		map[string]int64{"max_model_calls": 20},
+		nil, nil)
+	if err != nil || unlimited["max_model_calls"] != 0 {
+		t.Fatalf("model proposal must not impose a ceiling without Operator configuration: budget=%#v error=%v", unlimited, err)
+	}
+	if _, err := normalizeAgentDelegationBudget(
+		map[string]int64{"max_model_calls": 34}, parent, remaining); !errors.Is(err, ErrAgentDelegationBudget) {
+		t.Fatalf("child budget above parent remaining allowance error=%v, want ErrAgentDelegationBudget", err)
 	}
 }
 
