@@ -583,3 +583,4 @@
 - Human-message receipt, Runtime event append, and start-failure events now persist both the per-Turn `sequence_no` and Conversation-wide replay cursor.
 - Conversation-wide cursor allocation is serialized with a transaction-scoped advisory lock, preventing concurrent events from different Turns from receiving the same cursor; replay continues to use the Conversation-wide cursor.
 - This is a source-level implementation update only. No local build, test, or GitHub Actions result is claimed; the migration and event lifecycle remain pending the next unified Actions validation.
+- Replayed cancellation of an already-CANCELLED delegation now returns without rewriting descendants or publishing duplicate Runtime / Console cancellation events; the existing PG integration scenario asserts exactly one Control Turn cancellation event after repeated requests.
