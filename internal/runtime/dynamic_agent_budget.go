@@ -2,22 +2,33 @@ package runtime
 
 import "fmt"
 
-// applyDynamicAgentBudgetOverrides applies model-proposed defaults without
-// treating a base profile's defaults as hard ceilings. Explicit positive
-// operator budgets remain authoritative; zero means no configured ceiling.
+// applyDynamicAgentBudgetOverrides keeps resource ceilings exclusively
+// operator-controlled. Built-in Profile defaults and model-proposed values
+// never create a ceiling; an omitted or zero Operator value means unlimited.
 func applyDynamicAgentBudgetOverrides(baseDefaults, operatorDefaults, requested map[string]int64) (map[string]int64, error) {
-	result := make(map[string]int64, len(baseDefaults)+len(requested))
-	for key, value := range baseDefaults {
+	result := make(map[string]int64, len(baseDefaults)+len(operatorDefaults)+len(requested))
+	for key := range baseDefaults {
+		if isDynamicAgentProfileBudgetKey(key) {
+			result[key] = 0
+		}
+	}
+	for key, value := range operatorDefaults {
+		if !isDynamicAgentProfileBudgetKey(key) || value < 0 {
+			return nil, fmt.Errorf("unknown or negative operator resource budget %q", key)
+		}
 		result[key] = value
 	}
 	for key, value := range requested {
 		if !isDynamicAgentProfileBudgetKey(key) || value < 0 {
 			return nil, fmt.Errorf("unknown or negative resource budget %q", key)
 		}
-		if ceiling, configured := operatorDefaults[key]; configured && ceiling > 0 && value > ceiling {
+		ceiling := operatorDefaults[key]
+		if ceiling > 0 && value > 0 && value > ceiling {
 			return nil, fmt.Errorf("requested %s budget %d exceeds operator-configured ceiling %d", key, value, ceiling)
 		}
-		result[key] = value
+		if ceiling <= 0 {
+			result[key] = 0
+		}
 	}
 	return result, nil
 }
