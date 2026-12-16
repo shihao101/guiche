@@ -361,6 +361,37 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		t.Fatalf("restore Control Turn after WAITING_FOR_USER assertion: %v", err)
 	}
 
+	// The Runtime Run is authoritative if the Control Turn row temporarily
+	// lags behind it. A stale terminal Turn must neither hide the active Run
+	// from the UI nor allow a second human instruction.
+	if _, err := pool.Exec(ctx, "UPDATE control_turns SET status='FAILED' WHERE id=$1", created.Turn.ID); err != nil {
+		t.Fatalf("simulate stale terminal Control Turn state: %v", err)
+	}
+	projectedTurns, err := service.ListTurns(ctx, admin.User.ID, conversation.ID, 20)
+	if err != nil {
+		t.Fatalf("list Turns with stale Control Turn state: %v", err)
+	}
+	var projectedStatus string
+	for _, item := range projectedTurns {
+		if item.ID == created.Turn.ID {
+			projectedStatus = item.Status
+			break
+		}
+	}
+	if projectedStatus != "DISPATCHING" {
+		t.Fatalf("Runtime-backed Control Turn status=%q, want DISPATCHING while Runtime Run is QUEUED", projectedStatus)
+	}
+	if _, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: conversation.ID,
+		Content: "Runtime 仍在排队时不应因 Turn 状态滞后而启动第二轮。",
+		IdempotencyKey: "console-synthetic-message-runtime-active",
+	}); !errors.Is(err, ErrTurnActive) {
+		t.Fatalf("active Runtime Run with stale terminal Turn error = %v, want ErrTurnActive", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE control_turns SET status='PLANNING' WHERE id=$1", created.Turn.ID); err != nil {
+		t.Fatalf("restore Control Turn after Runtime lifecycle assertion: %v", err)
+	}
+
 	assistantMessageID, err := identity.NewUUID()
 	if err != nil {
 		t.Fatal(err)
