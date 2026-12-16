@@ -92,6 +92,38 @@ func TestAgentMessageIdempotencyKeyIncludesDelegationScope(t *testing.T) {
 	}
 }
 
+func TestHasAgentDelegationResultsRecognizesCompletedAndPartialSpecialists(t *testing.T) {
+	cases := []struct {
+		name string
+		results []agentToolResult
+		want bool
+	}{
+		{name: "completed specialist", results: []agentToolResult{{CapabilityKey: "AGENT_DELEGATION", Status: "COMPLETED"}}, want: true},
+		{name: "failed specialist with partial evidence", results: []agentToolResult{{CapabilityKey: "AGENT_DELEGATION", Status: "FAILED", EvidenceIDs: []string{"evidence-1"}}}, want: true},
+		{name: "failed specialist without evidence", results: []agentToolResult{{CapabilityKey: "AGENT_DELEGATION", Status: "FAILED"}}, want: false},
+		{name: "non-delegation capability", results: []agentToolResult{{CapabilityKey: "web.passive_review", Status: "COMPLETED", EvidenceIDs: []string{"evidence-1"}}}, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasAgentDelegationResults(tc.results); got != tc.want {
+				t.Fatalf("hasAgentDelegationResults() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAgentDecisionRoundLimitReservesDelegationReviewWhenBudgetAllows(t *testing.T) {
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 4, "max_model_calls": 4}); got != 2 {
+		t.Fatalf("decision round limit with four model calls = %d, want 2", got)
+	}
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 4, "max_model_calls": 2}); got != 1 {
+		t.Fatalf("decision round limit with two model calls = %d, want 1", got)
+	}
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 4}); got != 4 {
+		t.Fatalf("decision round limit without explicit model-call cap = %d, want 4", got)
+	}
+}
+
 func TestAppendDelegationResultPreservesFailureStateAndPartialEvidence(t *testing.T) {
 	results := make([]agentToolResult, 0)
 	blocked := make([]string, 0)

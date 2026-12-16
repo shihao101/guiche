@@ -351,6 +351,16 @@ func validAgentUUID(value string) bool {
 	return err == nil
 }
 
+func hasAgentDelegationResults(results []agentToolResult) bool {
+	for _, result := range results {
+		if result.CapabilityKey == "AGENT_DELEGATION" &&
+			(result.Status == "COMPLETED" || len(result.EvidenceIDs) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
 func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, item AgentDelegation) {
 	for _, existing := range *toolResults {
 		if existing.DelegationID == item.ID { return }
