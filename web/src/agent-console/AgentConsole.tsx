@@ -252,13 +252,8 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
       // automatic EventSource reconnect, including intervals with no events.
       void loadConversationData(conversationID).catch(() => undefined);
     };
-    const handleStreamError = (event: Event) => {
-      try {
-        const payload = JSON.parse((event as MessageEvent<string>).data) as { message?: unknown };
-        setError(typeof payload.message === "string" ? payload.message : "实时事件回放失败，正在尝试重新连接。");
-      } catch {
-        setError("实时事件回放失败，正在尝试重新连接。");
-      }
+    const handleStreamError = () => {
+      setError("实时事件回放失败，正在尝试重新连接。");
       setConnectionState("reconnecting");
     };
     source.addEventListener("stream_error", handleStreamError);
