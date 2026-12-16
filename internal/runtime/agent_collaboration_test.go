@@ -139,6 +139,42 @@ func TestValidateAgentCheckpointInputHashesImmutableState(t *testing.T) {
 	}
 }
 
+func TestValidateAgentDelegationProposalAllowsUnconfiguredBudgets(t *testing.T) {
+	proposal := validDelegationProposal()
+	proposal.ProposedBudget = nil
+	if err := validateAgentDelegationProposal(proposal); err != nil {
+		t.Fatalf("proposal without explicit budgets was rejected: %v", err)
+	}
+	proposal.ProposedBudget = map[string]int64{"max_tool_calls": 0, "max_model_calls": 12}
+	if err := validateAgentDelegationProposal(proposal); err != nil {
+		t.Fatalf("proposal with partial optional budgets was rejected: %v", err)
+	}
+}
+
+func TestNormalizeAgentDelegationBudgetInheritsOnlyConfiguredParentLimits(t *testing.T) {
+	parent := map[string]int64{"max_iterations": 100, "max_tool_calls": 0}
+	remaining := map[string]int64{"max_iterations": 73, "max_tool_calls": int64(^uint64(0) >> 1)}
+	got, err := normalizeAgentDelegationBudget(map[string]int64{"max_model_calls": 20}, parent, remaining)
+	if err != nil {
+		t.Fatalf("normalize optional budgets: %v", err)
+	}
+	if got["max_iterations"] != 73 || got["max_tool_calls"] != 0 || got["max_model_calls"] != 20 {
+		t.Fatalf("normalized budget = %#v, want remaining configured allowance and unlimited zero", got)
+	}
+	if len(got) != len(agentDelegationBudgetKeys) {
+		t.Fatalf("normalized budget fields = %d, want %d canonical fields", len(got), len(agentDelegationBudgetKeys))
+	}
+}
+
+func TestNormalizeAgentDelegationBudgetRejectsExhaustedConfiguredParent(t *testing.T) {
+	_, err := normalizeAgentDelegationBudget(nil,
+		map[string]int64{"max_iterations": 10},
+		map[string]int64{"max_iterations": 0})
+	if !errors.Is(err, ErrAgentDelegationBudget) {
+		t.Fatalf("exhausted parent budget error = %v", err)
+	}
+}
+
 func TestValidateAgentDelegationProposalAllowsConfiguredBudgetsAboveLegacyCeilings(t *testing.T) {
 	proposal := validDelegationProposal()
 	proposal.ProposedBudget["max_iterations"] = 40
