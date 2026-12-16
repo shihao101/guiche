@@ -16,6 +16,7 @@ var (
 	ErrRunNotFound               = errors.New("runtime run not found")
 	ErrRunNotAuthorized          = errors.New("runtime run is not authorized")
 	ErrRunNotReady               = errors.New("engagement is not ready for execution")
+	ErrRunNotActive              = errors.New("runtime run is already terminal or cannot be cancelled")
 	ErrAuthorizationLost         = errors.New("active authorization or included target scope is missing")
 	ErrRunLeaseLost              = errors.New("runtime run lease is expired or no longer owned by this worker")
 	ErrInvalidTransition         = errors.New("runtime run state transition is invalid")
