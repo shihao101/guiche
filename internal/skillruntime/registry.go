@@ -384,7 +384,7 @@ func (r *Registry) ListProjectAgentResources(
 	if !projectIDPattern.MatchString(projectID) {
 		return nil, ErrProjectNotFound
 	}
-	rows, err := r.pool.Query(ctx, \`
+	rows, err := r.pool.Query(ctx, `
 		SELECT skill.name, bound_version.version, file.relative_path,
 		       file.resource_type, file.media_type, file.size_bytes, file.content_hash
 		FROM project_skill_bindings binding
@@ -408,7 +408,7 @@ func (r *Registry) ListProjectAgentResources(
 		  AND current_version.validator_status='VALID'
 		  AND bound_version.manifest->>'capability'=ANY($4::text[])
 		ORDER BY skill.name,file.relative_path
-	\`, projectID, agentProfileID, domain, requiredCapabilities)
+	`, projectID, agentProfileID, domain, requiredCapabilities)
 	if err != nil {
 		return nil, fmt.Errorf("list project-bound Skill resources: %w", err)
 	}
@@ -450,7 +450,7 @@ func (r *Registry) ReadProjectAgentResource(
 		return ResourceContent{}, ErrSkillInvalid
 	}
 	var item ResourceContent
-	err = r.pool.QueryRow(ctx, \`
+	err = r.pool.QueryRow(ctx, `
 		SELECT skill.name,bound_version.version,file.relative_path,
 		       file.resource_type,file.media_type,file.size_bytes,file.content_hash,file.content
 		FROM project_skill_bindings binding
@@ -475,7 +475,7 @@ func (r *Registry) ReadProjectAgentResource(
 		  AND current_version.validator_status='VALID'
 		  AND bound_version.manifest->>'capability'=ANY($5::text[])
 		  AND file.relative_path=$6
-	\`, projectID, agentProfileID, skillName, domain, requiredCapabilities, cleaned).Scan(
+	`, projectID, agentProfileID, skillName, domain, requiredCapabilities, cleaned).Scan(
 		&item.SkillName, &item.SkillVersion, &item.RelativePath,
 		&item.ResourceType, &item.MediaType, &item.SizeBytes, &item.ContentHash, &item.Content,
 	)
