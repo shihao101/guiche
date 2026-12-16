@@ -277,7 +277,7 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 		if receiveErr != nil {
 			// Earlier lineage inboxes may already have been leased. Release those
 			// claims before returning so a partial read does not delay redelivery.
-			w.nackAgentMessages(ctx, lease, task, messages, "AGENT_INBOX_PARTIAL_READ_FAILED", receiveErr.Error())
+			w.nackAgentMessagesWithTimeout(lease, task, messages, "AGENT_INBOX_PARTIAL_READ_FAILED", receiveErr.Error())
 			return nil, receiveErr
 		}
 		for _, message := range items {
