@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"errors"
+	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 
@@ -27,6 +29,8 @@ func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service
 		mux.HandleFunc("GET /api/v1/admin/skills",h.listSkills)
 		mux.HandleFunc("GET /api/v1/admin/skills/limits",h.skillLimits)
 		mux.HandleFunc("POST /api/v1/admin/skills",h.importSkill)
+		mux.HandleFunc("POST /api/v1/admin/skills/archive",h.importSkillArchive)
+		mux.HandleFunc("GET /api/v1/admin/skills/{skillID}/versions/{versionID}/files",h.listSkillVersionFiles)
 		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}",h.setSkillEnabled)
 		mux.HandleFunc("GET /api/v1/admin/skills/{skillID}/versions",h.listSkillVersions)
 		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}/current-version",h.setSkillCurrentVersion)
@@ -71,6 +75,10 @@ func (h *managedAdminRoutes) skillLimits(w http.ResponseWriter, r *http.Request)
 			"max_skill_file_bytes": limits.MaxSkillFileBytes,
 			"max_skill_context_bytes": limits.MaxSkillContextBytes,
 			"max_skills_per_agent": limits.MaxSkillsPerAgent,
+			"max_skill_archive_bytes": limits.MaxSkillArchiveBytes,
+			"max_skill_unpacked_bytes": limits.MaxSkillUnpackedBytes,
+			"max_skill_files": limits.MaxSkillFiles,
+			"max_skill_path_depth": limits.MaxSkillPathDepth,
 			"zero_means_unlimited": true,
 		},
 		"meta": requestMeta(r),
@@ -139,6 +147,65 @@ func (h *managedAdminRoutes) importSkill(w http.ResponseWriter,r *http.Request) 
 	default:
 		writeAPIJSON(w,http.StatusCreated,map[string]any{"data":item,"meta":requestMeta(r)})
 	}
+}
+
+
+func (h *managedAdminRoutes) importSkillArchive(w http.ResponseWriter, r *http.Request) {
+	if !h.authorize(w,r,true) { return }
+	reader, err := r.MultipartReader()
+	if err != nil {
+		writeAPIError(w,http.StatusBadRequest,"VALIDATION_ERROR","请求必须包含 archive ZIP 文件",r)
+		return
+	}
+	part, err := reader.NextPart()
+	if err != nil || part.FormName()!="archive" || part.FileName()=="" {
+		if part!=nil { _ = part.Close() }
+		writeAPIError(w,http.StatusBadRequest,"VALIDATION_ERROR","必须提供名为 archive 的 ZIP 文件",r)
+		return
+	}
+	budget := h.skills.Limits().MaxSkillArchiveBytes
+	var source io.Reader = part
+	if budget>0 && budget<math.MaxInt64 { source=io.LimitReader(part,budget+1) }
+	raw, readErr := io.ReadAll(source)
+	closeErr := part.Close()
+	if readErr!=nil || closeErr!=nil {
+		h.internal(w,r,"read uploaded Skill archive",errors.Join(readErr,closeErr))
+		return
+	}
+	if budget>0 && int64(len(raw))>budget {
+		writeAPIError(w,http.StatusRequestEntityTooLarge,"SKILL_ARCHIVE_TOO_LARGE","ZIP 文件超过当前配置的归档字节预算",r)
+		return
+	}
+	if extra, extraErr := reader.NextPart(); extraErr==nil {
+		_ = extra.Close()
+		writeAPIError(w,http.StatusBadRequest,"VALIDATION_ERROR","一次请求只能上传一个 archive 文件",r)
+		return
+	} else if !errors.Is(extraErr,io.EOF) {
+		writeAPIError(w,http.StatusBadRequest,"VALIDATION_ERROR","multipart 请求结构无效",r)
+		return
+	}
+	item, err := h.skills.ImportArchive(r.Context(),raw)
+	switch {
+	case errors.Is(err,skillruntime.ErrSkillInvalid):
+		writeAPIError(w,http.StatusBadRequest,"SKILL_VALIDATION_FAILED",err.Error(),r)
+	case errors.Is(err,skillruntime.ErrSkillConflict):
+		writeAPIError(w,http.StatusConflict,"SKILL_VERSION_CONFLICT","Skill 名称或版本已存在",r)
+	case err!=nil:
+		h.internal(w,r,"import Skill ZIP archive",err)
+	default:
+		writeAPIJSON(w,http.StatusCreated,map[string]any{"data":item,"meta":requestMeta(r)})
+	}
+}
+
+func (h *managedAdminRoutes) listSkillVersionFiles(w http.ResponseWriter,r *http.Request) {
+	if !h.authorize(w,r,false) { return }
+	items,err:=h.skills.ListVersionResources(r.Context(),r.PathValue("skillID"),r.PathValue("versionID"))
+	if errors.Is(err,skillruntime.ErrSkillNotFound) {
+		writeAPIError(w,http.StatusNotFound,"RESOURCE_NOT_FOUND","Skill 或版本不存在",r)
+		return
+	}
+	if err!=nil { h.internal(w,r,"list immutable Skill resources",err);return }
+	writeAPIJSON(w,http.StatusOK,map[string]any{"data":map[string]any{"items":items},"meta":requestMeta(r)})
 }
 
 func (h *managedAdminRoutes) setSkillEnabled(w http.ResponseWriter,r *http.Request) {

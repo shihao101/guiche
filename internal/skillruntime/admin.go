@@ -37,6 +37,7 @@ type AdminItem struct {
 	Version string `json:"version"`
 	ValidatorStatus string `json:"validator_status"`
 	ContentHash string `json:"content_hash"`
+	ResourceCount int `json:"resource_count"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -74,6 +75,7 @@ func (a *Admin) List(ctx context.Context) ([]AdminItem,error) {
 	rows,err:=a.pool.Query(ctx,`
 		SELECT s.id::text,s.name,s.domain,s.description,s.source_type,s.trust_level,s.status,
 		       COALESCE(v.version,''),COALESCE(v.validator_status,''),COALESCE(v.content_hash,''),
+		       COALESCE((SELECT COUNT(*) FROM skill_version_files file WHERE file.skill_version_id=v.id),0),
 		       s.created_at,s.updated_at
 		FROM skills s LEFT JOIN skill_versions v ON v.id=s.current_version_id
 		ORDER BY s.domain,s.name
@@ -82,7 +84,7 @@ func (a *Admin) List(ctx context.Context) ([]AdminItem,error) {
 	defer rows.Close()
 	items:=make([]AdminItem,0)
 	for rows.Next(){var item AdminItem
-		if err:=rows.Scan(&item.ID,&item.Name,&item.Domain,&item.Description,&item.SourceType,&item.TrustLevel,&item.Status,&item.Version,&item.ValidatorStatus,&item.ContentHash,&item.CreatedAt,&item.UpdatedAt);err!=nil{return nil,fmt.Errorf("scan managed Skill: %w",err)}
+		if err:=rows.Scan(&item.ID,&item.Name,&item.Domain,&item.Description,&item.SourceType,&item.TrustLevel,&item.Status,&item.Version,&item.ValidatorStatus,&item.ContentHash,&item.ResourceCount,&item.CreatedAt,&item.UpdatedAt);err!=nil{return nil,fmt.Errorf("scan managed Skill: %w",err)}
 		items=append(items,item)
 	}
 	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate managed Skills: %w",err)}
@@ -92,44 +94,87 @@ func (a *Admin) List(ctx context.Context) ([]AdminItem,error) {
 // Import validates a complete SKILL.md document before persisting an immutable,
 // content-addressed version. Imported guidance starts disabled until an operator
 // explicitly activates it; Skill text never grants Tool or Policy permissions.
-func (a *Admin) Import(ctx context.Context, raw []byte) (AdminItem,error) {
-	skill,err:=ParseSkillDocument(raw)
-	if err!=nil{return AdminItem{},fmt.Errorf("%w: %v",ErrSkillInvalid,err)}
-	builtin,err:=NewBuiltinRegistry();if err!=nil{return AdminItem{},err}
-	if _,exists:=builtin.skills[skill.Name];exists{return AdminItem{},ErrSkillConflict}
-	versionID,err:=identity.NewUUID();if err!=nil{return AdminItem{},err}
-	hash:=contentHash(raw)
-	manifest,err:=json.Marshal(map[string]string{"name":skill.Name,"description":skill.Description,"domain":skill.Domain,"capability":skill.Capability,"version":skill.Version})
-	if err!=nil{return AdminItem{},err}
-	tx,err:=a.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return AdminItem{},fmt.Errorf("begin Skill import: %w",err)}
-	defer func(){_ = tx.Rollback(ctx)}()
+func (a *Admin) Import(ctx context.Context, raw []byte) (AdminItem, error) {
+	skill, err := ParseSkillDocument(raw)
+	if err != nil {
+		return AdminItem{}, fmt.Errorf("%w: %v", ErrSkillInvalid, err)
+	}
+	return a.persistSkillVersion(ctx, skill, raw, contentHash(raw), map[string]any{
+		"status": "VALID",
+		"checks": []string{"front_matter", "domain", "capability", "size", "utf8"},
+	}, nil)
+}
 
-	var skillID,sourceType string
-	err=tx.QueryRow(ctx,`SELECT id::text,source_type FROM skills WHERE name=$1 FOR UPDATE`,skill.Name).Scan(&skillID,&sourceType)
-	if errors.Is(err,pgx.ErrNoRows) {
-		skillID,err=identity.NewUUID();if err!=nil{return AdminItem{},err}
-		_,err=tx.Exec(ctx,`INSERT INTO skills(id,name,domain,description,source_type,trust_level,status)
-			VALUES($1,$2,$3,$4,'USER_GLOBAL','T3','DISABLED')`,skillID,skill.Name,skill.Domain,skill.Description)
-		if err!=nil {
-			if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
-			return AdminItem{},fmt.Errorf("create managed Skill: %w",err)
+// ImportArchive validates a complete package and atomically persists its
+// immutable document and resources. Scripts are never executed.
+func (a *Admin) ImportArchive(ctx context.Context, raw []byte) (AdminItem, error) {
+	parsed, err := ParseSkillArchive(raw, a.limits)
+	if err != nil {
+		return AdminItem{}, fmt.Errorf("%w: %v", ErrSkillInvalid, err)
+	}
+	return a.persistSkillVersion(ctx, parsed.Skill, parsed.Document, parsed.PackageHash,
+		parsed.ValidationReport, parsed.Resources)
+}
+
+func (a *Admin) persistSkillVersion(ctx context.Context, skill Skill, document []byte, packageHash string, validationReport map[string]any, resources []SkillArchiveResource) (AdminItem, error) {
+	builtin, err := NewBuiltinRegistry()
+	if err != nil { return AdminItem{}, err }
+	if _, exists := builtin.skills[skill.Name]; exists { return AdminItem{}, ErrSkillConflict }
+	versionID, err := identity.NewUUID()
+	if err != nil { return AdminItem{}, err }
+	manifest, err := json.Marshal(map[string]string{
+		"name": skill.Name, "description": skill.Description, "domain": skill.Domain,
+		"capability": skill.Capability, "version": skill.Version,
+	})
+	if err != nil { return AdminItem{}, err }
+	reportJSON, err := json.Marshal(validationReport)
+	if err != nil { return AdminItem{}, err }
+	tx, err := a.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil { return AdminItem{}, fmt.Errorf("begin Skill import: %w", err) }
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var skillID, sourceType string
+	err = tx.QueryRow(ctx, "SELECT id::text,source_type FROM skills WHERE name=$1 FOR UPDATE", skill.Name).Scan(&skillID, &sourceType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		skillID, err = identity.NewUUID()
+		if err != nil { return AdminItem{}, err }
+		_, err = tx.Exec(ctx, "INSERT INTO skills(id,name,domain,description,source_type,trust_level,status) VALUES($1,$2,$3,$4,'USER_GLOBAL','T3','DISABLED')",
+			skillID, skill.Name, skill.Domain, skill.Description)
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "unique") { return AdminItem{}, ErrSkillConflict }
+			return AdminItem{}, fmt.Errorf("create managed Skill: %w", err)
 		}
-	} else if err!=nil {
-		return AdminItem{},fmt.Errorf("lock Skill name for version import: %w",err)
-	} else if sourceType!="USER_GLOBAL" {
-		return AdminItem{},ErrSkillConflict
+	} else if err != nil {
+		return AdminItem{}, fmt.Errorf("lock Skill name for version import: %w", err)
+	} else if sourceType != "USER_GLOBAL" {
+		return AdminItem{}, ErrSkillConflict
 	}
 
-	_,err=tx.Exec(ctx,`INSERT INTO skill_versions(id,skill_id,version,content_hash,manifest,directory_key,validator_status,validation_report,content)
-		VALUES($1,$2,$3,$4,$5::jsonb,$6,'VALID',$7::jsonb,$8)`,versionID,skillID,skill.Version,hash,string(manifest),"db://skill-version/"+versionID,`{"status":"VALID","checks":["front_matter","domain","capability","size","utf8"]}`,raw)
-	if err!=nil {
-		if strings.Contains(strings.ToLower(err.Error()),"unique"){return AdminItem{},ErrSkillConflict}
-		return AdminItem{},fmt.Errorf("persist immutable Skill version: %w",err)
+	_, err = tx.Exec(ctx, "INSERT INTO skill_versions(id,skill_id,version,content_hash,manifest,directory_key,validator_status,validation_report,content) VALUES($1,$2,$3,$4,$5::jsonb,$6,'VALID',$7::jsonb,$8)",
+		versionID, skillID, skill.Version, packageHash, string(manifest), "db://skill-version/"+versionID, string(reportJSON), document)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") { return AdminItem{}, ErrSkillConflict }
+		return AdminItem{}, fmt.Errorf("persist immutable Skill version: %w", err)
 	}
-	_,err=tx.Exec(ctx,`UPDATE skills SET current_version_id=$2,domain=$3,description=$4,status='DISABLED',updated_at=NOW() WHERE id=$1`,skillID,versionID,skill.Domain,skill.Description)
-	if err!=nil{return AdminItem{},fmt.Errorf("set current Skill version: %w",err)}
-	if err:=tx.Commit(ctx);err!=nil{return AdminItem{},fmt.Errorf("commit Skill import: %w",err)}
-	return AdminItem{ID:skillID,Name:skill.Name,Domain:skill.Domain,Description:skill.Description,SourceType:"USER_GLOBAL",TrustLevel:"T3",Status:"DISABLED",Version:skill.Version,ValidatorStatus:"VALID",ContentHash:hash,CreatedAt:time.Now().UTC(),UpdatedAt:time.Now().UTC()},nil
+	for _, resource := range resources {
+		fileID, idErr := identity.NewUUID()
+		if idErr != nil { return AdminItem{}, idErr }
+		_, err = tx.Exec(ctx, "INSERT INTO skill_version_files(id,skill_version_id,relative_path,resource_type,media_type,size_bytes,content_hash,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+			fileID, versionID, resource.RelativePath, resource.ResourceType, resource.MediaType,
+			resource.SizeBytes, resource.ContentHash, resource.Content)
+		if err != nil { return AdminItem{}, fmt.Errorf("persist Skill resource %q: %w", resource.RelativePath, err) }
+	}
+	_, err = tx.Exec(ctx, "UPDATE skills SET current_version_id=$2,domain=$3,description=$4,status='DISABLED',updated_at=NOW() WHERE id=$1",
+		skillID, versionID, skill.Domain, skill.Description)
+	if err != nil { return AdminItem{}, fmt.Errorf("set current Skill version: %w", err) }
+	if err := tx.Commit(ctx); err != nil { return AdminItem{}, fmt.Errorf("commit Skill import: %w", err) }
+	now := time.Now().UTC()
+	return AdminItem{
+		ID: skillID, Name: skill.Name, Domain: skill.Domain, Description: skill.Description,
+		SourceType: "USER_GLOBAL", TrustLevel: "T3", Status: "DISABLED",
+		Version: skill.Version, ValidatorStatus: "VALID", ContentHash: packageHash,
+		ResourceCount: len(resources), CreatedAt: now, UpdatedAt: now,
+	}, nil
 }
 
 func (a *Admin) SetEnabled(ctx context.Context,id string,enabled bool) error {
@@ -161,22 +206,52 @@ type AdminVersion struct {
 	Version string `json:"version"`
 	ValidatorStatus string `json:"validator_status"`
 	ContentHash string `json:"content_hash"`
+	ResourceCount int `json:"resource_count"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type AdminResource struct {
+	RelativePath string `json:"relative_path"`
+	ResourceType string `json:"resource_type"`
+	MediaType string `json:"media_type"`
+	SizeBytes int64 `json:"size_bytes"`
+	ContentHash string `json:"content_hash"`
 }
 
 func (a *Admin) ListVersions(ctx context.Context,skillID string) ([]AdminVersion,error) {
 	var exists bool
 	if err:=a.pool.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM skills WHERE id=$1)`,skillID).Scan(&exists);err!=nil{return nil,err}
 	if !exists{return nil,ErrSkillNotFound}
-	rows,err:=a.pool.Query(ctx,`SELECT id::text,version,validator_status,content_hash,created_at FROM skill_versions WHERE skill_id=$1 ORDER BY created_at DESC,version DESC`,skillID)
+	rows,err:=a.pool.Query(ctx,`SELECT version.id::text,version.version,version.validator_status,version.content_hash,COALESCE((SELECT COUNT(*) FROM skill_version_files file WHERE file.skill_version_id=version.id),0),version.created_at FROM skill_versions version WHERE version.skill_id=$1 ORDER BY version.created_at DESC,version.version DESC`,skillID)
 	if err!=nil{return nil,fmt.Errorf("list Skill versions: %w",err)}
 	defer rows.Close()
 	items:=make([]AdminVersion,0)
 	for rows.Next(){var item AdminVersion
-		if err:=rows.Scan(&item.ID,&item.Version,&item.ValidatorStatus,&item.ContentHash,&item.CreatedAt);err!=nil{return nil,fmt.Errorf("scan Skill version: %w",err)}
+		if err:=rows.Scan(&item.ID,&item.Version,&item.ValidatorStatus,&item.ContentHash,&item.ResourceCount,&item.CreatedAt);err!=nil{return nil,fmt.Errorf("scan Skill version: %w",err)}
 		items=append(items,item)
 	}
 	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate Skill versions: %w",err)}
+	return items,nil
+}
+
+
+func (a *Admin) ListVersionResources(ctx context.Context, skillID, versionID string) ([]AdminResource, error) {
+	var exists bool
+	err := a.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM skill_versions v JOIN skills s ON s.id=v.skill_id WHERE s.id=$1 AND v.id=$2)", skillID, versionID).Scan(&exists)
+	if err != nil { return nil, err }
+	if !exists { return nil, ErrSkillNotFound }
+	rows, err := a.pool.Query(ctx, "SELECT relative_path,resource_type,media_type,size_bytes,content_hash FROM skill_version_files WHERE skill_version_id=$1 ORDER BY relative_path", versionID)
+	if err != nil { return nil, fmt.Errorf("list Skill version resources: %w", err) }
+	defer rows.Close()
+	items := make([]AdminResource, 0)
+	for rows.Next() {
+		var item AdminResource
+		if err := rows.Scan(&item.RelativePath,&item.ResourceType,&item.MediaType,&item.SizeBytes,&item.ContentHash); err != nil {
+			return nil, fmt.Errorf("scan Skill version resource: %w", err)
+		}
+		items = append(items,item)
+	}
+	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate Skill version resources: %w", err) }
 	return items,nil
 }
 
