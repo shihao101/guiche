@@ -420,8 +420,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		if err := w.waitForAgentDelegations(ctx, lease, taskContext, pendingDelegationIDs, &toolResults, &blocked); err != nil {
 			if ctx.Err() != nil { _ = w.repository.FailTask(context.Background(), lease, "AGENT_RESUME_DELEGATION_WAIT_FAILED", err.Error()); return err }
 			blocked = appendUnique(blocked, "Prior delegated Agent results could not be restored: "+safeSummary(err.Error()))
+		} else {
+			pendingDelegationIDs = nil
 		}
-		pendingDelegationIDs = nil
 	}
 	// Also restore Evidence from already-completed delegations when a resumed
 	// Agent has no pending child work left to wait for.
@@ -604,19 +605,23 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			}
 		}
 		if len(delegationIDs) > 0 {
-			if err := w.waitForAgentDelegations(ctx, lease, taskContext, delegationIDs, &toolResults, &blocked); err != nil {
+			waitErr := w.waitForAgentDelegations(ctx, lease, taskContext, delegationIDs, &toolResults, &blocked)
+			if waitErr != nil {
 				if ctx.Err() != nil {
-					_ = w.repository.FailTask(context.Background(), lease, "AGENT_DELEGATION_WAIT_FAILED", err.Error())
-					return err
+					_ = w.repository.FailTask(context.Background(), lease, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
+					return waitErr
 				}
-				blocked = appendUnique(blocked, "Delegated Agent results could not be collected: "+safeSummary(err.Error()))
+				blocked = appendUnique(blocked, "Delegated Agent results could not be collected: "+safeSummary(waitErr.Error()))
+			} else {
+				pending := make([]string, 0, len(pendingDelegationIDs))
+				for _, id := range pendingDelegationIDs { if !containsString(delegationIDs, id) { pending = append(pending, id) } }
+				pendingDelegationIDs = pending
 			}
 			if err := w.loadDelegatedEvidence(ctx, taskContext.Run.ProjectID, toolResults, evidenceByID, &evidenceItems, &newEvidenceIDs, &blocked); err != nil {
 				return err
 			}
-			pending := make([]string, 0, len(pendingDelegationIDs))
-			for _, id := range pendingDelegationIDs { if !containsString(delegationIDs, id) { pending = append(pending, id) } }
-			pendingDelegationIDs = pending
+			// Keep unresolved delegation IDs in the checkpoint so a resumed Agent
+			// can recover them instead of silently treating an incomplete wait as done.
 			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
 				blocked = appendUnique(blocked, "Delegation result checkpoint could not be persisted: "+safeSummary(err.Error()))
 			}
