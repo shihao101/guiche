@@ -807,3 +807,12 @@
 - [x] 中间 Agent 失败时，将其尚未接受的 PROPOSED 专家委派终结为 CANCELLED；已接受的后代继续执行并由祖先等待，避免丢弃仍可交付的工作。
 - [x] 增加纯逻辑嵌套树展开测试和 PostgreSQL 18 多层级委派树查询断言。
 - [ ] 最新提交 `442fdc4` 后的 GitHub Actions 尚待完整验证。
+
+## 2026-12-16 追加研发记录：嵌套委派归属、失败收敛与取消竞态补强
+
+- [x] ProposeAgentDelegation 从当前 Agent Task 的 child_task_id 反查父委派，并沿 Agent Run resume lineage 识别祖先委派；防止恢复后的动态专家创建脱离委派树的孤儿节点。
+- [x] ListAgentDelegationsForParent、waitForAgentDelegations 和 CompleteTask 统一按有界递归树发现、等待和校验嵌套委派，而非只看直接子 Agent。
+- [x] 中间 Agent 失败时终结其未接受的 PROPOSED 子委派，过期失败 Agent Run lineage 的待处理消息；已接受的后代继续执行并纳入祖先等待与 Evidence 归并。
+- [x] 父 Agent 取消时，完成初始委派树取消后重新读取权威树并执行有界补偿扫描，清理并发取消窗口中刚提交的嵌套委派；重复取消不再因根节点已 CANCELLED 而提前跳过后代清理。
+- [x] Planner 提示明确区分非阻塞消息协作与需要执行/返回结果的工作委派；后者必须走可等待、可归并的 delegation_requests。
+- [ ] 最新提交 `c7e553e` 后的 GitHub Actions 尚待完整验证。
