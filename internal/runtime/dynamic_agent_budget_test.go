@@ -2,17 +2,17 @@ package runtime
 
 import "testing"
 
-func TestApplyDynamicAgentBudgetOverridesDoesNotTreatBaseDefaultsAsCeilings(t *testing.T) {
+func TestApplyDynamicAgentBudgetOverridesDoesNotInventCeilingsFromProfilesOrModels(t *testing.T) {
 	result, err := applyDynamicAgentBudgetOverrides(
 		map[string]int64{"max_tool_calls": 4},
 		nil,
 		map[string]int64{"max_tool_calls": 90},
 	)
 	if err != nil {
-		t.Fatalf("base profile default incorrectly limited the dynamic Agent: %v", err)
+		t.Fatalf("unconfigured model-proposed budget should not fail planning: %v", err)
 	}
-	if result["max_tool_calls"] != 90 {
-		t.Fatalf("dynamic Agent budget = %d, want 90", result["max_tool_calls"])
+	if result["max_tool_calls"] != 0 {
+		t.Fatalf("dynamic Agent budget = %d, want zero/unlimited without Operator configuration", result["max_tool_calls"])
 	}
 }
 
@@ -24,24 +24,30 @@ func TestApplyDynamicAgentBudgetOverridesHonorsExplicitOperatorCeilings(t *testi
 	); err == nil {
 		t.Fatal("dynamic Agent exceeded an explicit operator-configured budget")
 	}
-	result, err := applyDynamicAgentBudgetOverrides(
-		map[string]int64{"max_tool_calls": 4},
-		map[string]int64{"max_tool_calls": 8},
-		map[string]int64{"max_tool_calls": 8},
-	)
-	if err != nil || result["max_tool_calls"] != 8 {
-		t.Fatalf("operator ceiling boundary was not accepted: result=%v error=%v", result, err)
+	for _, requested := range []map[string]int64{
+		nil,
+		{"max_tool_calls": 0},
+		{"max_tool_calls": 8},
+	} {
+		result, err := applyDynamicAgentBudgetOverrides(
+			map[string]int64{"max_tool_calls": 4},
+			map[string]int64{"max_tool_calls": 8},
+			requested,
+		)
+		if err != nil || result["max_tool_calls"] != 8 {
+			t.Fatalf("operator ceiling was not retained for request %v: result=%v error=%v", requested, result, err)
+		}
 	}
 }
 
-func TestApplyDynamicAgentBudgetOverridesTreatsZeroAsUnconfiguredCeiling(t *testing.T) {
+func TestApplyDynamicAgentBudgetOverridesTreatsZeroAsUnlimited(t *testing.T) {
 	result, err := applyDynamicAgentBudgetOverrides(
 		nil,
 		map[string]int64{"max_model_calls": 0},
 		map[string]int64{"max_model_calls": 100000},
 	)
-	if err != nil || result["max_model_calls"] != 100000 {
-		t.Fatalf("zero operator budget should mean no configured ceiling: result=%v error=%v", result, err)
+	if err != nil || result["max_model_calls"] != 0 {
+		t.Fatalf("zero Operator budget should remain unlimited: result=%v error=%v", result, err)
 	}
 }
 
