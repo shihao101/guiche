@@ -246,6 +246,10 @@ func validatePreparedExecution(input ExecutionInput) error {
 	return nil
 }
 
+func NormalizeTCPPortExpression(expression string) (string, error) {
+	return normalizeTCPPortExpression(expression)
+}
+
 func normalizeTCPPortExpression(expression string) (string, error) {
 	if expression == "all" {
 		return "-", nil
