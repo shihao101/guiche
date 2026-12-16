@@ -295,7 +295,7 @@ func (w *AgentTaskWorker) startAgentMessageLeaseRenewal(ctx context.Context, lea
 	}
 	renewalCtx, cancel := context.WithCancel(ctx)
 	go func() {
-		ticker := time.NewTicker(time.Minute)
+		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {

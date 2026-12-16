@@ -877,3 +877,9 @@
 - [x] 对每轮 specialist delegation fan-out 设置明确上限 8，避免单轮无限创建专家任务；后续仍由 AI 在下一轮依据新证据动态决定是否继续委派。
 - [x] 新增测试覆盖 14 条专家结果在通用结果截断时仍全部保留，以及单轮超额委派被拒绝。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：Inbox lease 与 Task lease 的故障恢复窗口
+
+- [x] 将 Inbox 初始租约及续租期限从 300 秒收敛到 30 秒，避免 Worker 进程硬退出后，恢复中的 Agent Task 长时间等待旧消息租约自然过期。
+- [x] 将消息租约续租周期调整为 10 秒，并继续使用 owner + generation fencing；正常长时间 Planner/Tool 工作由独立续租协程维持租约。
+- [x] 静态回读确认 Receive 与 Extend 使用一致的 30 秒期限，续租周期小于租约期限，任务退出时仍有独立 NACK 清理。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。

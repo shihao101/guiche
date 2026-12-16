@@ -260,7 +260,7 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		err := tx.QueryRow(ctx, `
 			UPDATE agent_messages
 			SET status='PROCESSING',attempts=attempts+1,lease_owner=$3,
-			    lease_until=NOW()+INTERVAL '300 seconds',lease_generation=lease_generation+1
+			    lease_until=NOW()+INTERVAL '30 seconds',lease_generation=lease_generation+1
 			WHERE id=$1 AND project_id=$2
 			  AND (status='PENDING' OR (status='PROCESSING' AND lease_until <= NOW()))
 			RETURNING attempts,lease_generation,lease_until
@@ -308,7 +308,7 @@ func (r *PostgresRepository) ExtendAgentMessageLease(ctx context.Context, projec
 	}
 	command, err := r.pool.Exec(ctx, `
 		UPDATE agent_messages
-		SET lease_until=NOW()+INTERVAL '300 seconds'
+		SET lease_until=NOW()+INTERVAL '30 seconds'
 		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
 		  AND receiver_agent_run_id=$4 AND status='PROCESSING'
 		  AND lease_owner=$5 AND lease_generation=$6
