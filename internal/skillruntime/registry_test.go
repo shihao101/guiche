@@ -46,6 +46,10 @@ func TestRegistryLimitsFromEnvironmentPreservesUnlimitedZero(t *testing.T) {
 	t.Setenv("GQ_SKILL_MAX_FILE_BYTES", "0")
 	t.Setenv("GQ_SKILL_MAX_CONTEXT_BYTES", "0")
 	t.Setenv("GQ_SKILL_MAX_PER_AGENT", "0")
+	t.Setenv("GQ_SKILL_MAX_ARCHIVE_BYTES", "0")
+	t.Setenv("GQ_SKILL_MAX_UNPACKED_BYTES", "0")
+	t.Setenv("GQ_SKILL_MAX_FILES", "0")
+	t.Setenv("GQ_SKILL_MAX_PATH_DEPTH", "0")
 	limits, err := RegistryLimitsFromEnvironment()
 	if err != nil { t.Fatal(err) }
 	if limits != (RegistryLimits{}) { t.Fatalf("zero Skill budgets were not preserved: %#v", limits) }

@@ -38,7 +38,11 @@ type Skill struct {
 type RegistryLimits struct {
 	MaxSkillFileBytes int64
 	MaxSkillContextBytes int64
+	MaxSkillArchiveBytes int64
+	MaxSkillUnpackedBytes int64
 	MaxSkillsPerAgent int
+	MaxSkillFiles int
+	MaxSkillPathDepth int
 }
 
 type Registry struct {
@@ -65,6 +69,8 @@ func RegistryLimitsFromEnvironment() (RegistryLimits, error) {
 	for key, target := range map[string]*int64{
 		"GQ_SKILL_MAX_FILE_BYTES": &limits.MaxSkillFileBytes,
 		"GQ_SKILL_MAX_CONTEXT_BYTES": &limits.MaxSkillContextBytes,
+		"GQ_SKILL_MAX_ARCHIVE_BYTES": &limits.MaxSkillArchiveBytes,
+		"GQ_SKILL_MAX_UNPACKED_BYTES": &limits.MaxSkillUnpackedBytes,
 	} {
 		raw := strings.TrimSpace(os.Getenv(key))
 		if raw == "" { continue }
@@ -77,6 +83,16 @@ func RegistryLimitsFromEnvironment() (RegistryLimits, error) {
 		if err != nil || value < 0 { return RegistryLimits{}, errors.New("GQ_SKILL_MAX_PER_AGENT must be a non-negative integer (zero disables this budget)") }
 		limits.MaxSkillsPerAgent = value
 	}
+	for key, target := range map[string]*int{
+		"GQ_SKILL_MAX_FILES": &limits.MaxSkillFiles,
+		"GQ_SKILL_MAX_PATH_DEPTH": &limits.MaxSkillPathDepth,
+	} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" { continue }
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 { return RegistryLimits{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", key) }
+		*target = value
+	}
 	return limits, nil
 }
 
@@ -84,7 +100,9 @@ func NewRegistryWithLimits(source fs.FS, limits RegistryLimits) (*Registry, erro
 	if source == nil {
 		return nil, errors.New("Skill filesystem is required")
 	}
-	if limits.MaxSkillFileBytes < 0 || limits.MaxSkillContextBytes < 0 || limits.MaxSkillsPerAgent < 0 {
+	if limits.MaxSkillFileBytes < 0 || limits.MaxSkillContextBytes < 0 ||
+		limits.MaxSkillArchiveBytes < 0 || limits.MaxSkillUnpackedBytes < 0 ||
+		limits.MaxSkillsPerAgent < 0 || limits.MaxSkillFiles < 0 || limits.MaxSkillPathDepth < 0 {
 		return nil, errors.New("Skill Registry limits must be non-negative")
 	}
 	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{}), disabledNames: make(map[string]struct{}), limits: limits}
