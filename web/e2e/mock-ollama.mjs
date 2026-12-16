@@ -141,7 +141,8 @@ function answer(system, user) {
     };
   }
 
-  if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.")) {
+  if (system.includes("You are the Guiche Evidence Analyst for one completed tool-evidence collection phase.") ||
+      (parsedUser.task && parsedUser.available_evidence && parsedUser.tool_results)) {
     const payload = JSON.parse(user);
     if (!payload.task?.id || (!payload.task.parent_task_id && (payload.coverage_test_cases ?? []).length < 2)) {
       throw new Error("Evidence Analyst context lacks Task or Coverage cases");
