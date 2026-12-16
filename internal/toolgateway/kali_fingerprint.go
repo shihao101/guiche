@@ -13,8 +13,8 @@ import (
 const kaliTCPFingerprintCapability = "web.tcp_service_fingerprint"
 const kaliTCPFingerprintTool = "builtin.kali.nmap_tcp_fingerprint"
 
-// KaliExecutor exposes only the fixed execution profile implemented by dockerexec.Manager.
-// It intentionally has no generic command or argument passthrough.
+// KaliExecutor exposes schema-validated Nmap assessment parameters. It intentionally
+// has no generic command, executable, script or raw argv passthrough.
 type KaliExecutor interface {
 	Execute(context.Context, dockerexec.ExecutionInput) (dockerexec.ExecutionResult, error)
 }
@@ -54,17 +54,38 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		return nil, ErrInvalidRequest
 	}
 
-	profile := "tcp-top100"
-	if rawProfile, exists := request.Parameters["profile"]; exists {
-		value, ok := rawProfile.(string)
-		if !ok || (value != "tcp-top100" && value != "tcp-top1000") {
-			return nil, ErrInvalidRequest
-		}
-		profile = value
+	ports, ok := request.Parameters["ports"].(string)
+	if !ok {
+		return nil, ErrInvalidRequest
+	}
+	serviceDetection := false
+	if raw, exists := request.Parameters["service_detection"]; exists {
+		value, ok := raw.(bool)
+		if !ok { return nil, ErrInvalidRequest }
+		serviceDetection = value
+	}
+	var timingTemplate *int
+	if raw, exists := request.Parameters["timing_template"]; exists {
+		value, ok := integerParameter(raw)
+		if !ok || value < 0 || value > 5 { return nil, ErrInvalidRequest }
+		timingTemplate = &value
+	}
+	var maxRetries *int64
+	if raw, exists := request.Parameters["max_retries"]; exists {
+		value, ok := integerParameter(raw)
+		if !ok || value < 0 { return nil, ErrInvalidRequest }
+		converted := int64(value)
+		maxRetries = &converted
+	}
+	hostTimeoutSeconds := int64(0)
+	if raw, exists := request.Parameters["host_timeout_seconds"]; exists {
+		value, ok := integerParameter(raw)
+		if !ok || value < 0 { return nil, ErrInvalidRequest }
+		hostTimeoutSeconds = int64(value)
 	}
 
-	// Target, executable, flags, port range and timeout are source-controlled.
-	// The model may choose only one reviewed profile identifier, never argv.
+	// The AI selects the TCP port set and optional fingerprinting parameters.
+	// Only validated Nmap arguments are constructed by the isolated Executor.
 	result, err := h.executor.Execute(ctx, dockerexec.ExecutionInput{
 		RequestID:        request.RequestID,
 		ToolRunID:        request.ToolRunID,
@@ -74,9 +95,13 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		EngagementID: request.EngagementID,
 		TaskID:       request.TaskID,
 		AgentRunID:   request.AgentRunID,
-		ToolKey:      kaliTCPFingerprintTool,
-		Profile:      profile,
-		Target:       target,
+		ToolKey: kaliTCPFingerprintTool,
+		Ports: ports,
+		ServiceDetection: serviceDetection,
+		TimingTemplate: timingTemplate,
+		MaxRetries: maxRetries,
+		HostTimeoutSeconds: hostTimeoutSeconds,
+		Target: target,
 	})
 	if err != nil {
 		return nil, err
@@ -91,7 +116,11 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		"capability":   kaliTCPFingerprintCapability,
 		"target":       result.Target,
 		"resolved_ip": result.ResolvedIP,
-		"profile":      result.Profile,
+		"ports": result.Ports,
+		"service_detection": result.ServiceDetection,
+		"timing_template": result.TimingTemplate,
+		"max_retries": result.MaxRetries,
+		"host_timeout_seconds": result.HostTimeoutSeconds,
 		"exit_code":    result.ExitCode,
 		"stdout":       result.Stdout,
 		"stderr":       result.Stderr,
@@ -101,7 +130,7 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		"limitations": []string{
 			"Single explicitly authorized host only. Domain targets are resolved once to exactly one IPv4 address.",
 			"The resolved IPv4 address must independently appear in the active INCLUDE scope and must not match any EXCLUDE scope.",
-			"Fixed TCP top-100 or top-1000 service fingerprint profile selected from a reviewed enum; Nmap receives the pinned IP and performs no DNS lookup. No UDP, exploit scripts, credential attacks or arbitrary commands.",
+			"AI-selected TCP port expression and validated service fingerprint options; Nmap receives the pinned IP and performs no DNS lookup. No UDP, NSE scripts, credential attacks or arbitrary commands.",
 			"Tool output is evidence for later analysis, not a vulnerability conclusion.",
 		},
 	})
@@ -141,4 +170,25 @@ func excludedHostScope(target TargetScope, excluded []TargetScope) bool {
 		}
 	}
 	return false
+}
+
+func integerParameter(raw any) (int, bool) {
+	switch value := raw.(type) {
+	case int:
+		return value, true
+	case int32:
+		return int(value), true
+	case int64:
+		if int64(int(value)) != value { return 0, false }
+		return int(value), true
+	case float64:
+		if value != float64(int(value)) { return 0, false }
+		return int(value), true
+	case json.Number:
+		parsed, err := value.Int64()
+		if err != nil || int64(int(parsed)) != parsed { return 0, false }
+		return int(parsed), true
+	default:
+		return 0, false
+	}
 }
