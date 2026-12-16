@@ -331,3 +331,14 @@
 - 读取上限 128 KiB；只保留 HTTP 状态、选定头、SHA-256 和结构计数；不回传 contact、robots 路径或 sitemap URL。`security.txt` 字段名还做 ASCII allowlist 清理，防止污染模型上下文。
 - 新增 Migration 000045、可回退 SQL、Web Skill、Tool Registry handler、Skill allowlist 与 PostgreSQL 注册集成断言；Go 合成测试覆盖固定路径、禁止重定向和数据值脱敏。
 - 最近阶段 Actions：Run `49674980677` 对应 Cloud IAM/LLM 阶段四项全绿；Run `49675542827` 的 Go/Python 已通过，PostgreSQL 18 与 browser E2E 当时仍在运行。后续新 HEAD 尚待验证。
+
+## 2026-12-16 API Safe Endpoint Probe 与 Android Manifest 语义审查
+
+- 新增 API Safe Endpoint Probe：Capability `api.safe_endpoint_probe`，固定为单个 Task 授权的 `API_ENDPOINT:https://...` 执行一次无凭据 GET；不携带 Cookie/Token/查询参数/Body，不跟随重定向，不发现路由、不执行状态变更方法。
+- 响应仅保留状态码、选定安全响应头、有限 JSON 顶层键名、TLS/HTTP 被动观察和响应体 SHA-256；不保存原始响应值，256 KiB 截断边界明确记录。
+- Handler 已注册到 Builtin Tool Registry；Migration 000044 注册 Tool / Tool Version / Capability Mapping，并为 API_SECURITY_SPECIALIST 绑定对应 Skill 和能力。
+- 新增 API Safe Endpoint Probe Skill，明确该能力是独立动态观察，与静态 OpenAPI/Swagger 审查分离；LLM 负责结合 Schema、Evidence 和运行观察进行漏洞判断，不把 2xx 自动判定为越权。
+- 新增 Go 单元测试覆盖精确 HTTPS 目标格式、单请求、响应值不落盘、禁止参数扩权、禁止跟随重定向；PG18 集成测试断言 Migration 注册、Profile allowlist 和 Tool Mapping。
+- Android APK 静态审查新增 Binary XML Manifest 解码，读取 package、minSdk/targetSdk、exported 组件、权限声明和 debuggable 标志；不依赖仅能读取明文 XML 的不完整实现。
+- GitHub Actions Run #49677196651 的 Go、Python、PostgreSQL 18 均成功；Web E2E 在 API 启动阶段失败，日志证实为新增 androidbinary v1.0.6 缺少 go.sum 记录。已从公开 Go 生态仓库交叉核对并补入模块及 go.mod checksum，修复提交 `977bb8d3ae996bf2617179acd39c998040b66120`；该提交的 Run #49681101191 尚在运行。
+- 本轮遵循要求未在本地构建或运行测试；以 GitHub Actions 最新 HEAD 结果作为后续验收依据。
