@@ -36,6 +36,15 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	if existing, found, lookupErr := loadIdempotentAgentMessage(ctx, tx, input, trust); lookupErr != nil {
+		return AgentMessage{}, fmt.Errorf("load Agent message idempotency replay: %w", lookupErr)
+	} else if found {
+		if err := tx.Commit(ctx); err != nil {
+			return AgentMessage{}, fmt.Errorf("commit idempotent Agent message replay: %w", err)
+		}
+		return existing, nil
+	}
+
 	var engagementID, taskID string
 	err = tx.QueryRow(ctx, `
 		SELECT sender.engagement_id::text, sender.task_id::text
@@ -115,38 +124,11 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 		input.CorrelationID, input.ContentSchema, []byte(input.Content), []byte(trust),
 		input.IdempotencyKey, expiry).Scan(&createdAt, &expiresAt, &status, &attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
-		var existing AgentMessage
-		var existingCreated, existingExpiry time.Time
-		var samePayload bool
-		err = tx.QueryRow(ctx, `
-			SELECT id::text,project_id::text,runtime_run_id::text,
-			       sender_agent_run_id::text,receiver_agent_run_id::text,
-			       COALESCE(delegation_id::text,''),message_type,correlation_id::text,
-			       content_schema,content,trust_classification,status,attempts,created_at,expires_at,
-			       (receiver_agent_run_id=$4 AND COALESCE(delegation_id::text,'')=$5
-			        AND message_type=$6 AND content_schema=$7
-			        AND content=$8::jsonb AND trust_classification=$9::jsonb
-			        AND correlation_id=$10) AS same_payload
-			FROM agent_messages
-			WHERE runtime_run_id=$1 AND sender_agent_run_id=$2 AND idempotency_key=$3
-		`, input.RuntimeRunID, input.SenderAgentRunID, input.IdempotencyKey,
-			input.ReceiverAgentRunID, input.DelegationID, string(input.MessageType), input.ContentSchema,
-			[]byte(input.Content), []byte(trust), input.CorrelationID).Scan(
-			&existing.ID, &existing.ProjectID, &existing.RuntimeRunID,
-			&existing.SenderAgentRunID, &existing.ReceiverAgentRunID,
-			&existing.DelegationID, &existing.MessageType, &existing.CorrelationID,
-			&existing.ContentSchema, &existing.Content, &existing.TrustClassification,
-			&existing.Status, &existing.Attempts, &existingCreated, &existingExpiry,
-			&samePayload,
-		)
-		if err != nil {
-			return AgentMessage{}, fmt.Errorf("load idempotent Agent message: %w", err)
+		existing, found, lookupErr := loadIdempotentAgentMessage(ctx, tx, input, trust)
+		if lookupErr != nil {
+			return AgentMessage{}, fmt.Errorf("load idempotent Agent message: %w", lookupErr)
 		}
-		if existing.ProjectID != input.ProjectID || !samePayload {
-			return AgentMessage{}, ErrAgentCollaborationInvalid
-		}
-		existing.CreatedAt = existingCreated.UTC().Format(time.RFC3339Nano)
-		existing.ExpiresAt = existingExpiry.UTC().Format(time.RFC3339Nano)
+		if !found { return AgentMessage{}, ErrAgentCollaborationInvalid }
 		if err := tx.Commit(ctx); err != nil {
 			return AgentMessage{}, fmt.Errorf("commit idempotent Agent message read: %w", err)
 		}
@@ -377,4 +359,38 @@ func (r *PostgresRepository) AcknowledgeAgentMessage(ctx context.Context, projec
 		return nil
 	}
 	return ErrAgentMessageUnavailable
+}
+
+func loadIdempotentAgentMessage(ctx context.Context, tx pgx.Tx, input AgentMessageInput, trust json.RawMessage) (AgentMessage, bool, error) {
+	var existing AgentMessage
+	var createdAt, expiresAt time.Time
+	var samePayload bool
+	err := tx.QueryRow(ctx, `
+		SELECT id::text,project_id::text,runtime_run_id::text,
+		       sender_agent_run_id::text,receiver_agent_run_id::text,
+		       COALESCE(delegation_id::text,''),message_type,correlation_id::text,
+		       content_schema,content,trust_classification,status,attempts,created_at,expires_at,
+		       (receiver_agent_run_id=$4 AND COALESCE(delegation_id::text,'')=$5
+		        AND message_type=$6 AND content_schema=$7
+		        AND content=$8::jsonb AND trust_classification=$9::jsonb
+		        AND correlation_id=$10) AS same_payload
+		FROM agent_messages
+		WHERE runtime_run_id=$1 AND sender_agent_run_id=$2 AND idempotency_key=$3
+	`, input.RuntimeRunID, input.SenderAgentRunID, input.IdempotencyKey,
+		input.ReceiverAgentRunID, input.DelegationID, string(input.MessageType),
+		input.ContentSchema, []byte(input.Content), []byte(trust), input.CorrelationID).Scan(
+		&existing.ID, &existing.ProjectID, &existing.RuntimeRunID,
+		&existing.SenderAgentRunID, &existing.ReceiverAgentRunID,
+		&existing.DelegationID, &existing.MessageType, &existing.CorrelationID,
+		&existing.ContentSchema, &existing.Content, &existing.TrustClassification,
+		&existing.Status, &existing.Attempts, &createdAt, &expiresAt, &samePayload,
+	)
+	if errors.Is(err, pgx.ErrNoRows) { return AgentMessage{}, false, nil }
+	if err != nil { return AgentMessage{}, false, err }
+	if existing.ProjectID != input.ProjectID || !samePayload {
+		return AgentMessage{}, false, ErrAgentCollaborationInvalid
+	}
+	existing.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
+	existing.ExpiresAt = expiresAt.UTC().Format(time.RFC3339Nano)
+	return existing, true, nil
 }
