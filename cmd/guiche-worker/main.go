@@ -203,8 +203,13 @@ func run() error {
 	}
 	evidenceLimit, err := envInt("GQ_AGENT_MAX_EVIDENCE_PER_ENGAGEMENT", 0)
 	if err != nil || evidenceLimit < 0 { return errors.New("GQ_AGENT_MAX_EVIDENCE_PER_ENGAGEMENT must be non-negative; zero means unlimited") }
+	knowledgeLimit, err := envInt("GQ_AGENT_MAX_KNOWLEDGE_REFERENCES", 0)
+	if err != nil || knowledgeLimit < 0 { return errors.New("GQ_AGENT_MAX_KNOWLEDGE_REFERENCES must be non-negative; zero means unlimited") }
+	memoryLimit, err := envInt("GQ_AGENT_MAX_MEMORY_REFERENCES", 0)
+	if err != nil || memoryLimit < 0 { return errors.New("GQ_AGENT_MAX_MEMORY_REFERENCES must be non-negative; zero means unlimited") }
 	agentWorker, err := runtime.NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, runtime.AgentTaskWorkerConfig{
-		WorkerID: workerID + "-agents", LeaseSeconds: agentLease, EvidenceLimit: evidenceLimit, PollInterval: agentPoll, Logger: logger,
+		WorkerID: workerID + "-agents", LeaseSeconds: agentLease, EvidenceLimit: evidenceLimit,
+		KnowledgeLimit: knowledgeLimit, MemoryLimit: memoryLimit, PollInterval: agentPoll, Logger: logger,
 	})
 	if err != nil {
 		return err
