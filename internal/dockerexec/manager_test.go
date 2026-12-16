@@ -65,6 +65,19 @@ func testConfig(t *testing.T) Config {
 	}
 }
 
+
+func TestConfigAllowsUnlimitedResourceBudgets(t *testing.T) {
+	config := testConfig(t)
+	config.MemoryBytes = 0
+	config.NanoCPUs = 0
+	config.PidsLimit = 0
+	config.OutputLimit = 0
+	config.ExecutionTimeout = 0
+	if err := config.Validate(); err != nil {
+		t.Fatalf("zero resource budgets should mean unlimited: %v", err)
+	}
+}
+
 func validExecutionInput() ExecutionInput {
 	return ExecutionInput{
 		RequestID:        "11111111-1111-4111-8111-111111111111",
