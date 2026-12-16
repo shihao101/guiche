@@ -36,7 +36,8 @@ function statusLabel(value: string): string {
     CANCELLED: "已取消", CANCELLING: "正在取消", QUEUED: "排队中", INITIALIZING: "初始化",
     SUCCEEDED: "成功", TIMED_OUT: "超时", CREATED: "已创建",
     PROPOSED: "已提出委派", ACCEPTED: "已接受委派", REJECTED: "委派已拒绝",
-    BLOCKED: "受策略阻止",
+    WAITING_MODEL: "等待模型响应", WAITING_TOOL: "等待工具执行",
+    QUARANTINED: "已隔离", BLOCKED: "受策略阻止",
   };
   return labels[value] ?? value;
 }
