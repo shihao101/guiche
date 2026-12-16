@@ -46,16 +46,16 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				'description', profile.description, 'dynamic_instructions', profile.dynamic_instructions,
 				'input_schema', profile.input_schema, 'output_schema', profile.output_schema,
 				'budget_defaults', jsonb_build_object(
-				'max_duration_seconds', COALESCE(budget.max_duration_seconds, ($1::jsonb->>'max_duration_seconds')::bigint),
-				'max_iterations', COALESCE(budget.max_iterations, ($1::jsonb->>'max_iterations')::bigint),
-				'max_tool_calls', COALESCE(budget.max_tool_calls, ($1::jsonb->>'max_tool_calls')::bigint),
-				'max_model_calls', COALESCE(budget.max_model_calls, ($1::jsonb->>'max_model_calls')::bigint),
-				'max_retries', COALESCE(budget.max_retries, ($1::jsonb->>'max_retries')::bigint),
-				'max_concurrency', COALESCE(budget.max_concurrency, ($1::jsonb->>'max_concurrency')::bigint),
-				'max_output_bytes', COALESCE(budget.max_output_bytes, ($1::jsonb->>'max_output_bytes')::bigint),
-				'max_cpu_millis', COALESCE(budget.max_cpu_millis, ($1::jsonb->>'max_cpu_millis')::bigint),
-				'max_memory_bytes', COALESCE(budget.max_memory_bytes, ($1::jsonb->>'max_memory_bytes')::bigint),
-				'max_disk_bytes', COALESCE(budget.max_disk_bytes, ($1::jsonb->>'max_disk_bytes')::bigint),
+				'max_duration_seconds', COALESCE(($1::jsonb->>'max_duration_seconds')::bigint, budget.max_duration_seconds),
+				'max_iterations', COALESCE(($1::jsonb->>'max_iterations')::bigint, budget.max_iterations),
+				'max_tool_calls', COALESCE(($1::jsonb->>'max_tool_calls')::bigint, budget.max_tool_calls),
+				'max_model_calls', COALESCE(($1::jsonb->>'max_model_calls')::bigint, budget.max_model_calls),
+				'max_retries', COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries),
+				'max_concurrency', COALESCE(($1::jsonb->>'max_concurrency')::bigint, budget.max_concurrency),
+				'max_output_bytes', COALESCE(($1::jsonb->>'max_output_bytes')::bigint, budget.max_output_bytes),
+				'max_cpu_millis', COALESCE(($1::jsonb->>'max_cpu_millis')::bigint, budget.max_cpu_millis),
+				'max_memory_bytes', COALESCE(($1::jsonb->>'max_memory_bytes')::bigint, budget.max_memory_bytes),
+				'max_disk_bytes', COALESCE(($1::jsonb->>'max_disk_bytes')::bigint, budget.max_disk_bytes),
 				'max_model_tokens_per_call', ($1::jsonb->>'max_model_tokens_per_call')::bigint,
 				'max_plan_output_tokens', ($1::jsonb->>'max_plan_output_tokens')::bigint,
 				'max_analysis_output_tokens', ($1::jsonb->>'max_analysis_output_tokens')::bigint
@@ -66,16 +66,16 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				'required_capabilities', CASE WHEN profile.is_dynamic THEN profile.requested_capabilities ELSE task.required_capabilities END,
 				'allowed_skills', profile.allowed_skills
 			), jsonb_build_object(
-				'max_duration_seconds', COALESCE(budget.max_duration_seconds, ($1::jsonb->>'max_duration_seconds')::bigint),
-				'max_iterations', COALESCE(budget.max_iterations, ($1::jsonb->>'max_iterations')::bigint),
-				'max_tool_calls', COALESCE(budget.max_tool_calls, ($1::jsonb->>'max_tool_calls')::bigint),
-				'max_model_calls', COALESCE(budget.max_model_calls, ($1::jsonb->>'max_model_calls')::bigint),
-				'max_retries', COALESCE(budget.max_retries, ($1::jsonb->>'max_retries')::bigint),
-				'max_concurrency', COALESCE(budget.max_concurrency, ($1::jsonb->>'max_concurrency')::bigint),
-				'max_output_bytes', COALESCE(budget.max_output_bytes, ($1::jsonb->>'max_output_bytes')::bigint),
-				'max_cpu_millis', COALESCE(budget.max_cpu_millis, ($1::jsonb->>'max_cpu_millis')::bigint),
-				'max_memory_bytes', COALESCE(budget.max_memory_bytes, ($1::jsonb->>'max_memory_bytes')::bigint),
-				'max_disk_bytes', COALESCE(budget.max_disk_bytes, ($1::jsonb->>'max_disk_bytes')::bigint),
+				'max_duration_seconds', COALESCE(($1::jsonb->>'max_duration_seconds')::bigint, budget.max_duration_seconds),
+				'max_iterations', COALESCE(($1::jsonb->>'max_iterations')::bigint, budget.max_iterations),
+				'max_tool_calls', COALESCE(($1::jsonb->>'max_tool_calls')::bigint, budget.max_tool_calls),
+				'max_model_calls', COALESCE(($1::jsonb->>'max_model_calls')::bigint, budget.max_model_calls),
+				'max_retries', COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries),
+				'max_concurrency', COALESCE(($1::jsonb->>'max_concurrency')::bigint, budget.max_concurrency),
+				'max_output_bytes', COALESCE(($1::jsonb->>'max_output_bytes')::bigint, budget.max_output_bytes),
+				'max_cpu_millis', COALESCE(($1::jsonb->>'max_cpu_millis')::bigint, budget.max_cpu_millis),
+				'max_memory_bytes', COALESCE(($1::jsonb->>'max_memory_bytes')::bigint, budget.max_memory_bytes),
+				'max_disk_bytes', COALESCE(($1::jsonb->>'max_disk_bytes')::bigint, budget.max_disk_bytes),
 				'max_model_tokens_per_call', ($1::jsonb->>'max_model_tokens_per_call')::bigint,
 				'max_plan_output_tokens', ($1::jsonb->>'max_plan_output_tokens')::bigint,
 				'max_analysis_output_tokens', ($1::jsonb->>'max_analysis_output_tokens')::bigint
@@ -117,7 +117,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		) parent_agent ON TRUE
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.next_attempt_at <= NOW()
-		  AND task.attempt_count <= COALESCE(budget.max_retries, ($1::jsonb->>'max_retries')::bigint)
+		  AND task.attempt_count <= COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries)
 		  AND (
 			task.status IN ('READY', 'CREATED')
 			OR (
