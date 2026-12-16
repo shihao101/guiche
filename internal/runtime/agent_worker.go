@@ -655,7 +655,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				stopMessageLeaseRenewal()
 				stopMessageLeaseRenewal = func() {}
 				if ctx.Err() != nil {
-					_ = w.repository.FailTask(context.Background(), lease, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
+					_ = w.repository.FailTask(context.Background(), lease, "AGENT_DELEGATION_WAIT_CANCELLED", waitErr.Error())
 					return waitErr
 				}
 				blocked = appendUnique(blocked, "Delegated Agent results could not be collected: "+safeSummary(waitErr.Error()))
