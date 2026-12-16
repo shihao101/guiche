@@ -195,6 +195,17 @@ func TestBuildCommandSupportsOptionalScanSettings(t *testing.T) {
 
 func ptrInt(value int) *int { return &value }
 
+func TestExecutionBudgetsUseConfiguredMinimumWithoutHiddenDefaults(t *testing.T) {
+	if got := effectiveExecutionTimeout(0, 0); got != 0 { t.Fatalf("unconfigured timeout = %v", got) }
+	if got := effectiveExecutionTimeout(0, 45); got != 45*time.Second { t.Fatalf("request timeout = %v", got) }
+	if got := effectiveExecutionTimeout(90*time.Second, 45); got != 45*time.Second { t.Fatalf("minimum timeout = %v", got) }
+	if got := effectiveExecutionTimeout(30*time.Second, 45); got != 30*time.Second { t.Fatalf("executor timeout = %v", got) }
+	if got := effectiveOutputLimit(0, 0); got != 0 { t.Fatalf("unconfigured output limit = %d", got) }
+	if got := effectiveOutputLimit(0, 4096); got != 4096 { t.Fatalf("request output limit = %d", got) }
+	if got := effectiveOutputLimit(8192, 4096); got != 4096 { t.Fatalf("minimum output limit = %d", got) }
+	if got := effectiveOutputLimit(2048, 4096); got != 2048 { t.Fatalf("executor output limit = %d", got) }
+}
+
 func TestManagerExecuteUsesIsolatedContainerAndSelectedParameters(t *testing.T) {
 	engine := &fakeEngine{stdout: []byte("<nmaprun />")}
 	manager, err := NewManagerWithEngine(testConfig(t), engine)
