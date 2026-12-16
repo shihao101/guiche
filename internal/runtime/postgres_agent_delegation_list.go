@@ -13,12 +13,13 @@ func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, 
 	}
 	rows, err := r.pool.Query(ctx, `
 		WITH RECURSIVE lineage AS (
-			SELECT id,resumes_agent_run_id,0 AS depth FROM agent_runs
+			SELECT id,resumes_agent_run_id,ARRAY[id] AS path FROM agent_runs
 			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.path || previous.id
 			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2
+			  AND NOT previous.id=ANY(lineage.path)
 		),
 		delegation_tree(id,depth) AS (
 			SELECT id,0 FROM agent_delegations
