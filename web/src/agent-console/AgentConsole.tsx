@@ -534,6 +534,9 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
                   <strong>{agent.agent_name}</strong>
                   <span>{agent.assigned_objective}</span>
                   <small>{agent.depth > 0 ? `第 ${agent.depth} 层专家 · 父 Agent ${agent.parent_agent_execution_id ?? "待启动"}` : "主 Agent"}</small>
+                  {agent.resumes_agent_execution_id && (
+                    <small>恢复自 Agent {agent.resumes_agent_execution_id}</small>
+                  )}
                 </div>
                 <span className="agent-console-agent-state">{statusLabel(agent.status)}</span>
               </div>
