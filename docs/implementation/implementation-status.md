@@ -427,6 +427,8 @@
 ## 2026-12-16 LLM Endpoint Probe response metadata bounds
 
 - LLM Endpoint Probe 的响应头与 Content-Type 原先直接写入 Evidence 输出，未统一使用响应元数据长度限制。
-- 现对允许输出的响应头值应用 `safeExcerpt(..., 1024)`，并对独立 `content_type` 字段应用 256 字节上限；响应体仍只保留哈希、大小和 JSON 顶层键名，不保存原始响应值。
-- 扩展合成回归测试，使用超长 Server 与 Content-Type 响应头，断言输出字段保持在各自上限内。
+- 现对允许输出的响应头值应用 `safeExcerpt(..., 1024)`，并对独立 `content_type` 字段应用 256 字符上限（截断时附加一个省略标记）；响应体仍只保留哈希、大小和 JSON 顶层键名，不保存原始响应值。
+- 扩展合成回归测试，使用超长 Server 与 Content-Type 响应头，断言输出字段保持在各自字符上限内，且正确容纳截断标记。
 - 本轮只进行源码静态检查并通过 GitHub API 推送；未在本地构建或运行测试。该提交的 Actions 结果须在阶段统一验证时确认。
+
+- 首轮 Actions 的 Go 单元测试指出 `safeExcerpt` 会在达到字符上限时额外附加 Unicode 省略标记；已将回归断言修正为按 Unicode 字符计数，避免把 UTF-8 字节长度误判为超限。该修复尚待后续 Actions 验证。

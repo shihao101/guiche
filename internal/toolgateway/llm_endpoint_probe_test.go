@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestLLMEndpointURLRequiresExactHTTPSReference(t *testing.T) {
@@ -65,12 +66,12 @@ func TestLLMSafeEndpointProbeRecordsMetadataWithoutCredentialsOrPrompt(t *testin
 	if response["status_code"] != float64(http.StatusOK) || response["body_sha256"] == "" {
 		t.Fatalf("unexpected response metadata: %#v", response)
 	}
-	if len(response["content_type"].(string)) > 256 {
-		t.Fatalf("content type metadata was not bounded: %d bytes", len(response["content_type"].(string)))
+	if utf8.RuneCountInString(response["content_type"].(string)) > 257 {
+		t.Fatalf("content type metadata was not bounded: %d runes", utf8.RuneCountInString(response["content_type"].(string)))
 	}
 	headers := response["headers"].(map[string]any)
-	if len(headers["Server"].(string)) > 1024 {
-		t.Fatalf("server header metadata was not bounded: %d bytes", len(headers["Server"].(string)))
+	if utf8.RuneCountInString(headers["Server"].(string)) > 1025 {
+		t.Fatalf("server header metadata was not bounded: %d runes", utf8.RuneCountInString(headers["Server"].(string)))
 	}
 	keys := response["json_top_level_keys"].([]any)
 	if len(keys) != 1 || keys[0] != "data" { t.Fatalf("JSON keys = %#v", keys) }

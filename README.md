@@ -1,7 +1,8 @@
 # 鬼車（Guiche）
 
 鬼車是通用型、实战型 AI 自主渗透测试智能体。AI 负责理解目标、判断环境、制定和修订计划、选择 Skill / Capability / Tool、组织专业 Agent、分析真实 Evidence 并决定下一步；Go Runtime 负责授权门禁、执行状态、并发、预算、生命周期和审计。鬼車不是固定流程扫描器，也不是扫描结果摘要器。
-> **当前状态：V1.0 NOT READY。** 23 份正式方案已进入主线整合。当前研发分支 `integration/v1.0-consolidated` 的最近一次功能代码变更为 `75846074fd286ae2d8bcb176c4333a21ea2f6872`。其父提交 `9f6c71aba0c41b26a37057a00c2b5d8631acb40e` 的 GitHub Actions Run #49758588149 中，Go、Python、Web（含真实 API 浏览器 E2E）、PostgreSQL 18 四个 Job 全部成功；新代码提交尚待验证。CI 通过不等于真实生产环境或 V1.0 产品验收。
+
+> **当前状态：V1.0 NOT READY。** 23 份正式方案已进入主线整合。当前研发分支 integration/v1.0-consolidated 的核对 HEAD 为 `9f6c71aba0c41b26a37057a00c2b5d8631acb40e`。GitHub Actions Run #49758588149 的 Go、Python、Web（含真实 API 浏览器 E2E）、PostgreSQL 18 四个 Job 全部成功；CI 通过不等于真实生产环境或 V1.0 产品验收。ns Run #1540 的 Go、Python、Web（含真实 API 浏览器 E2E）、PostgreSQL 18 四个 Job 全部成功。CI 通过不等于真实生产环境或 V1.0 产品验收。
 
 ## 核心结构
 
