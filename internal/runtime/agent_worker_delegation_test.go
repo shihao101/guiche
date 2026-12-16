@@ -362,3 +362,63 @@ func TestAgentPostDelegationReviewRequiresRemainingModelBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestAppendDelegationResultRefreshesCheckpointedOutcomeFromAuthoritativeState(t *testing.T) {
+	results := []agentToolResult{{
+		CapabilityKey: "AGENT_DELEGATION",
+		DelegationID: "delegation-recovered",
+		Status: "FAILED",
+		BlockedReason: "stale failure from an earlier checkpoint",
+		EvidenceIDs: []string{"evidence-old"},
+	}}
+	blocked := make([]string, 0)
+	completed := AgentDelegation{
+		ID: "delegation-recovered",
+		ChildRole: "Cloud Evidence Analyst",
+		Status: "COMPLETED",
+		TargetRefs: []string{"target-cloud"},
+		ResultSummary: map[string]any{
+			"status": "COMPLETED",
+			"summary": "The resumed specialist completed the requested review.",
+			"evidence_ids": []any{"evidence-new", "evidence-new"},
+		},
+	}
+	appendDelegationResult(&results, &blocked, completed)
+	if len(results) != 1 {
+		t.Fatalf("refreshed delegation result count = %d, want exactly one", len(results))
+	}
+	got := results[0]
+	if got.Status != "COMPLETED" || got.BlockedReason != "" {
+		t.Fatalf("stale failure state survived authoritative completion: %+v", got)
+	}
+	if !reflect.DeepEqual(got.EvidenceIDs, []string{"evidence-new"}) {
+		t.Fatalf("refreshed Evidence IDs = %#v, want latest child Evidence", got.EvidenceIDs)
+	}
+	if !reflect.DeepEqual(got.TargetRefs, []string{"target-cloud"}) {
+		t.Fatalf("refreshed target refs = %#v, want authoritative targets", got.TargetRefs)
+	}
+	// Replaying the same authoritative row must replace in place, not append.
+	appendDelegationResult(&results, &blocked, completed)
+	if len(results) != 1 {
+		t.Fatalf("idempotent replay duplicated delegation result: %d", len(results))
+	}
+}
+
+func TestAppendDelegationResultRefreshesPartialFailureEvidence(t *testing.T) {
+	results := []agentToolResult{{
+		CapabilityKey: "AGENT_DELEGATION", DelegationID: "delegation-partial",
+		Status: "RUNNING",
+	}}
+	blocked := make([]string, 0)
+	item := AgentDelegation{
+		ID: "delegation-partial", ChildRole: "Web Evidence Analyst", Status: "FAILED",
+		ResultSummary: map[string]any{"summary": "Stopped after partial collection.", "evidence_ids": []string{"evidence-partial"}},
+	}
+	appendDelegationResult(&results, &blocked, item)
+	if len(results) != 1 || results[0].Status != "FAILED" {
+		t.Fatalf("latest failed delegation state was not merged: %+v", results)
+	}
+	if !reflect.DeepEqual(results[0].EvidenceIDs, []string{"evidence-partial"}) {
+		t.Fatalf("partial child Evidence was lost: %#v", results[0].EvidenceIDs)
+	}
+}
