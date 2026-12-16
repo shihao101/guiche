@@ -724,3 +724,10 @@
 - 修复 `TransitionRun` 只更新 `runtime_runs` 并写 Runtime Event、却不推进来源 Control Turn 的生命周期缺口。Manual Console Run 进入 QUEUED/INITIALIZING/PLANNING/RUNNING/WAITING_APPROVAL/WAITING_USER/PAUSED/CANCELLING 时，现在在同一事务中更新 Control Turn 状态并追加 `RUNTIME_RUN_STATUS_CHANGED` 对话事件。
 - Planner 等路径通过 `TransitionRun` 直接结束 Run 时，现在也会在同一事务内最终化 Control Turn，保存 Assistant 终态回复并写入 TURN_COMPLETED/TURN_FAILED/TURN_CANCELLED；BUDGET_EXHAUSTED 映射为 FAILED。已有 run-completion 和取消路径的终态幂等保护保持有效。
 - 新增状态映射单元回归，覆盖所有当前 RunStatus，包括终态走单独最终化路径，避免未来增加状态时悄悄落入错误的活动状态。
+
+
+## 2026-12-16 Tool execution budget semantics: passive Web request
+
+- Removed the passive Web metadata handler's private 9-second timeout. It now obeys the execution context supplied by Tool Gateway, so only the operator-configured Tool/Run deadline can constrain request duration; an unconfigured deadline is not silently replaced by a code-level ceiling.
+- Added a cancellation regression using a blocking HTTPS test server: caller cancellation must terminate the in-flight request and propagate `context.Canceled`.
+- This is a source-level change and test addition; no local test/build was run. It does not imply the six-domain live capability set is complete.
