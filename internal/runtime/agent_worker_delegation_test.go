@@ -277,3 +277,33 @@ func TestExpandAgentDelegationTreeRejectsInconsistentPersistedDepth(t *testing.T
 		t.Fatalf("expandAgentDelegationTree() = %v, want only root for inconsistent depth metadata", got)
 	}
 }
+
+func TestRetainFirstAgentCapabilityCallDefersStaleBatch(t *testing.T) {
+	plan := agentPlan{CapabilityCalls: []agentToolCall{
+		{CapabilityKey: "web.passive_surface_review"},
+		{CapabilityKey: "api.safe_endpoint_probe"},
+		{CapabilityKey: "cloud.public_resource_probe"},
+	}}
+	deferred := retainFirstAgentCapabilityCall(&plan)
+	if deferred != 2 {
+		t.Fatalf("deferred calls = %d, want 2", deferred)
+	}
+	if len(plan.CapabilityCalls) != 1 || plan.CapabilityCalls[0].CapabilityKey != "web.passive_surface_review" {
+		t.Fatalf("retained capability calls = %#v, want only the AI's first selected call", plan.CapabilityCalls)
+	}
+}
+
+func TestRetainFirstAgentCapabilityCallPreservesSingleOrEmptyPlan(t *testing.T) {
+	for _, calls := range [][]agentToolCall{
+		{},
+		{{CapabilityKey: "api.safe_endpoint_probe"}},
+	} {
+		plan := agentPlan{CapabilityCalls: calls}
+		if deferred := retainFirstAgentCapabilityCall(&plan); deferred != 0 {
+			t.Fatalf("deferred calls = %d, want 0 for %d selected calls", deferred, len(calls))
+		}
+		if len(plan.CapabilityCalls) != len(calls) {
+			t.Fatalf("capability call count changed from %d to %d", len(calls), len(plan.CapabilityCalls))
+		}
+	}
+}
