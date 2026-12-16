@@ -178,6 +178,7 @@ export function AgentConsole() {
     let active = true;
     setError(null);
     setConnectionState("connecting");
+    setEvents([]);
     eventCursorRef.current = 0;
     void loadConversationData(conversationID).catch((reason: unknown) => {
       if (active) setError(reason instanceof Error ? reason.message : "加载会话失败。");
