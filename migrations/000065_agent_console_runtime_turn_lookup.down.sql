@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_runtime_runs_source_control_turn;
