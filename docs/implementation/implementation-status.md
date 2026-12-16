@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：f44bf4ce699ea18deb04105955aec91e4e554cc3
-最近一次 Actions 状态：Run #2196 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
+最近一次状态记录前分支 HEAD：6faf98191a6d3d6693358f2e0729e1585abb813d
+最近一次 Actions 状态：Run #2214 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #978） |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 41 组版本化 Migration；最新整合提交对应 Run #1540 的 PostgreSQL 18 migration and integrity tests 成功 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 57 组版本化 Migration；Migration Runner 与 PostgreSQL 18 完整性测试需以最新 HEAD Actions 验证 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
@@ -402,3 +402,5 @@
 - 新增 down migration，恢复 000056 后仍保留正数历史值的 Supervisor、Planner Specialist 与 API Evidence Reviewer 原始默认值；不回滚 000056 已清零的领域专家 Profile。
 - Migration Runner 预期数量更新为 57；PostgreSQL 18 Migration 集成测试新增断言，所有全局静态内置 Profile 的规范预算键均不得包含正数隐式上限。
 - 最新代码已推送；最新 HEAD 对应 Actions 尚待验证。未执行本地构建或测试。
+
+- 补充修复 Evidence 上下文读取：`AgentTaskWorker` 默认 `EvidenceLimit=0` 表示不限，但 Engagement Evidence Repository 原先使用 `LIMIT 0` 返回空列表；现改为 `LIMIT NULLIF(limit,0)`，与 Task Evidence、Knowledge、Memory 和 Agent Message 的零值语义一致。PostgreSQL Runtime 集成测试新增断言，零值会加载全部 Engagement Evidence。
