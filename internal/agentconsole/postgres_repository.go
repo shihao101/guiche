@@ -512,20 +512,8 @@ func (r *PostgresRepository) ListAgentDispatches(
 		SELECT dispatch.id::text, dispatch.command_turn_id::text,
 		       dispatch.agent_execution_id::text, dispatch.agent_type,
 		       dispatch.agent_name, dispatch.assigned_objective,
-		       CASE agent.status
-		           WHEN 'TIMED_OUT' THEN 'TIMED_OUT'
-		           WHEN 'INITIALIZING' THEN 'INITIALIZING'
-		           WHEN 'COMPLETING' THEN 'COMPLETING'
-		           WHEN 'WAITING_APPROVAL' THEN 'WAITING_FOR_APPROVAL'
-		           WHEN 'WAITING_MODEL' THEN 'WAITING_MODEL'
-		           WHEN 'WAITING_TOOL' THEN 'WAITING_TOOL'
-		           WHEN 'PAUSED' THEN 'PAUSED'
-		           WHEN 'COMPLETED' THEN 'COMPLETED'
-		           WHEN 'FAILED' THEN 'FAILED'
-		           WHEN 'CANCELLED' THEN 'CANCELLED'
-		           WHEN 'QUARANTINED' THEN 'QUARANTINED'
-		           ELSE dispatch.status
-		       END,
+		       CASE WHEN agent.status = 'WAITING_APPROVAL'
+		            THEN 'WAITING_FOR_APPROVAL' ELSE agent.status END,
 		       dispatch.started_at, dispatch.completed_at,
 		       COALESCE(delegation.parent_agent_run_id::text, agent.parent_agent_run_id::text, '') AS parent_agent_execution_id,
 		       COALESCE(delegation.id::text, '') AS delegation_id,
