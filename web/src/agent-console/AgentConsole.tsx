@@ -53,6 +53,7 @@ function eventLabel(value: string): string {
     AGENT_ATTEMPT_RESUMED: "Agent 已从上次执行检查点恢复",
     AGENT_TASK_RETRY_SCHEDULED: "Agent 失败后已安排重试",
     AGENT_TASK_COMPLETED: "任务完成并保存证据",
+    AGENT_EVIDENCE_AND_FINDINGS_PERSISTED: "证据与漏洞候选/裁决结果已持久化",
     AGENT_TASK_FAILED: "Agent 任务失败",
     AGENT_DELEGATION_FAILED: "专家 Agent 执行失败，父 Agent 可重新规划",
     AGENT_MESSAGE_SENT: "Agent 发送协作消息",
