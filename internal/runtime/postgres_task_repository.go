@@ -714,15 +714,15 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	}
 	var unresolvedDelegations int
 	err = tx.QueryRow(ctx, `
-		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,depth) AS (
-			SELECT id,resumes_agent_run_id,0
+		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,depth,path) AS (
+			SELECT id,resumes_agent_run_id,0,ARRAY[id]
 			FROM agent_runs
 			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.depth+1
+			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.depth+1,parent_lineage.path || previous.id
 			FROM agent_runs previous
 			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
-			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND parent_lineage.depth<8
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(parent_lineage.path)
 		),
 		delegation_tree(id,depth) AS (
 			SELECT id,0 FROM agent_delegations
@@ -969,13 +969,13 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		// specialist orphaned; accepted descendants remain visible to the
 		// ancestor's recursive wait and can still return useful Evidence.
 		if _, err := tx.Exec(ctx, `
-			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
-				SELECT id,resumes_agent_run_id,0 FROM agent_runs
+			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth,path) AS (
+				SELECT id,resumes_agent_run_id,0,ARRAY[id] FROM agent_runs
 				WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 				UNION ALL
-				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1,lineage.path || previous.id
 				FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(lineage.path)
 			)
 			UPDATE agent_delegations delegation
 			SET status='CANCELLED',
@@ -992,13 +992,13 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 			return fmt.Errorf("cancel unaccepted child delegations after Agent failure: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `
-			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
-				SELECT id,resumes_agent_run_id,0 FROM agent_runs
+			WITH RECURSIVE lineage(id,resumes_agent_run_id,depth,path) AS (
+				SELECT id,resumes_agent_run_id,0,ARRAY[id] FROM agent_runs
 				WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 				UNION ALL
-				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+				SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1,lineage.path || previous.id
 				FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+				WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(lineage.path)
 			)
 			UPDATE agent_messages
 			SET status='EXPIRED',lease_owner=NULL,lease_until=NULL,
@@ -1024,7 +1024,6 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 			                WHERE evidence_record.project_id=delegation.project_id
 			                  AND evidence_record.task_id=delegation.child_task_id
 			                ORDER BY evidence_record.collected_at,evidence_record.id
-			                LIMIT 100
 			            ) child_evidence
 			        ),'[]'::jsonb)
 			    ),
@@ -1094,13 +1093,13 @@ func settleAgentInboxForTaskCompletionTx(ctx context.Context, tx pgx.Tx, lease T
 	// A bulk completion-time ACK could consume a newer delivery this Agent never processed.
 	var pending int
 	err := tx.QueryRow(ctx, `
-		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
-			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth,path) AS (
+			SELECT id,resumes_agent_run_id,0,ARRAY[id] FROM agent_runs
 			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1,lineage.path || previous.id
 			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(lineage.path)
 		)
 		SELECT COUNT(*) FROM agent_messages message
 		WHERE message.project_id=$1 AND message.runtime_run_id=$2
@@ -1122,7 +1121,6 @@ func listTaskEvidenceIDsTx(ctx context.Context, tx pgx.Tx, projectID, taskID str
 		FROM evidence
 		WHERE project_id=$1 AND task_id=$2
 		ORDER BY collected_at,id
-		LIMIT 100
 	`, projectID, taskID)
 	if err != nil {
 		return nil, fmt.Errorf("query child Task Evidence IDs: %w", err)
