@@ -11,7 +11,7 @@ import (
 func TestBuildAgentCapabilityCatalogContextFiltersToImmutableAllowlist(t *testing.T) {
 	items := []toolgateway.CapabilityCatalogItem{
 		{CapabilityKey: "web.passive_surface_review", Name: "Web Passive", AgentGuidance: "single HTTPS GET"},
-		{CapabilityKey: "api.safe_endpoint_probe", Name: "API Probe", AgentGuidance: "exact API endpoint"},
+		{CapabilityKey: "api.safe_endpoint_probe", Name: "API Probe", AgentGuidance: "exact API endpoint", InputSchema: json.RawMessage(`{"type":"object","required":["endpoint"]}`), OutputSchema: json.RawMessage(`{"type":"object","required":["status_code"]}`)},
 		{CapabilityKey: "cloud.configuration_review", Name: "Cloud Review", AgentGuidance: "static evidence only"},
 	}
 	encoded, err := buildAgentCapabilityCatalogContext(items, []string{
@@ -35,6 +35,10 @@ func TestBuildAgentCapabilityCatalogContextFiltersToImmutableAllowlist(t *testin
 	if payload.Items[0].CapabilityKey != "api.safe_endpoint_probe" ||
 		payload.Items[1].CapabilityKey != "cloud.configuration_review" {
 		t.Fatalf("catalog order or filtering is incorrect: %#v", payload.Items)
+	}
+	if string(payload.Items[0].InputSchema) != `{"type":"object","required":["endpoint"]}` ||
+		string(payload.Items[0].OutputSchema) != `{"type":"object","required":["status_code"]}` {
+		t.Fatalf("JSON Schema contracts were not preserved for the AI: %#v", payload.Items[0])
 	}
 	if len(payload.Missing) != 1 || payload.Missing[0] != "missing.capability" {
 		t.Fatalf("missing allowlisted capabilities were not surfaced: %#v", payload.Missing)
