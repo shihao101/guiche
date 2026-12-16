@@ -1563,7 +1563,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		ContextReferences: []map[string]any{},
 		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
 		ProposedBudget: map[string]int64{
-			"max_duration_seconds": 10, "max_iterations": 1, "max_tool_calls": 1,
+			"max_duration_seconds": 60, "max_iterations": 1, "max_tool_calls": 1,
 			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 1024,
 		},
 		CompletionCriteria: []string{"Return an evidence-linked specialist result."},
