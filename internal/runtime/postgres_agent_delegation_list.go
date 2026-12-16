@@ -5,8 +5,9 @@ import (
 	"fmt"
 )
 
-// ListAgentDelegationsForParent returns the bounded delegation tree for one
-// parent Agent Execution, ordered by creation time for deterministic replay.
+// ListAgentDelegationsForParent returns the complete cycle-safe delegation tree for one
+// parent Agent Execution, ordered by creation time for deterministic replay. The caller
+// applies the current Runtime Run's depth policy after loading the persisted lineage.
 func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, projectID, runtimeRunID, parentAgentRunID string) ([]AgentDelegation, error) {
 	if projectID == "" || runtimeRunID == "" || parentAgentRunID == "" {
 		return nil, ErrAgentCollaborationInvalid
