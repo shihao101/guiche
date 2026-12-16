@@ -578,10 +578,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		}
 		blocked = appendUnique(blocked, w.sendAgentMessages(ctx, lease, taskContext, plan.MessagesToSend)...)
 		blocked = appendUnique(blocked, plan.BlockedReasons...)
-		delegationIDs, delegationBlocked := w.createAgentDelegations(ctx, lease, taskContext, plan.DelegationRequests)
-		blocked = appendUnique(blocked, delegationBlocked...)
-		pendingDelegationIDs = appendUnique(pendingDelegationIDs, delegationIDs...)
-		if len(plan.CapabilityCalls) == 0 && len(delegationIDs) == 0 {
+		if len(plan.CapabilityCalls) == 0 && len(plan.DelegationRequests) == 0 {
 			// Acknowledge only after the accepted plan has been applied. If the
 			// round is interrupted before this point, the inbox lease can expire
 			// and the message can be delivered again instead of being lost.
@@ -592,15 +589,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			stopMessageLeaseRenewal = func() {}
 			break
 		}
-		if maxIterations > 0 && decisionRound == maxIterations && (len(plan.CapabilityCalls) > 0 || len(delegationIDs) > 0) {
+		if maxIterations > 0 && decisionRound == maxIterations && (len(plan.CapabilityCalls) > 0 || len(plan.DelegationRequests) > 0) {
 			iterationLimitReached = true
 		}
-		if len(delegationIDs) > 0 {
-			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
-				blocked = appendUnique(blocked, "Agent delegation checkpoint could not be persisted: "+safeSummary(err.Error()))
-			}
-		}
-
 		for _, call := range plan.CapabilityCalls {
 			if maxToolCalls > 0 && toolCallCount >= maxToolCalls {
 				blocked = appendUnique(blocked, "The persisted Task max_tool_calls budget was reached; remaining proposed calls were not executed.")
@@ -685,6 +676,14 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			}
 			if checkpointErr := w.saveAgentCheckpoint(ctx, lease, taskContext, "POST_TOOL", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); checkpointErr != nil {
 				blocked = appendUnique(blocked, "Post-tool Agent checkpoint could not be persisted: "+safeSummary(checkpointErr.Error()))
+			}
+		}
+		delegationIDs, delegationBlocked := w.createAgentDelegations(ctx, lease, taskContext, plan.DelegationRequests)
+		blocked = appendUnique(blocked, delegationBlocked...)
+		pendingDelegationIDs = appendUnique(pendingDelegationIDs, delegationIDs...)
+		if len(delegationIDs) > 0 {
+			if err := w.saveAgentCheckpoint(ctx, lease, taskContext, "PERIODIC", decisionRound, toolResults, toolRunIDs, newEvidenceIDs, pendingDelegationIDs); err != nil {
+				blocked = appendUnique(blocked, "Agent delegation checkpoint could not be persisted: "+safeSummary(err.Error()))
 			}
 		}
 		if len(delegationIDs) > 0 {
