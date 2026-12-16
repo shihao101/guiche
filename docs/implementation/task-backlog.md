@@ -851,3 +851,9 @@
 - [x] 递归仍按持久化 delegation.depth 展开，保留从指定根委派向下取消活动后代的既有语义。
 - [x] 静态回读确认 CTE 深度参数与 maxAgentDelegationDepth 绑定，递归仅继续遍历未超过最大深度的父节点。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：委派子 Agent 身份恢复集成覆盖
+
+- [x] 扩展 PostgreSQL Runtime 集成场景：父 Task 暂停时，子 Agent 因 Inbox claim race 按自身 Retry Budget 重试。
+- [x] 验证重试后的新 Agent Run 通过 resumes_agent_run_id 关联旧执行，并同步更新 agent_delegations.child_agent_run_id 指向当前执行身份。
+- [x] 保留父 Task 的独立重试与后续 Runtime 失败清理流程，覆盖父子重试交错时的委派身份一致性。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
