@@ -86,6 +86,7 @@ export function AgentConsole() {
   const [connectionState, setConnectionState] = useState<"connecting" | "connected" | "reconnecting">("connecting");
   const messageEndRef = useRef<HTMLDivElement | null>(null);
   const eventCursorRef = useRef(0);
+  const conversationLoadRef = useRef(0);
 
   const selectedProject = projects.find((item) => item.id === projectID) ?? null;
   const selectedEngagement = engagements.find((item) => item.id === engagementID) ?? null;
@@ -94,16 +95,19 @@ export function AgentConsole() {
   const isTurnActive = Boolean(turns.some((item) => activeTurnStatuses.has(item.status)));
 
   const loadConversationData = useCallback(async (id: string) => {
+    const generation = ++conversationLoadRef.current;
     const [loadedMessages, loadedTurns] = await Promise.all([
       api.listConsoleMessages(id),
       api.listConsoleTurns(id),
     ]);
+    if (generation !== conversationLoadRef.current) return;
     setMessages(loadedMessages);
     setTurns(loadedTurns);
     const active = loadedTurns.find((item) => activeTurnStatuses.has(item.status));
     const latest = active ?? loadedTurns[loadedTurns.length - 1];
     if (latest) {
       const dispatches = await api.listConsoleAgents(id, latest.id);
+      if (generation !== conversationLoadRef.current) return;
       setAgents(dispatches);
     } else {
       setAgents([]);
@@ -169,6 +173,7 @@ export function AgentConsole() {
 
   useEffect(() => {
     if (!conversationID) {
+      conversationLoadRef.current += 1;
       setMessages([]);
       setTurns([]);
       setAgents([]);
