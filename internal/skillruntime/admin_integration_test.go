@@ -3,6 +3,7 @@
 package skillruntime
 
 import (
+	"encoding/json"
 	"context"
 	"errors"
 	"strings"
@@ -113,7 +114,9 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if err != nil { t.Fatalf("find Web Profile for lazy resource test: %v",err) }
 	var allowedSkills []string
 	if err:=json.Unmarshal(rawAllowed,&allowedSkills);err!=nil { t.Fatalf("decode Profile Skill allowlist: %v",err) }
-	if !containsTestSkillName(allowedSkills,archiveItem.Name) { allowedSkills=append(allowedSkills,archiveItem.Name) }
+	hasAllowedSkill := false
+	for _, name := range allowedSkills { if name == archiveItem.Name { hasAllowedSkill=true; break } }
+	if !hasAllowedSkill { allowedSkills=append(allowedSkills,archiveItem.Name) }
 	if err:=admin.SetEnabled(ctx,archiveItem.ID,true);err!=nil { t.Fatalf("enable ZIP Skill for explicit project binding: %v",err) }
 	if err:=admin.SetProjectBinding(ctx,projectID,archiveItem.ID,userID,true);err!=nil { t.Fatalf("bind ZIP Skill to E2E Project: %v",err) }
 	if err:=admin.SetAgentProfileSkills(ctx,profileID,allowedSkills);err!=nil { t.Fatalf("allow ZIP Skill on Web Agent Profile: %v",err) }
