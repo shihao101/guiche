@@ -422,3 +422,13 @@ func TestAppendDelegationResultRefreshesPartialFailureEvidence(t *testing.T) {
 		t.Fatalf("partial child Evidence was lost: %#v", results[0].EvidenceIDs)
 	}
 }
+
+func TestDelegationResultEvidenceIDsCanonicalizesReferences(t *testing.T) {
+	got := delegationResultEvidenceIDs(map[string]any{
+		"evidence_ids": []string{" evidence-1 ", "", "evidence-2", "evidence-1"},
+	})
+	want := []string{"evidence-1", "evidence-2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("delegationResultEvidenceIDs() = %#v, want canonical IDs %#v", got, want)
+	}
+}
