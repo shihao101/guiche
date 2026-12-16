@@ -150,12 +150,19 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	}
 
 	capabilityRows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT capability.capability_key, capability.name, capability.description,
-		       capability.version, capability.effect_class, capability.risk_class
+		SELECT capability.capability_key, capability.name, capability.description,
+		       capability.version, capability.effect_class, capability.risk_class,
+		       implementation.tool_key, implementation.tool_category, implementation.tool_version
 		FROM capabilities capability
-		JOIN capability_tools mapping ON mapping.capability_id = capability.id
-		JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
-		JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
+		JOIN LATERAL (
+		    SELECT tool.tool_key, tool.category AS tool_category, version.version AS tool_version
+		    FROM capability_tools mapping
+		    JOIN tool_versions version ON version.id = mapping.tool_version_id AND version.status = 'ACTIVE'
+		    JOIN tools tool ON tool.id = version.tool_id AND tool.enabled = TRUE
+		    WHERE mapping.capability_id = capability.id
+		    ORDER BY version.created_at DESC, tool.tool_key
+		    LIMIT 1
+		) implementation ON TRUE
 		WHERE capability.enabled = TRUE
 		  AND (
 		      (capability.effect_class = 'READ_ONLY' AND capability.risk_class = 'R0')
@@ -170,7 +177,8 @@ func (r *PostgresRepository) GetPlanningContext(ctx context.Context, lease RunLe
 	for capabilityRows.Next() {
 		var capability PlanningCapabilityDefinition
 		if err := capabilityRows.Scan(&capability.Key, &capability.Name, &capability.Description,
-			&capability.Version, &capability.EffectClass, &capability.RiskClass); err != nil {
+			&capability.Version, &capability.EffectClass, &capability.RiskClass,
+			&capability.ToolKey, &capability.ToolCategory, &capability.ToolVersion); err != nil {
 			capabilityRows.Close()
 			return PlanningContext{}, fmt.Errorf("scan Capability definition: %w", err)
 		}
