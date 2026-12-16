@@ -55,6 +55,9 @@ func TestPlannerAllowsNonDestructiveExploitValidationWithinAuthorization(t *test
 	}
 	constraints := request.Messages[1].Content
 	for _, want := range []string{
+		"R2 state-changing capabilities may be selected",
+		"Runtime Policy Engine",
+		"current approval",
 		"Non-destructive exploit validation is permitted",
 		"exact included authorization target",
 		"fresh Policy Engine approval",
