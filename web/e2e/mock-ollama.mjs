@@ -50,9 +50,10 @@ function answer(system, user) {
     );
     const taskDomain = String(payload.task.domain ?? "").toUpperCase();
     const taskRole = String(
-      payload.task.agent_role ??
-      payload.agent_profile?.proposed_role ??
-      payload.agent_profile?.base_definition ??
+      payload.agent_profile_name ||
+      payload.agent_profile?.proposed_role ||
+      payload.task.agent_role ||
+      payload.agent_profile?.base_definition ||
       ""
     ).toUpperCase();
     const decisionRound = Number(payload.decision_round ?? payload.decisionRound ?? 1);
