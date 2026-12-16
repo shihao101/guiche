@@ -153,6 +153,60 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("engagement status = %s, want READY", readyEngagement.Status)
 	}
 
+	// Conversation event replay uses one monotonic cursor across every Turn.
+	// The database trigger must allocate distinct conversation sequence values
+	// even when each Turn's local sequence_no starts at one.
+	conversationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_conversations (id, owner_user_id, workspace_id, project_id, engagement_id, title)
+		VALUES ($1, $2, $3, $4, $5, 'Event replay sequence integration')
+	`, conversationID, admin.User.ID, admin.WorkspaceID, createdProject.ID, readyEngagement.ID); err != nil {
+		t.Fatalf("create event replay conversation: %v", err)
+	}
+	turnIDs := make([]string, 0, 2)
+	for index := 0; index < 2; index++ {
+		messageID, idErr := identity.NewUUID()
+		if idErr != nil { t.Fatal(idErr) }
+		turnID, idErr := identity.NewUUID()
+		if idErr != nil { t.Fatal(idErr) }
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO control_messages (id, conversation_id, role, sender_user_id, content)
+			VALUES ($1, $2, 'USER_MESSAGE', $3, $4)
+		`, messageID, conversationID, admin.User.ID, fmt.Sprintf("event sequence turn %d", index+1)); err != nil {
+			t.Fatalf("create event replay source message: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO control_turns (
+				id, conversation_id, source_message_id, initiating_user_id,
+				source_type, project_id, engagement_id, status
+			) VALUES ($1, $2, $3, $4, 'HUMAN_MESSAGE', $5, $6, 'RECEIVED')
+		`, turnID, conversationID, messageID, admin.User.ID, createdProject.ID, readyEngagement.ID); err != nil {
+			t.Fatalf("create event replay Control Turn: %v", err)
+		}
+		turnIDs = append(turnIDs, turnID)
+		eventID, idErr := identity.NewUUID()
+		if idErr != nil { t.Fatal(idErr) }
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO control_turn_events (
+				id, conversation_id, command_turn_id, event_type,
+				sequence_no, payload, occurred_at
+			) VALUES ($1, $2, $3, 'TEST_EVENT', 1, '{}'::jsonb, NOW())
+		`, eventID, conversationID, turnID); err != nil {
+			t.Fatalf("insert event replay fixture: %v", err)
+		}
+	}
+	var firstSequence, secondSequence int64
+	if err := pool.QueryRow(ctx, `
+		SELECT MIN(conversation_sequence_no), MAX(conversation_sequence_no)
+		FROM control_turn_events WHERE conversation_id = $1
+	`, conversationID).Scan(&firstSequence, &secondSequence); err != nil {
+		t.Fatalf("read cross-Turn event replay sequence: %v", err)
+	}
+	if firstSequence != 1 || secondSequence != 2 {
+		t.Fatalf("conversation event sequence range = %d..%d, want 1..2", firstSequence, secondSequence)
+	}
+
 	repository, err := NewPostgresRepository(pool)
 	if err != nil {
 		t.Fatal(err)
