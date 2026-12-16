@@ -195,6 +195,38 @@ func TestBuildCommandSupportsOptionalScanSettings(t *testing.T) {
 
 func ptrInt(value int) *int { return &value }
 
+func TestManagerExecuteUsesIsolatedContainerAndSelectedParameters(t *testing.T) {
+	engine := &fakeEngine{stdout: []byte("<nmaprun />")}
+	manager, err := NewManagerWithEngine(testConfig(t), engine)
+	if err != nil { t.Fatalf("NewManagerWithEngine: %v", err) }
+	input := validExecutionInput()
+	input.Ports = "80,443"
+	input.ServiceDetection = true
+	result, err := manager.Execute(context.Background(), input)
+	if err != nil { t.Fatalf("Execute: %v", err) }
+	if !engine.networkEnsured || !engine.imageEnsured { t.Fatal("network and digest-pinned image must be checked") }
+	if engine.created == nil || engine.startedID != "container-test-id" || engine.removedID != "container-test-id" {
+		t.Fatalf("container lifecycle mismatch: %#v", engine)
+	}
+	want := []string{"nmap", "-n", "-Pn", "-sT", "-p", "80,443", "-sV", "--reason", "-oX", "-", "192.0.2.10"}
+	if !reflect.DeepEqual(engine.created.Command, want) { t.Fatalf("command = %#v, want %#v", engine.created.Command, want) }
+	if engine.created.User != "1000:1000" || engine.created.MemoryBytes != 1024*1024*1024 ||
+		engine.created.PidsLimit != 256 || engine.created.Network != "guiche-test-egress" {
+		t.Fatalf("unexpected container restrictions: %#v", engine.created)
+	}
+	if result.Stdout != "<nmaprun />" || result.Target != "192.0.2.10" || result.Ports != "80,443" || result.ExitCode != 0 {
+		t.Fatalf("unexpected execution result: %#v", result)
+	}
+}
+
+func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
+	input := validExecutionInput()
+	input.TaskID = "not-a-uuid"
+	if !errors.Is(validateExecutionRequest(input), ErrInvalidExecution) {
+		t.Fatal("invalid task id must be rejected")
+	}
+}
+
 func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 	input := validExecutionInput()
 	input.TaskID = "not-a-uuid"
