@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useState } from "react";
+
+interface ProjectOption {
+  id: string;
+  name: string;
+  workspace_name: string;
+}
+interface MemoryRecord {
+  id: string;
+  scope_type: string;
+  scope_id?: string;
+  project_id: string;
+  runtime_run_id?: string;
+  task_id?: string;
+  runtime_turn_id?: string;
+  memory_type: string;
+  title: string;
+  content: string;
+  source_type: string;
+  source_reference: string;
+  confidence: number;
+  trust_level: string;
+  status: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+interface MemoryCandidate {
+  id: string;
+  reason: string;
+  review_status: string;
+  created_at: string;
+  memory: MemoryRecord;
+}
+interface MemoryResponse {
+  data?: { items?: MemoryRecord[]; pending_candidates?: MemoryCandidate[] };
+  error?: { message?: string };
+}
+
+const scopeLabels: Record<string,string> = {
+  TURN: "Turn", RUN: "Run", TASK: "Task", PROJECT: "Project", GLOBAL: "Global"
+};
+const statusLabels: Record<string,string> = {
+  CANDIDATE: "待审核", ACTIVE: "已启用", SUPERSEDED: "已被替代",
+  EXPIRED: "已过期", INVALIDATED: "已失效", ARCHIVED: "已归档"
+};
+const trustLabels: Record<string,string> = {
+  T1: "T1 · 最高可信", T2: "T2 · 高可信", T3: "T3 · 普通可信",
+  T4: "T4 · 低可信", T5: "T5 · 未验证"
+};
+
+function csrfToken(): string {
+  const match = document.cookie.split("; ").find(value => value.startsWith("gq_csrf="));
+  return match ? decodeURIComponent(match.slice("gq_csrf=".length)) : "";
+}
+async function apiRequest(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("Accept", "application/json");
+  if (init.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+    headers.set("X-CSRF-Token", csrfToken());
+  }
+  return fetch(path, { ...init, headers, credentials: "same-origin", cache: "no-store" });
+}
+function timeLabel(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit"
+  }).format(date);
+}
+function confidenceLabel(value: number): string {
+  return Number.isFinite(value) ? (value * 100).toFixed(0) + "%" : "—";
+}
+
+export function MemoryManager() {
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
+  const [projectID, setProjectID] = useState("");
+  const [records, setRecords] = useState<MemoryRecord[]>([]);
+  const [candidates, setCandidates] = useState<MemoryCandidate[]>([]);
+  const [reviewReason, setReviewReason] = useState("");
+  const [busyCandidateID, setBusyCandidateID] = useState<string | null>(null);
+  const [loadingProjects, setLoadingProjects] = useState(true);
+  const [loadingMemory, setLoadingMemory] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadMemory = useCallback(async (id: string) => {
+    if (!id) {
+      setRecords([]);
+      setCandidates([]);
+      return;
+    }
+    setLoadingMemory(true);
+    setError(null);
+    try {
+      const response = await apiRequest("/api/v1/projects/" + encodeURIComponent(id) + "/memory");
+      const payload = await response.json() as MemoryResponse;
+      if (!response.ok) throw new Error(payload.error?.message ?? "读取项目 Memory 失败");
+      setRecords(payload.data?.items ?? []);
+      setCandidates(payload.data?.pending_candidates ?? []);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "读取项目 Memory 失败");
+      setRecords([]);
+      setCandidates([]);
+    } finally {
+      setLoadingMemory(false);
+    }
+  }, []);
+
+  const loadProjects = useCallback(async () => {
+    setLoadingProjects(true);
+    setError(null);
+    try {
+      const workspaceResponse = await apiRequest("/api/v1/workspaces");
+      const workspacePayload = await workspaceResponse.json() as {
+        data?: { items?: { id: string; name: string }[] };
+        error?: { message?: string };
+      };
+      if (!workspaceResponse.ok) throw new Error(workspacePayload.error?.message ?? "读取 Workspace 失败");
+      const grouped = await Promise.all((workspacePayload.data?.items ?? []).map(async workspace => {
+        const response = await apiRequest("/api/v1/projects?workspace_id=" + encodeURIComponent(workspace.id));
+        const payload = await response.json() as {
+          data?: { items?: { id: string; name: string }[] };
+          error?: { message?: string };
+        };
+        if (!response.ok) throw new Error(payload.error?.message ?? "读取项目列表失败");
+        return (payload.data?.items ?? []).map(project => ({
+          id: project.id, name: project.name, workspace_name: workspace.name
+        }));
+      }));
+      const next = grouped.flat();
+      setProjects(next);
+      setProjectID(current => next.some(item => item.id === current) ? current : (next[0]?.id ?? ""));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "读取项目列表失败");
+      setProjects([]);
+      setProjectID("");
+    } finally {
+      setLoadingProjects(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadProjects(); }, [loadProjects]);
+  useEffect(() => { void loadMemory(projectID); }, [loadMemory, projectID]);
+
+  const reviewCandidate = async (candidate: MemoryCandidate, decision: "APPROVED" | "REJECTED") => {
+    if (busyCandidateID) return;
+    setBusyCandidateID(candidate.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await apiRequest(
+        "/api/v1/projects/" + encodeURIComponent(projectID) + "/memory/candidates/" +
+          encodeURIComponent(candidate.id) + "/review",
+        { method: "POST", body: JSON.stringify({ decision, reason: reviewReason }) }
+      );
+      const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+      if (!response.ok) throw new Error(payload?.error?.message ?? "审核 Memory Candidate 失败");
+      setNotice(decision === "APPROVED"
+        ? "候选记忆已批准并进入该项目的 ACTIVE Memory。"
+        : "候选记忆已拒绝并标记为失效。");
+      setReviewReason("");
+      await loadMemory(projectID);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "审核 Memory Candidate 失败");
+    } finally {
+      setBusyCandidateID(null);
+    }
+  };
+
+  const visibleRecords = records.filter(item => item.status !== "CANDIDATE");
+  const activeCount = records.filter(item => item.status === "ACTIVE").length;
+
+  return (
+    <section className="content-section memory-manager">
+      <div className="section-heading">
+        <div>
+          <div className="section-kicker">MEMORY LIFECYCLE · PROJECT SCOPE</div>
+          <h2>分层记忆管理</h2>
+          <p>查看项目内 Turn、Run、Task 与 Project Memory，审核 AI 生成的候选记忆，并保留来源、可信级别和版本信息。</p>
+        </div>
+        <button className="secondary-button" type="button" onClick={() => void loadMemory(projectID)}
+          disabled={loadingMemory || !projectID}>{loadingMemory ? "刷新中…" : "刷新记忆"}</button>
+      </div>
+
+      {error && <div className="login-error" role="alert">{error}</div>}
+      {notice && <div className="model-admin-message model-admin-notice" role="status">{notice}</div>}
+
+      <article className="capability-card memory-project-picker">
+        <label className="capability-search-label" htmlFor="memory-project-id">当前项目</label>
+        <div className="model-form-footer">
+          <select id="memory-project-id" aria-label="当前项目" className="capability-search-input"
+            value={projectID} onChange={event => setProjectID(event.target.value)}
+            disabled={loadingProjects || projects.length === 0}>
+            {projects.length === 0
+              ? <option value="">没有可访问的项目</option>
+              : projects.map(item => <option key={item.id} value={item.id}>{item.workspace_name} / {item.name}</option>)}
+          </select>
+          <button className="secondary-button" type="button" onClick={() => void loadProjects()} disabled={loadingProjects}>
+            {loadingProjects ? "读取中…" : "刷新项目"}
+          </button>
+        </div>
+      </article>
+
+      <div className="worker-fleet-summary">
+        <div><span>Memory 记录</span><strong>{records.length}</strong></div>
+        <div><span>已启用</span><strong>{activeCount}</strong></div>
+        <div><span>待人工审核</span><strong>{candidates.length}</strong></div>
+      </div>
+
+      <div className="model-admin-section-heading"><h3>Memory Candidate 审核队列</h3><span>{candidates.length} 条待审核</span></div>
+      <p className="workspace-shortcut-copy">模型生成的候选记忆默认不参与正式检索。批准只会使其成为历史上下文，不会将其升级为当前安全事实或 Evidence。</p>
+      {loadingMemory && candidates.length === 0
+        ? <div className="timeline-panel"><div className="empty-state"><strong>正在读取候选记忆</strong></div></div>
+        : candidates.length === 0
+          ? <div className="timeline-panel"><div className="empty-state"><strong>当前项目没有待审核记忆</strong><p>Agent 产生的 Memory Candidate 会在这里等待人工审核。</p></div></div>
+          : <div className="capability-card-list">
+            {candidates.map(candidate => (
+              <article className="capability-card" key={candidate.id}>
+                <div className="capability-card-heading">
+                  <div><strong>{candidate.memory.title}</strong><code>{scopeLabels[candidate.memory.scope_type] ?? candidate.memory.scope_type} · {candidate.memory.memory_type}</code></div>
+                  <span className="worker-state worker-state-restarting">待审核</span>
+                </div>
+                <p>{candidate.memory.content}</p>
+                <div className="capability-meta">
+                  <span>来源 <strong>{candidate.memory.source_type}</strong></span>
+                  <span>可信级别 <strong>{trustLabels[candidate.memory.trust_level] ?? candidate.memory.trust_level}</strong></span>
+                  <span>置信度 <strong>{confidenceLabel(candidate.memory.confidence)}</strong></span>
+                  <span>版本 <strong>v{candidate.memory.version}</strong></span>
+                </div>
+                <div className="capability-tool-binding"><span>候选理由</span><small>{candidate.reason}</small></div>
+                {candidate.memory.source_reference && <div className="capability-tool-binding"><span>来源引用</span><small>{candidate.memory.source_reference}</small></div>}
+                <label className="capability-search-label" htmlFor={"memory-review-reason-" + candidate.id}>审核备注（可选）</label>
+                <textarea id={"memory-review-reason-" + candidate.id} className="skill-document-editor" rows={2}
+                  value={reviewReason} onChange={event => setReviewReason(event.target.value)} placeholder="记录批准或拒绝的理由。" />
+                <div className="model-form-footer">
+                  <span>提交于 {timeLabel(candidate.created_at)}</span>
+                  <div className="workspace-shortcut-actions">
+                    <button className="secondary-button" type="button"
+                      onClick={() => void reviewCandidate(candidate, "REJECTED")}
+                      disabled={busyCandidateID !== null}>{busyCandidateID === candidate.id ? "提交中…" : "拒绝候选"}</button>
+                    <button className="primary-button" type="button"
+                      onClick={() => void reviewCandidate(candidate, "APPROVED")}
+                      disabled={busyCandidateID !== null}>{busyCandidateID === candidate.id ? "提交中…" : "批准并启用"}</button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>}
+
+      <div className="model-admin-section-heading"><h3>项目 Memory 记录</h3><span>{visibleRecords.length} 条非候选记录</span></div>
+      {loadingMemory && visibleRecords.length === 0
+        ? <div className="timeline-panel"><div className="empty-state"><strong>正在读取 Memory 记录</strong></div></div>
+        : visibleRecords.length === 0
+          ? <div className="timeline-panel"><div className="empty-state"><strong>尚无已审核 Memory 记录</strong><p>候选记忆通过人工审核后会在这里显示。</p></div></div>
+          : <div className="capability-card-list">
+            {visibleRecords.map(item => (
+              <article className="capability-card" key={item.id}>
+                <div className="capability-card-heading">
+                  <div><strong>{item.title}</strong><code>{scopeLabels[item.scope_type] ?? item.scope_type} · {item.memory_type}</code></div>
+                  <span className={"worker-state " + (item.status === "ACTIVE" ? "worker-state-healthy" : "worker-state-restarting")}>
+                    {statusLabels[item.status] ?? item.status}
+                  </span>
+                </div>
+                <p>{item.content}</p>
+                <div className="capability-meta">
+                  <span>来源 <strong>{item.source_type}</strong></span>
+                  <span>可信级别 <strong>{trustLabels[item.trust_level] ?? item.trust_level}</strong></span>
+                  <span>置信度 <strong>{confidenceLabel(item.confidence)}</strong></span>
+                  <span>版本 <strong>v{item.version}</strong></span>
+                </div>
+                <small>更新于 {timeLabel(item.updated_at)}{item.source_reference ? " · 来源引用 " + item.source_reference : ""}</small>
+              </article>
+            ))}
+          </div>}
+    </section>
+  );
+}
