@@ -833,3 +833,9 @@
 - [x] 子 Agent Task 因完成前 Inbox 竞态而无法 ACK 时，按该子 Task 自身 Retry Budget 有界重试；普通子 Agent 失败仍交由父 AI 重规划，不引入无条件自动重试。
 - [x] 父取消后的二次递归扫描新增 late-descendant 单元测试，验证取消窗口中刚提交的嵌套委派会被补偿清理。
 - [ ] 最新提交 `2063187` 之后的 Actions 尚待统一验证；上一完整成功基线为 Run #1577（Go、Python、PostgreSQL 18、Web/真实 API Browser E2E 全部通过）。
+## 2026-12-16 追加研发记录：Inbox ACK 代际栅栏与父任务完成边界
+
+- [x] 移除 CompleteTask 阶段按 worker_id 批量 ACK Inbox 的行为；完成事务只检查未处理消息，消息必须先由决策循环通过带 lease_generation 的 AcknowledgeAgentMessage 显式确认。
+- [x] 修复同一 worker_id 下旧消息代际可能误确认新投递的问题，避免任务完成时绕过租约代际 fencing。
+- [x] 扩展 PostgreSQL Runtime 集成测试：模拟同一 worker ID 下消息 lease_generation 前进，验证父 Agent Task 不能通过完成事务误 ACK 新代际，并验证消息重新领取后可按新代际确认。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试，仅进行源码静态检查。

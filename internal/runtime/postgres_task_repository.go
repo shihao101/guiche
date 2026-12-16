@@ -1072,27 +1072,9 @@ func retryableTaskFailureCode(code string) bool {
 }
 
 func settleAgentInboxForTaskCompletionTx(ctx context.Context, tx pgx.Tx, lease TaskLease) error {
-	// Messages claimed by this worker were processed by the decision loop;
-	// finalize their ACK atomically with Task completion.
-	_, err := tx.Exec(ctx, `
-		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
-			SELECT id,resumes_agent_run_id,0 FROM agent_runs
-			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
-			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
-			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
-		)
-		UPDATE agent_messages message
-		SET status='ACKNOWLEDGED',acknowledged_at=NOW(),lease_owner=NULL,lease_until=NULL
-		WHERE message.project_id=$1 AND message.runtime_run_id=$2
-		  AND message.receiver_agent_run_id IN (SELECT id FROM lineage)
-		  AND message.status='PROCESSING' AND message.lease_owner=$4
-		  AND message.lease_until>NOW() AND message.expires_at>NOW()
-	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID, lease.WorkerID)
-	if err != nil {
-		return fmt.Errorf("finalize processed Agent inbox messages: %w", err)
-	}
+	// Inbox messages must be acknowledged by the decision loop through
+	// AcknowledgeAgentMessage, which fences both the lease owner and generation.
+	// A bulk completion-time ACK could consume a newer delivery this Agent never processed.
 	var pending int
 	err = tx.QueryRow(ctx, `
 		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (

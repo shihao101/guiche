@@ -877,18 +877,28 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		IdempotencyKey: "runtime-peer-agent-pending-completion-001",
 	})
 	if err != nil { t.Fatalf("send pending peer message: %v", err) }
+	staleDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, peerAgentB, peerB.WorkerID, 10)
+	if err != nil || len(staleDelivery) != 1 || staleDelivery[0].ID != pendingPeerMessage.ID {
+		t.Fatalf("claim peer message before generation-fencing check: inbox=%+v error=%v", staleDelivery, err)
+	}
+	// Simulate a newer delivery generation owned by the same worker ID. Task
+	// completion must not bulk-ACK it using only worker_id.
+	if _, err := pool.Exec(ctx, `UPDATE agent_messages SET lease_generation=lease_generation+1 WHERE id=$1 AND project_id=$2 AND status='PROCESSING'`, pendingPeerMessage.ID, createdProject.ID); err != nil {
+		t.Fatalf("advance peer message lease generation: %v", err)
+	}
 	if completionErr := repository.CompleteTask(ctx, *peerB, TaskExecutionOutput{}); !errors.Is(completionErr, ErrAgentInboxPending) {
-		t.Fatalf("Agent Task completion with an unprocessed inbox message = %v, want ErrAgentInboxPending", completionErr)
+		t.Fatalf("Agent Task completion bypassed inbox lease-generation fencing: %v, want ErrAgentInboxPending", completionErr)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE agent_messages SET lease_until=NOW() WHERE id=$1 AND project_id=$2 AND status='PROCESSING'`, pendingPeerMessage.ID, createdProject.ID); err != nil {
+		t.Fatalf("expire peer message lease for redelivery: %v", err)
 	}
 	pendingPeerInbox, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, peerAgentB, peerB.WorkerID, 10)
-	if err != nil || len(pendingPeerInbox) != 1 || pendingPeerInbox[0].ID != pendingPeerMessage.ID {
-		t.Fatalf("receive pending peer message after completion guard: inbox=%+v error=%v", pendingPeerInbox, err)
+	if err != nil || len(pendingPeerInbox) != 1 || pendingPeerInbox[0].ID != pendingPeerMessage.ID || pendingPeerInbox[0].LeaseGeneration != staleDelivery[0].LeaseGeneration+2 {
+		t.Fatalf("receive current peer message generation after completion guard: inbox=%+v error=%v", pendingPeerInbox, err)
 	}
-	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, peerAgentB,
-		pendingPeerMessage.ID, peerB.WorkerID, pendingPeerInbox[0].LeaseGeneration); err != nil {
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, peerAgentB, pendingPeerMessage.ID, peerB.WorkerID, pendingPeerInbox[0].LeaseGeneration); err != nil {
 		t.Fatalf("acknowledge peer message after completion guard: %v", err)
 	}
-
 	var persistedParentAgentRunID, persistedChildAgentRunID string
 	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
