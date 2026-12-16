@@ -676,10 +676,10 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 				task_id, project_id, max_duration_seconds, max_iterations,
 				max_tool_calls, max_model_calls, max_retries, max_concurrency,
 				max_output_bytes, max_cpu_millis, max_memory_bytes, max_disk_bytes
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 120000, 536870912, 104857600)
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		`, taskID, lease.Run.ProjectID, limits.MaxDurationSeconds, limits.MaxIterations,
 			limits.MaxToolCalls, limits.MaxModelCalls, limits.MaxRetries,
-			limits.MaxConcurrency, limits.MaxOutputBytes)
+			limits.MaxConcurrency, limits.MaxOutputBytes, limits.MaxCPUMillis, limits.MaxMemoryBytes, limits.MaxDiskBytes)
 		if err != nil {
 			return PlanRevision{}, nil, fmt.Errorf("persist default task budget for %s: %w", task.TemporaryID, err)
 		}
