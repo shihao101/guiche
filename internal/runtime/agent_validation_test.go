@@ -446,10 +446,11 @@ func TestAgentPlanPreservesAllDelegationOutcomesForDynamicReplanning(t *testing.
 	}
 }
 
-func TestValidateAgentPlanBoundsSpecialistFanoutPerDecisionRound(t *testing.T) {
+func TestValidateAgentPlanBoundsSpecialistFanoutByConfiguredAgentBudget(t *testing.T) {
 	t.Parallel()
-	plan := agentPlan{DelegationRequests: make([]agentDelegationCall, maxAgentDelegationsPerDecisionRound+1)}
-	if err := validateAgentPlan(AgentTaskContext{}, nil, plan); !errors.Is(err, ErrAgentCollaborationInvalid) {
-		t.Fatalf("plan with excessive specialist fanout = %v, want ErrAgentCollaborationInvalid", err)
+	plan := agentPlan{DelegationRequests: make([]agentDelegationCall, 3)}
+	task := AgentTaskContext{Run: RuntimeRun{BudgetPolicy: map[string]int64{"AGENT_COUNT": 2}}}
+	if err := validateAgentPlan(task, nil, plan); !errors.Is(err, ErrBudgetExhausted) {
+		t.Fatalf("plan exceeding configured Agent count budget = %v, want ErrBudgetExhausted", err)
 	}
 }
