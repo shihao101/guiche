@@ -754,22 +754,23 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
 			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND NOT previous.id=ANY(parent_lineage.path)
 		),
-		delegation_tree(id,depth) AS (
-			SELECT id,0 FROM agent_delegations
+		delegation_tree(id,depth,path) AS (
+			SELECT id,0,ARRAY[id] FROM agent_delegations
 			WHERE project_id=$1 AND runtime_run_id=$2
 			  AND parent_agent_run_id IN (SELECT id FROM parent_lineage)
 			UNION ALL
-			SELECT child.id,parent.depth+1
+			SELECT child.id,parent.depth+1,parent.path || child.id
 			FROM agent_delegations child
 			JOIN delegation_tree parent ON child.parent_delegation_id=parent.id
-			WHERE child.project_id=$1 AND child.runtime_run_id=$2 AND ($4<=0 OR parent.depth<$4)
+			WHERE child.project_id=$1 AND child.runtime_run_id=$2
+			  AND NOT child.id=ANY(parent.path)
 		)
 		SELECT COUNT(*)
 		FROM agent_delegations delegation
 		WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
 		  AND delegation.id IN (SELECT id FROM delegation_tree)
 		  AND delegation.status NOT IN ('COMPLETED','FAILED','BLOCKED','CANCELLED','REJECTED')
-	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID, r.defaultRunBudget["AGENT_DEPTH"]).Scan(&unresolvedDelegations)
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID).Scan(&unresolvedDelegations)
 	if err != nil {
 		return fmt.Errorf("verify child Agent delegations before Task completion: %w", err)
 	}
