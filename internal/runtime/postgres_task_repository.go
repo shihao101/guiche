@@ -117,7 +117,10 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		) parent_agent ON TRUE
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.next_attempt_at <= NOW()
-		  AND task.attempt_count <= COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries)
+		  AND (
+			COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries, 0) <= 0
+			OR task.attempt_count <= COALESCE(($1::jsonb->>'max_retries')::bigint, budget.max_retries, 0)
+		  )
 		  AND (
 			task.status IN ('READY', 'CREATED')
 			OR (
