@@ -223,10 +223,9 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if attemptCount > 1 {
 		retriesUsed = attemptCount - 1
 	}
-	const unlimitedBudget = int64(1<<63 - 1)
 	remainingFor := func(maximum, used, reserved int64) int64 {
 		if maximum <= 0 {
-			return unlimitedBudget
+			return 0
 		}
 		return maximum - used - reserved
 	}
