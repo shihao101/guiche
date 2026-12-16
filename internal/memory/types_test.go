@@ -183,6 +183,7 @@ func TestUpdateStatusRequiresManageAuthorizationAndValidReason(t *testing.T) {
 
 type memoryRelationshipServiceRepositoryStub struct {
 	Repository
+	*memoryManagementRepositoryStub
 	created RelationshipInput
 	updatedRelationshipID string
 	updatedStatus string
@@ -211,7 +212,7 @@ func (r *memoryRelationshipServiceRepositoryStub) SetRelationshipStatus(_ contex
 }
 
 func TestMemoryRelationshipServiceCreatesProjectScopedRelationship(t *testing.T) {
-	repository:=&memoryRelationshipServiceRepositoryStub{}
+	repository:=&memoryRelationshipServiceRepositoryStub{memoryManagementRepositoryStub:&memoryManagementRepositoryStub{}}
 	authorizer:=&memoryProjectAuthorizerStub{}
 	service,err:=NewService(repository,authorizer)
 	if err!=nil { t.Fatalf("NewService: %v",err) }
@@ -230,7 +231,7 @@ func TestMemoryRelationshipServiceCreatesProjectScopedRelationship(t *testing.T)
 }
 
 func TestMemoryRelationshipServiceRejectsInvalidEdgesAndRequiresReasons(t *testing.T) {
-	repository:=&memoryRelationshipServiceRepositoryStub{}
+	repository:=&memoryRelationshipServiceRepositoryStub{memoryManagementRepositoryStub:&memoryManagementRepositoryStub{}}
 	service,err:=NewService(repository,&memoryProjectAuthorizerStub{})
 	if err!=nil { t.Fatal(err) }
 	cases:=[]RelationshipInput{
@@ -249,7 +250,7 @@ func TestMemoryRelationshipServiceRejectsInvalidEdgesAndRequiresReasons(t *testi
 }
 
 func TestMemoryRelationshipServiceRemovesRelationshipWithAuditableReason(t *testing.T) {
-	repository:=&memoryRelationshipServiceRepositoryStub{}
+	repository:=&memoryRelationshipServiceRepositoryStub{memoryManagementRepositoryStub:&memoryManagementRepositoryStub{}}
 	service,err:=NewService(repository,&memoryProjectAuthorizerStub{})
 	if err!=nil { t.Fatal(err) }
 	if err:=service.SetRelationshipStatus(context.Background(),"user-1","project-1","relationship-1","REMOVED","The target memory was found to be stale.");err!=nil {
@@ -260,3 +261,27 @@ func TestMemoryRelationshipServiceRemovesRelationshipWithAuditableReason(t *test
 		t.Fatalf("relationship state update = %+v",repository)
 	}
 }
+
+
+func TestListMemoryRelationshipsAuditsEveryProjectMemoryRead(t *testing.T) {
+	base:=&memoryManagementRepositoryStub{}
+	repository:=&memoryRelationshipServiceRepositoryStub{
+		memoryManagementRepositoryStub:base,
+		items:[]Relationship{
+			{ID:"relationship-1",SourceMemoryID:"memory-source",TargetMemoryID:"memory-target"},
+			{ID:"relationship-2",SourceMemoryID:"memory-source",TargetMemoryID:"memory-third"},
+		},
+	}
+	authorizer:=&memoryProjectAuthorizerStub{}
+	service,err:=NewService(repository,authorizer)
+	if err!=nil { t.Fatal(err) }
+	items,err:=service.ListRelationships(context.Background(),"user-1","project-1","memory-source")
+	if err!=nil { t.Fatalf("ListRelationships: %v",err) }
+	if len(items)!=2 { t.Fatalf("relationship count=%d, want 2",len(items)) }
+	want:=[]string{"memory-source","memory-target","memory-third"}
+	if base.accessUser!="user-1"||base.accessProject!="project-1"||!reflect.DeepEqual(base.accessIDs,want) {
+		t.Fatalf("relationship access audit user=%q project=%q ids=%v, want user-1/project-1/%v",base.accessUser,base.accessProject,base.accessIDs,want)
+	}
+	if authorizer.calls!=1 { t.Fatalf("project authorization calls=%d, want 1",authorizer.calls) }
+}
+
