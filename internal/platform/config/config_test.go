@@ -107,6 +107,22 @@ func TestLoadFromLookupAllowsZeroToDisableResourceBudgets(t *testing.T) {
 	}
 }
 
+
+func TestLoadFromLookupParsesToolExecutionBudgetOverrides(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"GQ_TOOL_MAX_DURATION_SECONDS": "3600",
+		"GQ_TOOL_MAX_OUTPUT_BYTES": "1073741824",
+	}))
+	if err != nil {
+		t.Fatalf("LoadFromLookup() error = %v", err)
+	}
+	if cfg.ToolBudgetDefaults["max_duration_seconds"] != 3600 ||
+		cfg.ToolBudgetDefaults["max_output_bytes"] != 1073741824 {
+		t.Fatalf("Tool budget overrides not applied: %#v", cfg.ToolBudgetDefaults)
+	}
+}
+
 func TestLoadFromLookupRejectsInvalidAgentBudget(t *testing.T) {
 	t.Parallel()
 	_, err := LoadFromLookup(mapLookup(map[string]string{"GQ_AGENT_MAX_ITERATIONS": "many"}))
