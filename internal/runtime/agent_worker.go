@@ -123,7 +123,7 @@ func NewAgentTaskWorker(
 	if config.LeaseSeconds == 0 {
 		config.LeaseSeconds = 45
 	}
-	if config.LeaseSeconds < 5 || config.LeaseSeconds > 300 {
+	if config.LeaseSeconds < 1 {
 		return nil, errors.New("Agent Task Worker lease must be between 5 and 300 seconds")
 	}
 	if config.PollInterval <= 0 {
@@ -659,9 +659,6 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			})
 			if executeErr != nil {
 				blockedReason := executeErr.Error()
-				if len(blockedReason) > 800 {
-					blockedReason = blockedReason[:800]
-				}
 				blocked = appendUnique(blocked, blockedReason)
 				toolResults = append(toolResults, agentToolResult{
 					CapabilityKey: call.CapabilityKey, TargetRefs: call.TargetRefs, Fingerprint: fingerprint,
@@ -1492,10 +1489,6 @@ func memoryMetadata(items []memory.Record) []map[string]any {
 	result := make([]map[string]any, 0, len(items))
 	for _, item := range items {
 		content := strings.TrimSpace(item.Content)
-		runes := []rune(content)
-		if len(runes) > 2200 {
-			content = string(runes[:2200]) + "…"
-		}
 		result = append(result, map[string]any{
 			"memory_id": item.ID,
 			"scope_type": item.ScopeType,
@@ -1519,10 +1512,6 @@ func knowledgeMetadata(items []knowledge.Snippet) []map[string]any {
 	result := make([]map[string]any, 0, len(items))
 	for _, item := range items {
 		content := strings.TrimSpace(item.Content)
-		runes := []rune(content)
-		if len(runes) > 2600 {
-			content = string(runes[:2600]) + "…"
-		}
 		result = append(result, map[string]any{
 			"chunk_id": item.ChunkID,
 			"document_id": item.DocumentID,
@@ -1599,9 +1588,6 @@ func appendUnique(values []string, additions ...string) []string {
 
 func safeSummary(value string) string {
 	value = strings.TrimSpace(value)
-	if len(value) > 5000 {
-		value = value[:5000]
-	}
 	return value
 }
 
