@@ -8,7 +8,7 @@ WHERE capability_id=(SELECT id FROM capabilities WHERE capability_key='api.opena
 UPDATE agent_profiles
 SET requested_capabilities=COALESCE((
     SELECT jsonb_agg(value ORDER BY value)
-    FROM jsonb_array_elements_text(COALESCE(requested_capabilities,'[]'::jsonb)) AS value
+    FROM jsonb_array_elements_text(COALESCE(requested_capabilities,'[]'::jsonb)) AS item(value)
     WHERE value <> 'api.openapi_document_review'
 ),'[]'::jsonb), updated_at=NOW()
 WHERE name='API_SECURITY_SPECIALIST' AND project_id IS NULL;
