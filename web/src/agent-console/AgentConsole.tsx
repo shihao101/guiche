@@ -93,6 +93,7 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
   const eventCursorRef = useRef(0);
   const conversationLoadRef = useRef(0);
   const selectedConversationRef = useRef("");
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSubmissionRef = useRef<{ conversationID: string; content: string; key: string } | null>(null);
   selectedConversationRef.current = conversationID;
 
@@ -217,16 +218,33 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
         eventCursorRef.current = item.sequence;
         setEvents((current) => [...current, item]);
         setConnectionState("connected");
-        void loadConversationData(conversationID).catch(() => undefined);
+        // Replay may deliver a full page of historical events. Coalesce the
+        // resulting snapshot refreshes instead of issuing one API fan-out per event.
+        if (refreshTimerRef.current !== null) clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = setTimeout(() => {
+          refreshTimerRef.current = null;
+          if (selectedConversationRef.current === conversationID) {
+            void loadConversationData(conversationID).catch(() => undefined);
+          }
+        }, 100);
       } catch {
         setError("收到无法解析的活动事件。");
       }
     };
-    source.onopen = () => setConnectionState("connected");
+    source.onopen = () => {
+      setConnectionState("connected");
+      // Reconcile the persisted snapshot after initial connect and every
+      // automatic EventSource reconnect, including intervals with no events.
+      void loadConversationData(conversationID).catch(() => undefined);
+    };
     source.onerror = () => setConnectionState("reconnecting");
     source.onmessage = handleEvent;
     return () => {
       source.close();
+      if (refreshTimerRef.current !== null) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
     };
   }, [conversationID, loadConversationData]);
 
