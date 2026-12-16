@@ -441,3 +441,12 @@
 - [x] Bound top-level JSON key inventory to the same 64-key limit.
 - [x] Add synthetic regression coverage for large arrays, wide objects, deeply nested JSON and scalar-value non-retention.
 - [ ] Latest GitHub Actions verification pending; no local build or tests were run.
+
+
+## 2026-12-16 API response metadata design correction
+
+- GitHub Actions Run #49762104316 exposed that the existing API probe contract explicitly tests no fixed ceilings for JSON shape depth/node count and top-level key inventory, and preserves every array item in the parsed response.
+- Reverted the attempted fixed 256-node / depth-12 / 64-key / 32-item truncation. These hard-coded structural ceilings conflict with the existing dynamic-budget design and are not retained.
+- API response capture continues to use the Tool Gateway's configured per-tool MaxOutputBytes; when the operator configures no output ceiling, the handler does not invent an additional fixed structural ceiling.
+- A future bounded-shape implementation must consume an explicit operator/runtime-configured metadata budget, with zero retaining the documented unlimited semantics, and must preserve the full-shape behavior when no such budget is configured.
+- The follow-up CI run after this correction remains pending.
