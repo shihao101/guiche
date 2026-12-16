@@ -93,6 +93,7 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
   const eventCursorRef = useRef(0);
   const conversationLoadRef = useRef(0);
   const selectedConversationRef = useRef("");
+  const pendingSubmissionRef = useRef<{ conversationID: string; content: string; key: string } | null>(null);
   selectedConversationRef.current = conversationID;
 
   useEffect(() => {
@@ -261,8 +262,14 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
     if (!targetConversationID || !content || sending || isTurnActive) return;
     setSending(true);
     setError(null);
+    const pending = pendingSubmissionRef.current;
+    const submission = pending && pending.conversationID === targetConversationID && pending.content === content
+      ? pending
+      : { conversationID: targetConversationID, content, key: globalThis.crypto.randomUUID() };
+    pendingSubmissionRef.current = submission;
     try {
-      const result = await api.sendConsoleMessage(targetConversationID, content);
+      const result = await api.sendConsoleMessage(targetConversationID, content, submission.key);
+      if (pendingSubmissionRef.current?.key === submission.key) pendingSubmissionRef.current = null;
       if (selectedConversationRef.current !== targetConversationID) return;
       setMessages((current) => [...current, result.message]);
       setTurns((current) => [...current, result.turn]);
