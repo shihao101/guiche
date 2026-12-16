@@ -968,6 +968,33 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if !foundParentChildMessage {
 		t.Fatalf("Runtime execution snapshot omitted parent-child Agent message %s: %+v",sentMessage.ID,messageSnapshot.Messages)
 	}
+	resumeMessageID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	resumeMessageCorrelation, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	_, err = pool.Exec(ctx, `
+		INSERT INTO agent_messages (
+			id,project_id,runtime_run_id,sender_agent_run_id,receiver_agent_run_id,delegation_id,
+			message_type,correlation_id,content_schema,content,trust_classification,idempotency_key,
+			status,attempts,max_attempts,lease_generation,expires_at
+		) VALUES (
+			$1,$2,$3,$4,$5,$6,'PROGRESS_UPDATE',$7,'agent_message_v1',$8::jsonb,$9::jsonb,$10,
+			'PENDING',0,5,0,NOW()+INTERVAL '1 hour'
+		)
+	`, resumeMessageID, createdProject.ID, run.ID, childLease.AgentRunID, firstAgentLease.AgentRunID,
+		delegation.ID, resumeMessageCorrelation,
+		json.RawMessage(`{"summary":"A message persisted against the previous Agent Run must be visible after resume.","evidence_refs":[]}`),
+		json.RawMessage(`{"claims":"UNVERIFIED"}`), "runtime-resume-lineage-message-001")
+	if err != nil { t.Fatalf("insert pre-resume Agent inbox message: %v", err) }
+	resumeInbox, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
+	if err != nil || len(resumeInbox) != 1 || resumeInbox[0].ID != resumeMessageID ||
+		resumeInbox[0].ReceiverAgentRunID != firstAgentLease.AgentRunID {
+		t.Fatalf("resumed Agent did not receive prior-run inbox message: inbox=%+v error=%v", resumeInbox, err)
+	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, resumeInbox[0].ReceiverAgentRunID,
+		resumeInbox[0].ID, secondAgentLease.WorkerID, resumeInbox[0].LeaseGeneration); err != nil {
+		t.Fatalf("acknowledge prior-run inbox message from resumed Agent: %v", err)
+	}
 	redeliveryCorrelationID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	redeliveryInput := messageInput
