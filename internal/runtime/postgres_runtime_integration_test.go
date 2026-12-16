@@ -416,11 +416,11 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("persisted task target refs = %v error=%v", targetRefs, err)
 	}
 	var taskBudgetCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_budgets WHERE task_id = $1 AND project_id = $2 AND max_tool_calls > 0 AND max_model_calls > 0", tasks[0].ID, createdProject.ID).Scan(&taskBudgetCount); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_budgets WHERE task_id = $1 AND project_id = $2 AND max_tool_calls = 0 AND max_model_calls = 0", tasks[0].ID, createdProject.ID).Scan(&taskBudgetCount); err != nil {
 		t.Fatal(err)
 	}
 	if taskBudgetCount != 1 {
-		t.Fatal("planned task has no explicit resource budget")
+		t.Fatal("planned Task inherited an implicit resource ceiling without Operator configuration")
 	}
 
 	// Budget exhaustion is expected only when an operator explicitly configures
