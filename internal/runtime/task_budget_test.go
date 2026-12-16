@@ -35,3 +35,22 @@ func TestExecutionBudgetFromProfileDoesNotApplyCodeDefinedUpperCaps(t *testing.T
 		t.Fatalf("configured values were unexpectedly capped in code: %+v", got)
 	}
 }
+
+func TestMergeAgentBudgetDefaultsUsesOperatorConfiguration(t *testing.T) {
+	profile := map[string]int64{
+		"max_iterations": 2,
+		"max_tool_calls": 3,
+		"max_model_calls": 4,
+		"profile_extension": 7,
+	}
+	configured := map[string]int64{
+		"max_iterations": 30,
+		"max_tool_calls": 60,
+		"max_model_calls": 24,
+	}
+	got := mergeAgentBudgetDefaults(profile, configured)
+	if got["max_iterations"] != 30 || got["max_tool_calls"] != 60 ||
+		got["max_model_calls"] != 24 || got["profile_extension"] != 7 {
+		t.Fatalf("merged budget defaults = %#v; configured values must override profile defaults", got)
+	}
+}
