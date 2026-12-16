@@ -41,9 +41,10 @@ function answer(system, user) {
   if (system.includes("You are a Guiche specialist security Agent executing one bounded Task.") ||
       (parsedUser.task && parsedUser.existing_evidence && parsedUser.prior_tool_results)) {
     const payload = JSON.parse(user);
+    const decisionRound = Number(payload.decision_round ?? payload.decisionRound ?? 0);
     if (!payload.task?.id || !Array.isArray(payload.existing_evidence) ||
-        payload.existing_evidence.length === 0 || payload.decision_round < 1) {
-      throw new Error("Agent context lacks the assigned Task, Evidence or decision round");
+        payload.existing_evidence.length === 0 || !Number.isFinite(decisionRound) || decisionRound < 0) {
+      throw new Error("Agent context lacks the assigned Task, Evidence or valid decision round");
     }
     const completed = (payload.prior_tool_results ?? []).some(
       item => item.status === "COMPLETED" && item.evidence_id
@@ -56,7 +57,6 @@ function answer(system, user) {
       payload.agent_profile?.base_definition ||
       ""
     ).toUpperCase();
-    const decisionRound = Number(payload.decision_round ?? payload.decisionRound ?? 1);
     const isAPIEvidenceReviewer = taskRole === "API_EVIDENCE_REVIEWER";
     // Exercise collaboration based on the eligible capability set, not a
     // hard-coded parent profile name or capitalization of domain metadata.
