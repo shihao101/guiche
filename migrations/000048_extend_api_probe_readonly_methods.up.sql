@@ -87,3 +87,8 @@ SET requested_capabilities = (
     ),
     updated_at = NOW()
 WHERE name = 'API_SECURITY_SPECIALIST' AND project_id IS NULL;
+
+UPDATE tool_versions
+SET input_schema='{"type":"object","additionalProperties":false,"properties":{"method":{"type":"string","enum":["GET","HEAD","OPTIONS"],"default":"GET"}}}'::jsonb
+WHERE version='1.0.0'
+  AND tool_id=(SELECT id FROM tools WHERE tool_key='builtin.api.safe_endpoint_probe');
