@@ -186,6 +186,9 @@ func (r *PostgresRepository) StartManualConsoleRun(
 	}
 
 	for resource, maximum := range budgets {
+		if resource == "PLANNING_MODEL_TOKENS_PER_CALL" || resource == "PLANNING_OUTPUT_TOKENS" {
+			continue // Planner call settings are configuration, not cumulative Run counter resources.
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO runtime_budget_counters (
 				runtime_run_id, project_id, resource_type, max_amount
