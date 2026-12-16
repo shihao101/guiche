@@ -36,7 +36,7 @@ import (
 	"github.com/shihao101/guiche/internal/tooldeployment"
 	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/migrations"
-
+)
 
 var (
 	version = "dev"

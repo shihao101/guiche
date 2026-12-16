@@ -28,7 +28,7 @@ import (
 	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/tooldeployment"
 	"github.com/shihao101/guiche/internal/toolgateway"
-
+)
 
 type BuildInfo struct {
 	Version string
