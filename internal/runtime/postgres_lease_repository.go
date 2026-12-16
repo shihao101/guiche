@@ -197,8 +197,12 @@ func (r *PostgresRepository) TransitionRun(
 	if sourceControlTurnID != "" {
 		if isTerminalRunStatus(next) {
 			finalStatus := "FAILED"
-			if next == RunSucceeded { finalStatus = "COMPLETED" }
-			if next == RunCancelled { finalStatus = "CANCELLED" }
+			switch next {
+			case RunSucceeded:
+				finalStatus = "COMPLETED"
+			case RunCancelled:
+				finalStatus = "CANCELLED"
+			}
 			summary := strings.TrimSpace(errorSummary)
 			if summary == "" {
 				summary = fmt.Sprintf("Runtime Run 已结束，最终状态：%s。", next)
