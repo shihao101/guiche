@@ -267,10 +267,21 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 		SELECT EXISTS (
 			SELECT 1 FROM control_turns
 			WHERE conversation_id = $1
-			  AND status IN (
-				'RECEIVED', 'UNDERSTANDING', 'PLANNING',
-				'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED',
-				'WAITING_FOR_USER'
+			  AND (
+				status IN (
+					'RECEIVED', 'UNDERSTANDING', 'PLANNING',
+					'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED',
+					'WAITING_FOR_USER', 'CANCELLING'
+				)
+				OR EXISTS (
+					SELECT 1
+					FROM runtime_runs run
+					WHERE run.source_control_turn_id = control_turns.id
+					  AND run.status IN (
+						'CREATED', 'QUEUED', 'INITIALIZING', 'PLANNING', 'RUNNING',
+						'WAITING_APPROVAL', 'WAITING_USER', 'PAUSED', 'CANCELLING'
+					  )
+				)
 			  )
 		)
 	`, input.ConversationID).Scan(&active); err != nil {
@@ -674,7 +685,35 @@ func scanTurn(row interface{ Scan(...any) error }) (Turn, error) {
 	if err := json.Unmarshal(plan, &item.PlanSummary); err != nil {
 		return Turn{}, err
 	}
+	item.Status = effectiveControlTurnStatus(item.Status, item.RuntimeStatus)
 	return item, nil
+}
+
+func effectiveControlTurnStatus(turnStatus, runtimeStatus string) string {
+	switch runtimeStatus {
+	case "CREATED", "QUEUED", "INITIALIZING":
+		return "DISPATCHING"
+	case "PLANNING":
+		return "PLANNING"
+	case "RUNNING":
+		return "RUNNING"
+	case "WAITING_APPROVAL":
+		return "WAITING_FOR_APPROVAL"
+	case "WAITING_USER":
+		return "WAITING_FOR_USER"
+	case "PAUSED":
+		return "PAUSED"
+	case "CANCELLING":
+		return "CANCELLING"
+	case "SUCCEEDED":
+		return "COMPLETED"
+	case "FAILED", "BUDGET_EXHAUSTED":
+		return "FAILED"
+	case "CANCELLED":
+		return "CANCELLED"
+	default:
+		return turnStatus
+	}
 }
 
 func clipInstruction(value string, max int) string {
