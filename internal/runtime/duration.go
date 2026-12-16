@@ -23,3 +23,7 @@ func leaseHeartbeatInterval(leaseSeconds int) time.Duration {
 	}
 	return runtimeDurationFromSeconds(int64(leaseSeconds)) / 3
 }
+
+func WorkerLeaseHeartbeatInterval(leaseSeconds int) time.Duration {
+	return leaseHeartbeatInterval(leaseSeconds)
+}
