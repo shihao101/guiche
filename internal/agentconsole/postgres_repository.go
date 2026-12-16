@@ -508,7 +508,8 @@ func (r *PostgresRepository) ListAgentDispatches(
 	rows, err := r.pool.Query(ctx, `
 		SELECT dispatch.id::text, dispatch.command_turn_id::text,
 		       dispatch.agent_execution_id::text, dispatch.agent_type,
-		       dispatch.agent_name, dispatch.assigned_objective, dispatch.status,
+		       dispatch.agent_name, dispatch.assigned_objective,
+		       CASE WHEN agent.status = 'TIMED_OUT' THEN 'TIMED_OUT' ELSE dispatch.status END,
 		       dispatch.started_at, dispatch.completed_at,
 		       COALESCE(delegation.parent_agent_run_id::text, agent.parent_agent_run_id::text, '') AS parent_agent_execution_id,
 		       COALESCE(delegation.id::text, '') AS delegation_id,
