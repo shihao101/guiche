@@ -11,7 +11,7 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	if len(registry.Names()) != 10 {
+	if len(registry.Names()) != 11 {
 		t.Fatalf("loaded %d Skills, want 11: %#v", len(registry.Names()), registry.Names())
 	}
 	context, err := registry.LoadForAgent(
