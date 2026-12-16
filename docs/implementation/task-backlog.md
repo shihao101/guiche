@@ -825,3 +825,11 @@
 - [x] 增加父取消后发现并清理晚提交嵌套委派的单元测试。
 - [x] GitHub Actions Run #1577（commit `1042ff4`）Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web/真实 API Browser E2E 全部通过。
 - [ ] commit `2063187` 之后的新提交等待下一轮完整 Actions 验证。
+
+## 2026-12-16 追加研发记录：最终层级结果与 Inbox/取消边界
+
+- [x] 结构化 Agent 工具结果包含父委派 ID、父/子 Agent Run ID、子 Task ID 和 Agent Role；成功与失败结果均保留相同层级元数据。
+- [x] 父 AI 可区分根专家、子专家和更深层后代的结果，避免将整棵专家树误判为同级 Agent。
+- [x] 子 Agent Task 因完成前 Inbox 竞态而无法 ACK 时，按该子 Task 自身 Retry Budget 有界重试；普通子 Agent 失败仍交由父 AI 重规划，不引入无条件自动重试。
+- [x] 父取消后的二次递归扫描新增 late-descendant 单元测试，验证取消窗口中刚提交的嵌套委派会被补偿清理。
+- [ ] 最新提交 `2063187` 之后的 Actions 尚待统一验证；上一完整成功基线为 Run #1577（Go、Python、PostgreSQL 18、Web/真实 API Browser E2E 全部通过）。
