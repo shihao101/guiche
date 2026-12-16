@@ -471,7 +471,7 @@ func (s *Service) reserveToolBudget(ctx context.Context, request Request, toolRu
 	command, err := tx.Exec(ctx, `
 		UPDATE task_budgets
 		SET used_tool_calls = used_tool_calls + 1, updated_at = NOW()
-		WHERE task_id = $1 AND project_id = $2 AND used_tool_calls < max_tool_calls
+		WHERE task_id = $1 AND project_id = $2 AND (max_tool_calls = 0 OR used_tool_calls < max_tool_calls)
 	`, request.TaskID, request.ProjectID)
 	if err != nil || command.RowsAffected() != 1 {
 		return budgetReservation{}, ErrBudgetExhausted
@@ -481,7 +481,7 @@ func (s *Service) reserveToolBudget(ctx context.Context, request Request, toolRu
 		SET reserved_amount = reserved_amount + 1, updated_at = NOW()
 		WHERE runtime_run_id = $1 AND project_id = $2
 		  AND resource_type = 'TOOL_CALLS'
-		  AND used_amount + reserved_amount + 1 <= max_amount
+		  AND (max_amount = 0 OR used_amount + reserved_amount + 1 <= max_amount)
 	`, request.RuntimeRunID, request.ProjectID)
 	if err != nil || command.RowsAffected() != 1 {
 		_, _ = tx.Exec(ctx, "UPDATE task_budgets SET used_tool_calls = GREATEST(used_tool_calls - 1, 0) WHERE task_id = $1 AND project_id = $2", request.TaskID, request.ProjectID)
@@ -528,7 +528,7 @@ func (s *Service) commitToolBudget(ctx context.Context, reservation budgetReserv
 		SET reserved_amount = reserved_amount - $3,
 		    used_amount = used_amount + $3, updated_at = NOW()
 		WHERE runtime_run_id = $1 AND resource_type = $2
-		  AND reserved_amount >= $3 AND used_amount + $3 <= max_amount
+		  AND reserved_amount >= $3 AND (max_amount = 0 OR used_amount + $3 <= max_amount)
 	`, runID, resourceType, amount)
 	if err != nil {
 		return err
