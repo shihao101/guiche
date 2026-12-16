@@ -18,6 +18,7 @@ func TestPlannerBudgetGuidanceMatchesDynamicAgentValidation(t *testing.T) {
 		"zero means no configured ceiling",
 		"Do not infer budget ceilings from the base profile defaults",
 		"parent Agent's remaining budget",
+		"Positive operator-configured budget values are authoritative ceilings",
 	} {
 		if !strings.Contains(payload, want) {
 			t.Errorf("Planner payload is missing budget guidance %q", want)
