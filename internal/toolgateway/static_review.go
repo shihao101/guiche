@@ -266,9 +266,9 @@ func reviewAPISchema(content []byte) (map[string]any, error) {
 		"api_version": nestedString(document, "info", "version"),
 		"path_count": len(paths),
 		"operation_count": len(operations),
-		"operations": operations[:min(len(operations), 120)],
-		"operations_without_declared_security": withoutSecurity[:min(len(withoutSecurity), 120)],
-		"operations_allowing_anonymous_access": anonymousAccess[:min(len(anonymousAccess), 120)],
+		"operations": operations,
+		"operations_without_declared_security": withoutSecurity,
+		"operations_allowing_anonymous_access": anonymousAccess,
 		"security_scheme_count": len(securitySchemes),
 		"security_observation_count": len(securityObservations),
 		"security_observations": securityObservations,
@@ -856,10 +856,6 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 	if archiveErr == nil {
 		for _, file := range archive.File {
 			if !isMiniProgramSourceFile(file.Name) { continue }
-			if false {
-				sourceFilesSkipped++
-				continue
-			}
 			raw, readErr := readMobileArchiveEntry(file, 0)
 			if readErr != nil {
 				sourceFilesSkipped++
@@ -887,7 +883,7 @@ func reviewMiniProgram(record evidence.Record, content []byte) (map[string]any, 
 			base := strings.ToLower(filepath.Base(file.Name))
 			if base != "app.json" && base != "project.config.json" && base != "project.private.config.json" { continue }
 			if existing, ok := configPaths[base]; ok && len(existing) <= len(file.Name) { continue }
-			raw, readErr := readMobileArchiveEntry(file, 1<<20)
+			raw, readErr := readMobileArchiveEntry(file, 0)
 			if readErr != nil { continue }
 			var config map[string]any
 			if json.Unmarshal(raw, &config) != nil { continue }
@@ -1088,7 +1084,7 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 		"system_prompt_trust_classification": "UNTRUSTED_CONFIGURATION_DATA",
 		"tool_configuration_present": tools != nil,
 		"tool_surface_observation_count": len(toolObservations),
-		"tool_surface_observations": toolObservations[:min(len(toolObservations), 100)],
+		"tool_surface_observations": toolObservations,
 		"guardrail_configuration_present": guardrails != nil,
 		"observations": observations,
 		"endpoint_transport_observation": endpointTransportObservation,
