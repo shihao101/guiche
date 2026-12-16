@@ -1,6 +1,10 @@
 package runtime
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func validDynamicAgentFixture() (PlanningContext, TaskProposal) {
 	planning := PlanningContext{
@@ -56,7 +60,7 @@ func validDynamicAgentFixture() (PlanningContext, TaskProposal) {
 	return planning, task
 }
 
-func TestValidateDynamicAgentProposalAcceptsBoundedSpecialization(t *testing.T) {
+func TestValidateDynamicAgentProposalAcceptsSpecialization(t *testing.T) {
 	t.Parallel()
 	planning, task := validDynamicAgentFixture()
 	if err := validateAgentCreationProposal(planning, task); err != nil {
@@ -80,6 +84,23 @@ func TestValidateDynamicAgentProposalAllowsUnlimitedBaseAndChildBudgets(t *testi
 	task.DynamicAgent.BudgetDefaults["max_tool_calls"] = 75
 	if err := validateAgentCreationProposal(planning, task); err != nil {
 		t.Fatalf("finite child budget under unlimited base was rejected: %v", err)
+	}
+}
+
+
+func TestValidateDynamicAgentProposalDoesNotImposeFixedCapabilityOrInputCount(t *testing.T) {
+	t.Parallel()
+	planning, task := validDynamicAgentFixture()
+	for i := 0; i < 24; i++ {
+		capability := fmt.Sprintf("web.additional_capability_%d", i)
+		planning.AvailableAgentProfiles[0].RequestedCapabilities = append(planning.AvailableAgentProfiles[0].RequestedCapabilities, capability)
+		task.RequiredCapabilities = append(task.RequiredCapabilities, capability)
+		task.DynamicAgent.RequiredCapabilities = append(task.DynamicAgent.RequiredCapabilities, capability)
+		task.DynamicAgent.InputRequirements = append(task.DynamicAgent.InputRequirements, fmt.Sprintf("additional evidence input requirement %d", i))
+	}
+	task.DynamicAgent.Objective += strings.Repeat(" Additional contextual objective.", 100)
+	if err := validateAgentCreationProposal(planning, task); err != nil {
+		t.Fatalf("proposal with more than the former fixed count was rejected: %v", err)
 	}
 }
 
