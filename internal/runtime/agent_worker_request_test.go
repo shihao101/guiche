@@ -35,6 +35,28 @@ func TestBuildAgentPlanRequestIncludesExecutingProfileIdentity(t *testing.T) {
 	if got := payload["agent_profile_name"]; got != "API_EVIDENCE_REVIEWER" {
 		t.Fatalf("agent_profile_name=%v, want actual executing profile name", got)
 	}
+	if got := payload["decision_round_limit"]; got != float64(0) {
+		t.Fatalf("unconfigured decision_round_limit=%v, want zero/unlimited", got)
+	}
+	if got := payload["post_delegation_review"]; got != false {
+		t.Fatalf("unlimited first decision round post_delegation_review=%v, want false", got)
+	}
+
+	task.ExecutionLimits = map[string]int64{"max_iterations": 1, "max_model_calls": 1}
+	limitedRequest, err := buildAgentPlanRequest(task, ModelReference{}, "request-2", nil, nil, nil, 2, nil)
+	if err != nil {
+		t.Fatalf("build bounded Agent plan request: %v", err)
+	}
+	var limitedPayload map[string]any
+	if err := json.Unmarshal([]byte(limitedRequest.Messages[len(limitedRequest.Messages)-1].Content), &limitedPayload); err != nil {
+		t.Fatalf("decode bounded Agent plan payload: %v", err)
+	}
+	if got := limitedPayload["decision_round_limit"]; got != float64(1) {
+		t.Fatalf("configured decision_round_limit=%v, want 1", got)
+	}
+	if got := limitedPayload["post_delegation_review"]; got != true {
+		t.Fatalf("decision after configured limit post_delegation_review=%v, want true", got)
+	}
 
 	analysisRequest, err := buildAgentAnalysisRequest(task, ModelReference{}, "analysis-1", nil, nil, nil, nil, nil)
 	if err != nil {
