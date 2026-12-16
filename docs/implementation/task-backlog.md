@@ -665,3 +665,13 @@
 - [x] Tool Gateway 排除逻辑支持 DOMAIN/SUBDOMAIN ↔ URL/API_ENDPOINT、URL 路径前缀及 IP ↔ CIDR 的重叠判断。
 - [x] 新增跨类型 Scope 排除回归测试。
 - [ ] 等待最新 HEAD GitHub Actions：Go、Python、PostgreSQL 18、Web/真实 API Browser E2E；不以本地未运行的测试作为通过证据。
+
+
+## 2026-12-16 追加研发记录：API Endpoint 响应结构化元数据
+
+- [x] API Safe Endpoint Probe 在既有单个、精确授权 HTTPS GET 约束下，新增 JSON 响应结构摘要：字段路径、JSON 类型、对象键名、数组元素数量与采样数量。
+- [x] 结构摘要不保存 JSON 字段值、Cookie 值或原始响应体；响应体仍受 256 KiB 上限约束。
+- [x] 结构遍历受 128 节点、5 层深度、每对象 32 个键、每数组 3 个样本的固定预算限制；超限显式报告省略数量或深度限制。
+- [x] 非 JSON 与截断响应分别标记结构不可用原因；不将部分 JSON 伪装成完整结构。
+- [x] 新增单元测试覆盖敏感响应值不泄露、嵌套路径/类型提取、数组采样、无效 JSON、深度与节点预算。
+- [ ] 本次仅进行源码级静态审查；未执行本地构建或本地测试。待 API 能力阶段收敛后统一运行 GitHub Actions，并依据实际 Job 结果更新验证状态。
