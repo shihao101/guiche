@@ -310,6 +310,9 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	if err != nil {
 		return Message{}, Turn{}, fmt.Errorf("create human-origin Control Turn: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.ConversationID); err != nil {
+		return Message{}, Turn{}, fmt.Errorf("lock Conversation event sequence: %w", err)
+	}
 	var conversationSequence int64
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
