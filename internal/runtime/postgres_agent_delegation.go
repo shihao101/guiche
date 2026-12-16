@@ -242,23 +242,20 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		"max_memory_bytes": remainingFor(maxMemoryBytes, 0, reservedMemoryBytes),
 		"max_disk_bytes": remainingFor(maxDiskBytes, 0, reservedDiskBytes),
 	}
-	for key, requested := range input.ProposedBudget {
-		available := remaining[key]
-		if available < 0 {
-			return AgentDelegation{}, fmt.Errorf("%w: parent Task has no remaining %s budget", ErrAgentDelegationBudget, key)
-		}
-		if requested <= 0 {
-			if available == 0 {
-				return AgentDelegation{}, fmt.Errorf("%w: parent Task has exhausted its %s budget", ErrAgentDelegationBudget, key)
-			}
-			if available < unlimitedBudget {
-				input.ProposedBudget[key] = available
-			}
-			continue
-		}
-		if requested > available {
-			return AgentDelegation{}, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, requested, available)
-		}
+parentMaximum := map[string]int64{
+		"max_duration_seconds": maxDuration, "max_iterations": maxIterations,
+		"max_tool_calls": maxToolCalls, "max_model_calls": maxModelCalls,
+		"max_retries": maxRetries, "max_concurrency": maxConcurrency,
+		"max_output_bytes": maxOutputBytes, "max_cpu_millis": maxCPUMillis,
+		"max_memory_bytes": maxMemoryBytes, "max_disk_bytes": maxDiskBytes,
+	}
+	input.ProposedBudget, err = normalizeAgentDelegationBudget(input.ProposedBudget, parentMaximum, remaining)
+	if err != nil {
+		return AgentDelegation{}, err
+	}
+	budgetJSON, err = json.Marshal(input.ProposedBudget)
+	if err != nil {
+		return AgentDelegation{}, fmt.Errorf("encode normalized Agent delegation budget: %w", err)
 	}
 
 	if len(input.DependencyTaskIDs) > 0 {
