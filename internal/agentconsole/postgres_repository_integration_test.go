@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -196,6 +197,48 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		retried.RuntimeRunID != created.RuntimeRunID {
 		t.Fatalf("idempotent retry created a different lifecycle: first=%+v retry=%+v", created, retried)
 	}
+	// Two concurrent starts for the same freshly-created HUMAN_MESSAGE Turn
+	// must converge on one durable Runtime Run instead of one request losing
+	// the row-lock race after the first request advances the Turn to PLANNING.
+	concurrentConversation, err := service.CreateConversation(ctx, admin.User.ID, CreateConversationInput{
+		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID, Title: "Concurrent Manual Console start",
+	})
+	if err != nil { t.Fatalf("create concurrent-start Conversation: %v", err) }
+	concurrentInstruction := "验证同一人工 Turn 的并发启动幂等性。"
+	concurrentMessage, concurrentTurn, err := conversationRepository.CreateUserMessageTurn(ctx, admin.User.ID, SendMessageInput{
+		ConversationID: concurrentConversation.ID, Content: concurrentInstruction, IdempotencyKey: "console-concurrent-start-001",
+	})
+	if err != nil { t.Fatalf("create concurrent-start HUMAN_MESSAGE Turn: %v", err) }
+	if concurrentMessage.ID == "" || concurrentTurn.Status != "RECEIVED" {
+		t.Fatalf("unexpected concurrent-start source message/Turn: message=%+v turn=%+v", concurrentMessage, concurrentTurn)
+	}
+	type startResult struct { run runtime.RuntimeRun; err error }
+	startResults := make(chan startResult, 2)
+	var startWG sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		startWG.Add(1)
+		go func() {
+			defer startWG.Done()
+			run, startErr := runtimeRepository.StartManualConsoleRun(ctx, admin.User.ID, runtime.StartManualConsoleRunInput{
+				ControlTurnID: concurrentTurn.ID, Objective: concurrentInstruction, IdempotencyKey: "console-concurrent-start-001",
+			})
+			startResults <- startResult{run: run, err: startErr}
+		}()
+	}
+	startWG.Wait()
+	close(startResults)
+	var concurrentRunID string
+	for result := range startResults {
+		if result.err != nil { t.Fatalf("concurrent Manual Console Run start failed: %v", result.err) }
+		if concurrentRunID == "" { concurrentRunID = result.run.ID } else if result.run.ID != concurrentRunID {
+			t.Fatalf("concurrent Manual Console starts created different Runtime Runs: %s and %s", concurrentRunID, result.run.ID)
+		}
+	}
+	var concurrentRunCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM runtime_runs WHERE source_control_turn_id=$1", concurrentTurn.ID).Scan(&concurrentRunCount); err != nil {
+		t.Fatalf("count concurrent Manual Console Runtime Runs: %v", err)
+	}
+	if concurrentRunCount != 1 { t.Fatalf("concurrent Manual Console Runtime Runs=%d, want exactly one", concurrentRunCount) }
 	if _, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
 		ConversationID: conversation.ID,
 		Content: "不同的指令内容",
