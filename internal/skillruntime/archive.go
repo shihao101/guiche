@@ -73,6 +73,8 @@ func ParseSkillArchive(raw []byte, limits RegistryLimits) (ParsedSkillArchive, e
   }
   if rel == "" || rel == "SKILL.md" { return ParsedSkillArchive{}, fmt.Errorf("%w: invalid resource path", ErrSkillInvalid) }
   resources[i].RelativePath = rel
+  resources[i].ResourceType = skillResourceType(rel)
+  resources[i].MediaType = skillResourceMediaType(rel)
  }
  scripts := make([]map[string]any, 0)
  for _, item := range resources { if item.ResourceType == "SCRIPT" { scripts = append(scripts, map[string]any{"path":item.RelativePath,"size_bytes":item.SizeBytes,"content_hash":item.ContentHash,"language_hint":strings.TrimPrefix(path.Ext(item.RelativePath),"."),"execution":"NOT_EXECUTED"}) } }

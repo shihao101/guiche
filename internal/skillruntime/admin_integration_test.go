@@ -68,6 +68,37 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if guidance,err:=registry.LoadForAgent([]string{"custom-web-review"},"WEB",[]string{"web.passive_surface_review"});err!=nil||guidance!=""{t.Fatalf("disabled managed Skill guidance=%q error=%v; want no guidance and no task failure",guidance,err)}
 
 
+
+	archive := makeSkillArchive(t, map[string][]byte{
+		"custom-zip-web-review/SKILL.md": []byte("---\nname: custom-zip-web-review\ndescription: Authorized web review guidance with lazy resources.\ndomain: WEB\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\nRead the linked references only when they materially help answer the authorized testing objective. Scripts are supporting files and must not be run during import.\n"),
+		"custom-zip-web-review/references/authentication.md": []byte("Review authentication boundaries, session ownership and token lifecycle."),
+		"custom-zip-web-review/scripts/inventory.py": []byte("raise SystemExit('this script is stored only and must never execute during import')"),
+	})
+	archiveItem, err := admin.ImportArchive(ctx, archive)
+	if err != nil {
+		t.Fatalf("ImportArchive: %v", err)
+	}
+	if archiveItem.Status != "DISABLED" || archiveItem.ResourceCount != 2 || archiveItem.ContentHash == "" {
+		t.Fatalf("ZIP Skill item metadata = %+v; want disabled version with two resources", archiveItem)
+	}
+	archiveVersions, err := admin.ListVersions(ctx, archiveItem.ID)
+	if err != nil || len(archiveVersions) != 1 || archiveVersions[0].ResourceCount != 2 {
+		t.Fatalf("ZIP Skill version resource count = %+v, error=%v", archiveVersions, err)
+	}
+	resourceFiles, err := admin.ListVersionResources(ctx, archiveItem.ID, archiveVersions[0].ID)
+	if err != nil || len(resourceFiles) != 2 {
+		t.Fatalf("ZIP Skill resources = %+v, error=%v", resourceFiles, err)
+	}
+	resourceKinds := make(map[string]bool)
+	for _, resource := range resourceFiles {
+		resourceKinds[resource.ResourceType] = true
+		if resource.ContentHash == "" || resource.SizeBytes <= 0 {
+			t.Fatalf("ZIP resource metadata is incomplete: %+v", resource)
+		}
+	}
+	if !resourceKinds["REFERENCE"] || !resourceKinds["SCRIPT"] {
+		t.Fatalf("ZIP resource types = %v; want REFERENCE and SCRIPT", resourceKinds)
+	}
 	invalid:=[]byte("---\nname: invalid-skill\ndescription: invalid domain\ndomain: UNKNOWN\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\ninvalid\n")
 	if _,err:=admin.Import(ctx,invalid);!errors.Is(err,ErrSkillInvalid){t.Fatalf("invalid Skill import error=%v, want ErrSkillInvalid",err)}
 }
