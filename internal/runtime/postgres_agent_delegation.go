@@ -167,12 +167,13 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 
 	var maxDuration, maxIterations, maxToolCalls, maxModelCalls int64
 	var maxRetries, maxConcurrency int64
-	var maxOutputBytes int64
+	var maxOutputBytes, maxCPUMillis, maxMemoryBytes, maxDiskBytes int64
 	var usedIterations, usedToolCalls, usedModelCalls, usedOutputBytes int64
 	var attemptCount int64
 	err = tx.QueryRow(ctx, `
 		SELECT budget.max_duration_seconds,budget.max_iterations,budget.max_tool_calls,
 		       budget.max_model_calls,budget.max_retries,budget.max_concurrency,budget.max_output_bytes,
+		       budget.max_cpu_millis,budget.max_memory_bytes,budget.max_disk_bytes,
 		       budget.used_iterations,budget.used_tool_calls,budget.used_model_calls,
 		       budget.used_output_bytes,task.attempt_count
 		FROM task_budgets budget
@@ -181,7 +182,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		FOR UPDATE OF budget,task
 	`, input.ParentTaskID, input.ProjectID).Scan(
 		&maxDuration, &maxIterations, &maxToolCalls, &maxModelCalls,
-		&maxRetries, &maxConcurrency, &maxOutputBytes,
+		&maxRetries, &maxConcurrency, &maxOutputBytes, &maxCPUMillis, &maxMemoryBytes, &maxDiskBytes,
 		&usedIterations, &usedToolCalls, &usedModelCalls, &usedOutputBytes, &attemptCount,
 	)
 	if err != nil {
@@ -189,6 +190,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	}
 	var reservedDuration, reservedIterations, reservedToolCalls, reservedModelCalls int64
 	var reservedRetries, reservedConcurrency, reservedOutputBytes int64
+	var reservedCPUMillis, reservedMemoryBytes, reservedDiskBytes int64
 	err = tx.QueryRow(ctx, `
 		SELECT
 		  COALESCE(SUM((proposed_budget->>'max_duration_seconds')::bigint),0),
@@ -197,13 +199,17 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		  COALESCE(SUM((proposed_budget->>'max_model_calls')::bigint),0),
 		  COALESCE(SUM((proposed_budget->>'max_retries')::bigint),0),
 		  COALESCE(SUM((proposed_budget->>'max_concurrency')::bigint),0),
-		  COALESCE(SUM((proposed_budget->>'max_output_bytes')::bigint),0)
+		  COALESCE(SUM((proposed_budget->>'max_output_bytes')::bigint),0),
+		  COALESCE(SUM((proposed_budget->>'max_cpu_millis')::bigint),0),
+		  COALESCE(SUM((proposed_budget->>'max_memory_bytes')::bigint),0),
+		  COALESCE(SUM((proposed_budget->>'max_disk_bytes')::bigint),0)
 		FROM agent_delegations
 		WHERE parent_agent_run_id=$1 AND project_id=$2 AND runtime_run_id=$3
 		  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
 	`, input.ParentAgentRunID, input.ProjectID, input.RuntimeRunID).Scan(
 		&reservedDuration, &reservedIterations, &reservedToolCalls,
 		&reservedModelCalls, &reservedRetries, &reservedConcurrency, &reservedOutputBytes,
+		&reservedCPUMillis, &reservedMemoryBytes, &reservedDiskBytes,
 	)
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("load existing child budget reservations: %w", err)
@@ -223,6 +229,9 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		"max_retries": maxRetries - retriesUsed - reservedRetries,
 		"max_concurrency": maxConcurrency - reservedConcurrency,
 		"max_output_bytes": maxOutputBytes - usedOutputBytes - reservedOutputBytes,
+		"max_cpu_millis": maxCPUMillis - reservedCPUMillis,
+		"max_memory_bytes": maxMemoryBytes - reservedMemoryBytes,
+		"max_disk_bytes": maxDiskBytes - reservedDiskBytes,
 	}
 	for key, requested := range input.ProposedBudget {
 		if requested > remaining[key] {
