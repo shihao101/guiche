@@ -764,3 +764,11 @@
 - [x] 委派等待失败时先 NACK 当前 inbox 消息并停止续期，使其按既有退避策略重投递，不必等待完整租约自然过期。
 - [x] PostgreSQL Runtime 集成测试增加有效租约续期与旧 generation 无法续期的断言。
 - [ ] 最新提交 `f14fa40` 的 GitHub Actions 尚待统一完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Runtime 终态失败时清理整个 Agent 委派树
+
+- [x] 修复父 Runtime Run 因 Task Retry Budget 耗尽而 FAILED 时，只取消 Agent Runs/Tasks，却未同步终结 agent_delegations，导致子委派仍显示 ACCEPTED/RUNNING 的问题。
+- [x] 在 Runtime 失败事务中，将所有非终态委派统一置为 CANCELLED，保留每个 child Task 最多 100 条已持久化 Evidence ID；已完成/失败等原有终态不被覆盖。
+- [x] 同一事务将该 Runtime Run 中仍处于 PENDING/PROCESSING 的 Agent Inbox 消息置为 EXPIRED，清理 lease owner/expiry，避免终态 Runtime 继续投递消息。
+- [x] 扩展 PG18 Runtime 集成测试：构造有子委派和部分 Evidence 的父任务，在瞬时失败重试耗尽后断言子委派 CANCELLED 且 Evidence ID 保留。
+- [ ] 最新代码提交 `e61e3ee` 后的 GitHub Actions 尚待统一完整验证；未执行本地构建或测试。
