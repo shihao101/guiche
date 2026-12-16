@@ -114,6 +114,13 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
   const selectedConversation = conversations.find((item) => item.id === conversationID) ?? null;
   const currentTurn = turns.find((item) => activeTurnStatuses.has(item.status)) ?? turns[turns.length - 1] ?? null;
   const isTurnActive = Boolean(turns.some((item) => activeTurnStatuses.has(item.status)));
+  const currentPlanSummary = currentTurn?.plan_summary ?? {};
+  const planCoverageGoals = Array.isArray(currentPlanSummary.coverage_goals)
+    ? currentPlanSummary.coverage_goals.filter((goal): goal is string => typeof goal === "string")
+    : [];
+  const planBlockedQuestions = Array.isArray(currentPlanSummary.blocked_questions)
+    ? currentPlanSummary.blocked_questions.filter((question): question is string => typeof question === "string")
+    : [];
 
   const loadConversationData = useCallback(async (id: string) => {
     const generation = ++conversationLoadRef.current;
@@ -529,43 +536,37 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
             )}
           </section>
 
-          {currentTurn && Object.keys(currentTurn.plan_summary ?? {}).length > 0 && (
+          {currentTurn && Object.keys(currentPlanSummary).length > 0 && (
             <section className="agent-console-execution-card">
               <div className="agent-console-card-title">AI 当前计划</div>
-              <strong>{String(currentTurn.plan_summary.plan_title ?? "执行计划")}</strong>
-              {typeof currentTurn.plan_summary.objective === "string" && (
-                <p>{currentTurn.plan_summary.objective}</p>
+              <strong>{String(currentPlanSummary.plan_title ?? "执行计划")}</strong>
+              {typeof currentPlanSummary.objective === "string" && (
+                <p>{currentPlanSummary.objective as string}</p>
               )}
-              {typeof currentTurn.plan_summary.reasoning_summary === "string" && (
-                <small>{currentTurn.plan_summary.reasoning_summary}</small>
+              {typeof currentPlanSummary.reasoning_summary === "string" && (
+                <small>{currentPlanSummary.reasoning_summary as string}</small>
               )}
               <small>
-                修订 #{String(currentTurn.plan_summary.revision_number ?? "—")}
+                修订 #{String(currentPlanSummary.revision_number ?? "—")}
                 {" · "}
-                {String(currentTurn.plan_summary.task_count ?? 0)} 个任务
+                {String(currentPlanSummary.task_count ?? 0)} 个任务
               </small>
-              {Array.isArray(currentTurn.plan_summary.coverage_goals) &&
-                currentTurn.plan_summary.coverage_goals.some((goal) => typeof goal === "string") && (
-                  <div>
-                    <small>计划覆盖目标</small>
-                    <ul>
-                      {currentTurn.plan_summary.coverage_goals
-                        .filter((goal): goal is string => typeof goal === "string")
-                        .map((goal, index) => <li key={`${index}-${goal}`}>{goal}</li>)}
-                    </ul>
-                  </div>
-                )}
-              {Array.isArray(currentTurn.plan_summary.blocked_questions) &&
-                currentTurn.plan_summary.blocked_questions.some((question) => typeof question === "string") && (
-                  <div>
-                    <small>待澄清问题</small>
-                    <ul>
-                      {currentTurn.plan_summary.blocked_questions
-                        .filter((question): question is string => typeof question === "string")
-                        .map((question, index) => <li key={`${index}-${question}`}>{question}</li>)}
-                    </ul>
-                  </div>
-                )}
+              {planCoverageGoals.length > 0 && (
+                <div>
+                  <small>计划覆盖目标</small>
+                  <ul>
+                    {planCoverageGoals.map((goal, index) => <li key={`${index}-${goal}`}>{goal}</li>)}
+                  </ul>
+                </div>
+              )}
+              {planBlockedQuestions.length > 0 && (
+                <div>
+                  <small>待澄清问题</small>
+                  <ul>
+                    {planBlockedQuestions.map((question, index) => <li key={`${index}-${question}`}>{question}</li>)}
+                  </ul>
+                </div>
+              )}
             </section>
           )}
 
