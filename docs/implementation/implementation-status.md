@@ -570,8 +570,8 @@
 
 ## Agent Console lifecycle consistency: event replay and cancellation
 
-- Added migration `000063_control_turn_conversation_event_sequence`. Existing Control Turn events are backfilled into a deterministic per-conversation sequence, protected by a unique constraint and replay index. A database trigger serializes event insertion per conversation and assigns the next monotonic sequence, while preserving the existing per-Turn `sequence_no`.
-- The existing SSE replay query and `Last-Event-ID` cursor now have a schema-backed `conversation_sequence_no` source. Events from multiple Turns can be replayed through one conversation cursor without collisions or skipped events caused by each Turn restarting at sequence one.
+- The repository already had a conversation-wide event sequence implementation in migration `000023_add_conversation_event_sequence`; no replacement schema migration is needed. Added PostgreSQL integration coverage that inserts events for two different Control Turns in one conversation and verifies the shared cursor advances monotonically.
 - Manual Console terminal finalization now treats an already-terminal Control Turn as authoritative. Duplicate Runtime completion callbacks no longer append another Assistant response or duplicate terminal event.
 - Runtime-wide cancellation now advances all associated non-terminal Control Agent Dispatch records to `CANCELLED` in the same transaction as Agent/Task/delegation cancellation. The Console no longer leaves queued or running dispatch cards behind after the parent Run is cancelled.
-- Added PostgreSQL integration coverage for monotonic conversation event sequence allocation across two Turns. This test has been committed but not executed locally, as requested.
+- Parent-driven specialist delegation cancellation now also closes associated Control Agent Dispatch records and, for Manual Console Runs, appends an `AGENT_DELEGATION_CANCELLED` event to the Control Turn stream in the same transaction. This keeps the visible dispatch tree and replayable event stream aligned with the authoritative child Agent/Task state.
+- Added PostgreSQL integration coverage for monotonic conversation event sequence allocation, Runtime-wide Dispatch cancellation, and delegated Dispatch/Control Turn event cancellation. These tests have been committed but not executed locally, as requested.
