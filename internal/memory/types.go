@@ -92,9 +92,7 @@ func (s *Service) Retrieve(ctx context.Context, input SearchInput) ([]Record, er
 	); err != nil {
 		return nil, ErrForbidden
 	}
-	if input.Limit <= 0 || input.Limit > 30 {
-		input.Limit = 10
-	}
+	if input.Limit < 0 { return nil, ErrInvalidInput }
 	return s.repository.Retrieve(ctx, input)
 }
 
