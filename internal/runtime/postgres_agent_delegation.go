@@ -558,22 +558,22 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	type delegationNode struct { id, status, taskID string }
 	nodes := make([]delegationNode,0)
 	rows, err := tx.Query(ctx, `
-		WITH RECURSIVE descendants(id,parent_delegation_id,depth) AS (
-			SELECT id,parent_delegation_id,depth FROM agent_delegations
+		WITH RECURSIVE descendants(id,parent_delegation_id,depth,path) AS (
+			SELECT id,parent_delegation_id,depth,ARRAY[id] FROM agent_delegations
 			WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
-			UNION
-			SELECT child.id,child.parent_delegation_id,child.depth
+			UNION ALL
+			SELECT child.id,child.parent_delegation_id,child.depth,parent.path || child.id
 			FROM agent_delegations child
 			JOIN descendants parent ON child.parent_delegation_id=parent.id
 			WHERE child.project_id=$2 AND child.runtime_run_id=$3
-			  AND ($4 <= 0 OR parent.depth < $4)
+			  AND NOT child.id=ANY(parent.path)
 		)
 		SELECT delegation.id::text,delegation.status,COALESCE(delegation.child_task_id::text,'')
 		FROM agent_delegations delegation
 		JOIN descendants ON descendants.id=delegation.id
 		ORDER BY descendants.depth DESC,delegation.id
 		FOR UPDATE OF delegation
-	`, delegationID, projectID, runtimeRunID, r.defaultRunBudget["AGENT_DEPTH"])
+	`, delegationID, projectID, runtimeRunID)
 	if err != nil { return fmt.Errorf("lock descendant Agent delegations: %w",err) }
 	activeTaskIDs := make([]string,0)
 	activeDelegationIDs := make([]string,0)
