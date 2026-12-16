@@ -96,7 +96,7 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 		return ErrAgentCollaborationInvalid
 	}
 	maxDepth := int(task.Run.BudgetPolicy["AGENT_DEPTH"])
-	// A zero configured depth budget intentionally disables nested delegation traversal.
+	// Zero means no configured depth ceiling; positive values bound nested delegation traversal.
 	orderedWanted := expandAgentDelegationTree(delegationIDs, nil, maxDepth)
 	for {
 		items, err := repository.ListAgentDelegationsForParent(ctx, task.Run.ProjectID, task.Run.ID, lease.AgentRunID)
