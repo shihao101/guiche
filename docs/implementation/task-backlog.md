@@ -755,3 +755,12 @@
 - [x] 三条结果归并路径均按 child Task 从 PostgreSQL Evidence 表读取已持久化 Evidence ID，按 collected_at/id 确定性排序并限制最多 100 条；父 Agent 仍必须通过 Evidence Store 读取真实 Evidence 内容。
 - [x] 扩展 PostgreSQL Runtime 集成测试：在取消子 Agent 前写入部分 Evidence，断言 CANCELLED 委派结果保留该 Evidence ID。
 - [ ] 最新提交 `a4bf4b8` 的 GitHub Actions 尚待执行完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Agent Inbox 长决策轮租约续期
+
+- [x] 修复 Agent 消息 300 秒处理租约与最长 900 秒 Task 执行窗口不匹配的问题；长时间 Planner、Capability 或子 Agent 等待期间，消息可能在原接收者仍执行时被其他 Worker 重复领取。
+- [x] 新增带 worker owner、lease generation 和 expires_at fencing 的 `ExtendAgentMessageLease`，只允许当前有效租约持有者续期。
+- [x] Agent 决策轮领取 inbox 后启动后台续期，每分钟续期一次；在消息 ACK、NACK、决策轮结束或 Task 退出时停止续期。
+- [x] 委派等待失败时先 NACK 当前 inbox 消息并停止续期，使其按既有退避策略重投递，不必等待完整租约自然过期。
+- [x] PostgreSQL Runtime 集成测试增加有效租约续期与旧 generation 无法续期的断言。
+- [ ] 最新提交 `f14fa40` 的 GitHub Actions 尚待统一完整验证；未执行本地构建或测试。
