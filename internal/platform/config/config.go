@@ -171,6 +171,13 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.ServiceName) == "" {
 		return fmt.Errorf("GQ_SERVICE_NAME must not be empty")
 	}
+	if c.AgentBudgetDefaults["max_plan_output_tokens"] > c.AgentBudgetDefaults["max_model_tokens_per_call"] ||
+		c.AgentBudgetDefaults["max_analysis_output_tokens"] > c.AgentBudgetDefaults["max_model_tokens_per_call"] {
+		return fmt.Errorf("Agent per-phase output token budgets must not exceed GQ_AGENT_MAX_MODEL_TOKENS_PER_CALL")
+	}
+	if c.RuntimeBudgetDefaults["PLANNING_OUTPUT_TOKENS"] > c.RuntimeBudgetDefaults["PLANNING_MODEL_TOKENS_PER_CALL"] {
+		return fmt.Errorf("GQ_RUNTIME_PLANNING_OUTPUT_TOKENS must not exceed GQ_RUNTIME_PLANNING_MODEL_TOKENS_PER_CALL")
+	}
 	if len(c.ModelEncryptionKey) > 0 && len(c.ModelEncryptionKey) != 32 {
 		return fmt.Errorf("GQ_MODEL_ENCRYPTION_KEY_HEX must be a 64-character hex encoding of 32 bytes")
 	}
