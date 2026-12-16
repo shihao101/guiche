@@ -514,6 +514,7 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	securityObservations := make([]map[string]string, 0)
 	manifestFormat, iosPlistFormat, networkConfigFormat := "NOT_FOUND", "NOT_FOUND", "NOT_FOUND"
 	manifestMetadata := map[string]any{}
+	privacyManifestMetadata := map[string]any{"status": "NOT_FOUND"}
 	entitlementFilesRead := 0
 	metadataEntriesRead, metadataEntriesSkipped := 0, 0
 	metadataBytesRead := int64(0)
@@ -539,10 +540,11 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 			if strings.Contains(lower, key) { signals[key] = true }
 		}
 		base := strings.ToLower(filepath.Base(name))
-		if base == "androidmanifest.xml" || base == "info.plist" {
+		if base == "androidmanifest.xml" || base == "info.plist" || base == "privacyinfo.xcprivacy" {
 			raw, readErr := readMetadata(file)
 			if readErr == nil {
-				if base == "androidmanifest.xml" {
+				switch base {
+				case "androidmanifest.xml":
 					manifestMetadata = extractAndroidManifestMetadata(raw)
 					manifestFormat = "BINARY_OR_UNSUPPORTED"
 					if observations, ok := inspectAndroidManifestXML(raw); ok {
@@ -552,13 +554,16 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 						manifestFormat = "BINARY_XML"
 						securityObservations = append(securityObservations, observations...)
 					}
-				} else {
+				case "info.plist":
 					observations, format, ok := inspectIOSPropertyList(raw, false)
 					if ok {
 						iosPlistFormat = format
 						if manifestFormat == "NOT_FOUND" { manifestFormat = format + "_PLIST" }
 						securityObservations = append(securityObservations, observations...)
 					}
+				case "privacyinfo.xcprivacy":
+					privacyManifestMetadata, observations, ok := inspectIOSPrivacyManifest(raw)
+					if ok { securityObservations = append(securityObservations, observations...) }
 				}
 			}
 		}
@@ -587,7 +592,8 @@ func reviewMobilePackage(record evidence.Record, content []byte) (map[string]any
 	return map[string]any{
 		"status": "PACKAGE_INDEXED", "entry_count": len(archive.File),
 		"static_markers": signals, "entry_names": entries,
-		"manifest_format": manifestFormat, "manifest_metadata": manifestMetadata, "ios_plist_format": iosPlistFormat, "network_security_config_format": networkConfigFormat,
+		"manifest_format": manifestFormat, "manifest_metadata": manifestMetadata, "ios_plist_format": iosPlistFormat,
+		"ios_privacy_manifest": privacyManifestMetadata, "network_security_config_format": networkConfigFormat,
 		"entitlement_files_read": entitlementFilesRead,
 		"metadata_entries_read": metadataEntriesRead, "metadata_entries_skipped": metadataEntriesSkipped,
 		"metadata_bytes_read": metadataBytesRead,
@@ -776,6 +782,37 @@ func inspectAndroidNetworkSecurityConfigXML(raw []byte) ([]map[string]string, bo
 		}
 	}
 	return observations, parsedRoot
+}
+
+
+// inspectIOSPrivacyManifest summarizes Apple's PrivacyInfo.xcprivacy declarations.
+// It deliberately reports category counts rather than collecting declared data values.
+func inspectIOSPrivacyManifest(raw []byte) (map[string]any, []map[string]string, bool) {
+	var root map[string]interface{}
+	format, err := plist.Unmarshal(raw, &root)
+	if err != nil || root == nil {
+		return map[string]any{"status": "UNSUPPORTED"}, nil, false
+	}
+	tracking := root["NSPrivacyTracking"] == true
+	trackingDomains, _ := root["NSPrivacyTrackingDomains"].([]interface{})
+	collectedData, _ := root["NSPrivacyCollectedDataTypes"].([]interface{})
+	accessedAPIs, _ := root["NSPrivacyAccessedAPITypes"].([]interface{})
+	observations := make([]map[string]string, 0, 1)
+	if tracking && len(trackingDomains) == 0 {
+		observations = append(observations, map[string]string{
+			"code": "IOS_PRIVACY_TRACKING_WITHOUT_DOMAINS",
+			"path": "NSPrivacyTracking/NSPrivacyTrackingDomains",
+			"observation": "The privacy manifest declares tracking but no tracking domains; verify the declaration against actual SDK and application behavior.",
+		})
+	}
+	return map[string]any{
+		"status": "PARSED",
+		"format": plist.FormatNames[format],
+		"tracking_declared": tracking,
+		"tracking_domain_count": len(trackingDomains),
+		"collected_data_type_count": len(collectedData),
+		"accessed_api_category_count": len(accessedAPIs),
+	}, observations, true
 }
 
 func inspectIOSPropertyList(raw []byte, entitlements bool) ([]map[string]string, string, bool) {
