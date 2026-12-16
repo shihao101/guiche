@@ -52,7 +52,7 @@ SET requested_capabilities=(
     SELECT jsonb_agg(value ORDER BY value)
     FROM (SELECT DISTINCT value FROM jsonb_array_elements_text(
         COALESCE(requested_capabilities,'[]'::jsonb) || '["api.openapi_document_review"]'::jsonb
-    )) AS requested
+    )) AS requested(value)
 ), updated_at=NOW()
 WHERE name='API_SECURITY_SPECIALIST' AND project_id IS NULL;
 
