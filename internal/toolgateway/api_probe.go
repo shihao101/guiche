@@ -17,12 +17,6 @@ import (
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
 
-const (
-	maxAPIJSONShapeNodes = 128
-	maxAPIJSONShapeDepth = 5
-	maxAPIJSONShapeKeys = 32
-	maxAPIJSONShapeArrayItems = 3
-)
 
 type APISafeEndpointProbeHandler struct {
 	clientFactory func(string) (*http.Client, error)
@@ -147,12 +141,9 @@ func apiJSONShape(body []byte) []map[string]any {
 	if len(body) == 0 || json.Unmarshal(body, &root) != nil {
 		return nil
 	}
-	nodes := make([]map[string]any, 0, maxAPIJSONShapeNodes)
-	var visit func(any, string, int)
-	visit = func(value any, path string, depth int) {
-		if len(nodes) >= maxAPIJSONShapeNodes {
-			return
-		}
+	nodes := make([]map[string]any, 0)
+	var visit func(any, string)
+	visit = func(value any, path string) {
 		entry := map[string]any{"path": path}
 		nodes = append(nodes, entry)
 		switch typed := value.(type) {
@@ -167,17 +158,9 @@ func apiJSONShape(body []byte) []map[string]any {
 		case []any:
 			entry["type"] = "array"
 			entry["item_count"] = len(typed)
-			sampleCount := min(len(typed), maxAPIJSONShapeArrayItems)
-			entry["sampled_items"] = sampleCount
-			if len(typed) > sampleCount {
-				entry["omitted_items"] = len(typed) - sampleCount
-			}
-			if depth < maxAPIJSONShapeDepth {
-				for index := 0; index < sampleCount && len(nodes) < maxAPIJSONShapeNodes; index++ {
-					visit(typed[index], fmt.Sprintf("%s[%d]", path, index), depth+1)
-				}
-			} else if sampleCount > 0 {
-				entry["children_omitted_depth_limit"] = true
+			entry["sampled_items"] = len(typed)
+			for index, item := range typed {
+				visit(item, fmt.Sprintf("%s[%d]", path, index))
 			}
 		case map[string]any:
 			entry["type"] = "object"
@@ -186,30 +169,15 @@ func apiJSONShape(body []byte) []map[string]any {
 				keys = append(keys, key)
 			}
 			sort.Strings(keys)
-			sampleCount := min(len(keys), maxAPIJSONShapeKeys)
-			sampledKeys := make([]string, 0, sampleCount)
-			for _, key := range keys[:sampleCount] {
-				sampledKeys = append(sampledKeys, safeExcerpt(key, 127))
-			}
-			entry["keys"] = sampledKeys
-			if len(keys) > sampleCount {
-				entry["omitted_keys"] = len(keys) - sampleCount
-			}
-			if depth < maxAPIJSONShapeDepth {
-				for _, key := range keys[:sampleCount] {
-					visit(typed[key], apiJSONChildPath(path, key), depth+1)
-					if len(nodes) >= maxAPIJSONShapeNodes {
-						break
-					}
-				}
-			} else if sampleCount > 0 {
-				entry["children_omitted_depth_limit"] = true
+			entry["keys"] = keys
+			for _, key := range keys {
+				visit(typed[key], apiJSONChildPath(path, key))
 			}
 		default:
 			entry["type"] = "unknown"
 		}
 	}
-	visit(root, "$", 0)
+	visit(root, "$")
 	return nodes
 }
 
@@ -223,12 +191,6 @@ func apiJSONTopLevelKeys(body []byte) []string {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	if len(keys) > 100 {
-		keys = keys[:100]
-	}
-	for index, key := range keys {
-		keys[index] = safeExcerpt(key, 127)
-	}
 	return keys
 }
 
