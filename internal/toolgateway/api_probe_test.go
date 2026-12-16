@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shihao101/guiche/internal/evidence"
@@ -188,7 +189,7 @@ func TestAPISafeEndpointProbeBoundsResponseAndJSONKeyMetadata(t *testing.T) {
 	if err := json.Unmarshal(smallOutput, &result); err != nil { t.Fatal(err) }
 	response = result["response"].(map[string]any)
 	keys := response["json_top_level_keys"].([]any)
-	if len(keys) != 1 || len(keys[0].(string)) > 128 {
+	if len(keys) != 1 || utf8.RuneCountInString(keys[0].(string)) > 128 {
 		t.Fatalf("JSON key metadata was not bounded: %#v", keys)
 	}
 }
