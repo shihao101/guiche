@@ -14,11 +14,12 @@ func TestPlannerBudgetGuidanceMatchesDynamicAgentValidation(t *testing.T) {
 	system := request.Messages[0].Content
 
 	for _, want := range []string{
-		"operator-configurable resource budgets using canonical budget keys",
-		"zero means no configured ceiling",
+		"budget_defaults only carry explicit Operator resource budgets using canonical budget keys",
+		"missing or zero means no configured ceiling",
 		"Base profile defaults are not hard ceilings",
 		"parent Agent's remaining budget",
 		"Positive operator-configured budget values are authoritative ceilings",
+		"Never invent positive resource ceilings",
 	} {
 		if !strings.Contains(payload, want) {
 			t.Errorf("Planner payload is missing budget guidance %q", want)
