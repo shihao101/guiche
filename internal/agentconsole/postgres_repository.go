@@ -165,7 +165,7 @@ func (r *PostgresRepository) ListMessages(
 		WHERE message.conversation_id = $1
 		  AND conversation.owner_user_id = $2
 		  AND conversation.status = 'ACTIVE'
-		ORDER BY message.created_at, message.id
+		ORDER BY message.created_at DESC, message.id DESC
 	`, conversationID, ownerUserID)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console messages: %w", err)
@@ -382,7 +382,7 @@ func (r *PostgresRepository) ListTurns(
 	rows, err := r.pool.Query(ctx, turnSelect+`
 		WHERE turn.conversation_id = $1
 		  AND conversation.owner_user_id = $2
-		ORDER BY turn.created_at, turn.id
+		ORDER BY turn.created_at DESC, turn.id DESC
 	`, conversationID, ownerUserID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Control Turns: %w", err)
