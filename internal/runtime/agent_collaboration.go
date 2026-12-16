@@ -235,19 +235,15 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 		if _, ok := input.ProposedBudget[key]; !ok { return ErrAgentCollaborationInvalid }
 	}
 	for key, value := range input.ProposedBudget {
-		maximum, supported := map[string]int64{
-			"max_duration_seconds": 900,
-			"max_iterations": 12,
-			"max_tool_calls": 12,
-			"max_model_calls": 8,
-			"max_retries": 2,
-			"max_concurrency": 1,
-			"max_output_bytes": 1048576,
+		_, supported := map[string]struct{}{
+			"max_duration_seconds": {}, "max_iterations": {}, "max_tool_calls": {},
+			"max_model_calls": {}, "max_retries": {}, "max_concurrency": {},
+			"max_output_bytes": {},
 		}[key]
 		minimum := int64(1)
 		if key == "max_retries" { minimum = 0 }
-		if !supported || value < minimum || value > maximum {
-			return fmt.Errorf("%w: proposed budget %s is outside the supported ceiling", ErrAgentDelegationBudget, key)
+		if !supported || value < minimum {
+			return fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
 		}
 	}
 	encoded, err := json.Marshal(input)
