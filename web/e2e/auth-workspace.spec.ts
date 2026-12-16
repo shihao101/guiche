@@ -23,6 +23,15 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       ] } }) });
       return;
     }
+    if (pathname === "/api/v1/admin/skills/limits") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
+        max_skill_file_bytes: 0,
+        max_skill_context_bytes: 0,
+        max_skills_per_agent: 0,
+        zero_means_unlimited: true
+      } }) });
+      return;
+    }
     if (pathname === "/api/v1/admin/agent-profiles") {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
       return;
@@ -323,6 +332,18 @@ test("real PostgreSQL-backed Go API login, Skill lifecycle and Tool catalog", as
   expect(toolInventoryResponse.status).toBe(200);
   expect(toolInventoryResponse.payload.data.items.length).toBeGreaterThan(0);
 
+  const skillLimitsResponse = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/admin/skills/limits", { credentials: "same-origin" });
+    return { status: response.status, payload: await response.json() };
+  });
+  expect(skillLimitsResponse.status).toBe(200);
+  expect(skillLimitsResponse.payload.data).toMatchObject({
+    zero_means_unlimited: true
+  });
+  expect(typeof skillLimitsResponse.payload.data.max_skill_file_bytes).toBe("number");
+  expect(typeof skillLimitsResponse.payload.data.max_skill_context_bytes).toBe("number");
+  expect(typeof skillLimitsResponse.payload.data.max_skills_per_agent).toBe("number");
+
   await page.getByRole("button", { name: "技能管理" }).click();
   await expect(page.getByRole("heading", { name: "Skill 管理" })).toBeVisible();
   const invalidSkillDocument = `---
@@ -359,7 +380,7 @@ Use only explicitly authorized Evidence and preserve source references.
   await skillCard.getByRole("button", { name: "启用 Skill" }).click();
   await expect(skillCard.getByText("已启用")).toBeVisible();
   const webProfile = page.locator(".capability-card").filter({ hasText: "WEB_SECURITY_SPECIALIST" });
-  await webProfile.getByLabel("允许的 Skill 名称（逗号分隔，最多 8 项）").fill("web-passive-surface-review, evidence-analysis, e2e-browser-skill");
+  await webProfile.getByLabel(/允许的 Skill 名称/).fill("web-passive-surface-review, evidence-analysis, e2e-browser-skill");
   await webProfile.getByRole("button", { name: "保存白名单" }).click();
   await expect(page.getByRole("status")).toContainText("白名单已保存");
   await skillCard.getByRole("button", { name: "停用 Skill" }).click();
