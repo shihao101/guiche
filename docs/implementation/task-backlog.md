@@ -772,3 +772,12 @@
 - [x] 同一事务将该 Runtime Run 中仍处于 PENDING/PROCESSING 的 Agent Inbox 消息置为 EXPIRED，清理 lease owner/expiry，避免终态 Runtime 继续投递消息。
 - [x] 扩展 PG18 Runtime 集成测试：构造有子委派和部分 Evidence 的父任务，在瞬时失败重试耗尽后断言子委派 CANCELLED 且 Evidence ID 保留。
 - [ ] 最新代码提交 `e61e3ee` 后的 GitHub Actions 尚待统一完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Task 终态与动态委派并发一致性
+
+- [x] 将父 Agent Task 完成与失败事务统一改为按 Agent Run、Task、Runtime Run 的固定顺序加锁，并在加锁后重新验证 Task Lease。
+- [x] 该锁顺序与 ProposeAgentDelegation 一致，避免 CompleteTask 检查无未决委派后，另一个并发请求又成功创建子委派；也避免 FailTask 与子委派提案并发改变父任务状态。
+- [x] PostgreSQL 完成事务仍在锁内检查恢复 lineage 中所有非终态子委派；只有所有子委派进入终态后才允许完成。
+- [x] 区分瞬时委派读取失败与父执行上下文已取消：前者按 Task Retry Budget 重试，后者使用非重试错误码终结，避免取消操作反而重新排队父 Task。
+- [x] 新增取消错误码非重试断言；未执行本地构建或测试。
+- [ ] 最新提交 `231cc38` 后的 GitHub Actions 尚待本阶段统一验证。
