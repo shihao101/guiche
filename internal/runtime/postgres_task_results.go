@@ -97,7 +97,7 @@ func persistTaskAgentResults(
 			if judgment.Decision != "CONFIRMED" && judgment.Decision != "REJECTED" && judgment.Decision != "NEEDS_REVIEW" {
 				return findingCount, 0, errors.New("Finding Judge decision is invalid")
 			}
-			if strings.TrimSpace(judgment.Reasoning) == "" || len(judgment.Reasoning) > 4000 ||
+			if strings.TrimSpace(judgment.Reasoning) == "" ||
 				!validFindingSeverity(judgment.Severity) || !validFindingConfidence(judgment.Confidence) ||
 				strings.TrimSpace(judgment.ModelID) == "" || judgment.PromptVersion != findingJudgePromptVersion {
 				return findingCount, 0, errors.New("Finding Judge metadata is incomplete or invalid")
