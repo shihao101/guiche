@@ -29,7 +29,6 @@ func TestValidateAgentDelegationProposalEnforcesBoundedInputs(t *testing.T) {
 	cases := map[string]func(*AgentDelegationProposal){
 		"empty capability": func(p *AgentDelegationProposal) { p.RequiredCapabilities = nil },
 		"duplicate capability": func(p *AgentDelegationProposal) { p.RequiredCapabilities = []string{"api.schema_review", "api.schema_review"} },
-		"unbounded role": func(p *AgentDelegationProposal) { p.ChildRole = strings.Repeat("A", 81) },
 		"empty objective": func(p *AgentDelegationProposal) { p.Objective = "short" },
 		"parent dependency": func(p *AgentDelegationProposal) { p.DependencyTaskIDs = []string{p.ParentTaskID} },
 		"unsupported budget": func(p *AgentDelegationProposal) { p.ProposedBudget["docker_privileges"] = 1 },
@@ -43,6 +42,27 @@ func TestValidateAgentDelegationProposalEnforcesBoundedInputs(t *testing.T) {
 				t.Fatalf("validation error = %v, want bounded collaboration error", err)
 			}
 		})
+	}
+}
+
+
+func TestAgentMessageExpiryAndDelegationTextHaveNoFixedTimeOrLengthCeilings(t *testing.T) {
+	proposal := validDelegationProposal()
+	proposal.ChildRole += strings.Repeat(" specialist", 20)
+	proposal.Objective += strings.Repeat(" Additional detailed objective.", 100)
+	if err := validateAgentDelegationProposal(proposal); err != nil {
+		t.Fatalf("long Agent role or objective was rejected: %v", err)
+	}
+	message := AgentMessageInput{
+		ProjectID: "project", RuntimeRunID: "run", SenderAgentRunID: "sender",
+		ReceiverAgentRunID: "receiver", MessageType: AgentMessageResultReady,
+		CorrelationID: "correlation", ContentSchema: "agent_result_v1",
+		Content: json.RawMessage(`{"summary":"long-running specialist result"}`),
+		IdempotencyKey: "message-key-0001",
+		ExpiresInSeconds: 365 * 24 * 60 * 60,
+	}
+	if err := validateAgentMessageInput(message); err != nil {
+		t.Fatalf("message expiry beyond seven days was rejected: %v", err)
 	}
 }
 
