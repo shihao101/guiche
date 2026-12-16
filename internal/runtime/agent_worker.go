@@ -465,7 +465,20 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 
 	stopMessageLeaseRenewal := func() {}
-	defer func() { stopMessageLeaseRenewal() }()
+	leasedInboxMessages := make([]AgentMessage, 0)
+	defer func() {
+		stopMessageLeaseRenewal()
+		if len(leasedInboxMessages) == 0 {
+			return
+		}
+		// Task leases can expire much sooner than the five-minute mailbox lease.
+		// Release any still-owned messages on every early exit so a resumed Agent
+		// does not burn its retry budget waiting for an abandoned inbox lease.
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		w.nackAgentMessages(cleanupCtx, lease, taskContext, leasedInboxMessages,
+			"AGENT_TASK_INTERRUPTED", "The receiving Agent Task exited before acknowledging the inbox message.")
+	}()
 	for decisionRound := startDecisionRound; decisionRound <= maxIterations || (postDelegationReviewRequired && decisionRound == maxIterations+1); decisionRound++ {
 		if collaboration, ok := w.repository.(agentDelegationRuntimeRepository); ok {
 			related, relatedErr := collaboration.ListRelatedAgentRuns(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
@@ -474,8 +487,10 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			if inboxErr != nil {
 				blocked = appendUnique(blocked, "Agent inbox could not be read: "+safeSummary(inboxErr.Error()))
 				taskContext.InboxMessages = nil
+				leasedInboxMessages = nil
 			} else {
 				taskContext.InboxMessages = inbox
+				leasedInboxMessages = append(leasedInboxMessages[:0], inbox...)
 				stopMessageLeaseRenewal()
 				stopMessageLeaseRenewal = w.startAgentMessageLeaseRenewal(ctx, lease, taskContext, inbox)
 			}
@@ -536,7 +551,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			} else {
 				iterationLimitReached = false
 			}
-			blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
+			ackErrors := w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)
+			blocked = appendUnique(blocked, ackErrors...)
+			if len(ackErrors) == 0 { leasedInboxMessages = nil }
 			stopMessageLeaseRenewal()
 			stopMessageLeaseRenewal = func() {}
 			break
@@ -550,7 +567,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			// Acknowledge only after the accepted plan has been applied. If the
 			// round is interrupted before this point, the inbox lease can expire
 			// and the message can be delivered again instead of being lost.
-			blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
+			ackErrors := w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)
+			blocked = appendUnique(blocked, ackErrors...)
+			if len(ackErrors) == 0 { leasedInboxMessages = nil }
 			stopMessageLeaseRenewal()
 			stopMessageLeaseRenewal = func() {}
 			break
@@ -657,6 +676,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			waitErr := w.waitForAgentDelegations(ctx, lease, taskContext, delegationIDs, &toolResults, &blocked)
 			if waitErr != nil {
 				w.nackAgentMessages(context.Background(), lease, taskContext, taskContext.InboxMessages, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
+				leasedInboxMessages = nil
 				stopMessageLeaseRenewal()
 				stopMessageLeaseRenewal = func() {}
 				if ctx.Err() != nil {
@@ -689,7 +709,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		}
 		// Do not ACK incoming collaboration messages until capability execution
 		// and delegated-result collection for this decision round have finished.
-		blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
+		ackErrors := w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)
+			blocked = appendUnique(blocked, ackErrors...)
+			if len(ackErrors) == 0 { leasedInboxMessages = nil }
 		stopMessageLeaseRenewal()
 		stopMessageLeaseRenewal = func() {}
 	}

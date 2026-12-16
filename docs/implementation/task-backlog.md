@@ -857,3 +857,10 @@
 - [x] 验证重试后的新 Agent Run 通过 resumes_agent_run_id 关联旧执行，并同步更新 agent_delegations.child_agent_run_id 指向当前执行身份。
 - [x] 保留父 Task 的独立重试与后续 Runtime 失败清理流程，覆盖父子重试交错时的委派身份一致性。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：Task 退出时释放 Inbox 租约
+
+- [x] 修复 Agent Task lease 比 Inbox 五分钟 lease 更短时，Worker 中断后遗留 PROCESSING 消息长期占用收件箱、导致恢复 Agent 消耗 Retry Budget 等待重投递的问题。
+- [x] 为决策循环增加有界独立 cleanup context；Task 任意早退时释放仍由当前 Worker 持有的 Inbox 消息，正常 ACK 成功后不重复 NACK。
+- [x] 对 ACK 部分成功的情况保留待清理集合；已 ACK 或 lease generation 已变化的消息按预期视为不可用，不再产生误导性清理告警。
+- [x] 静态回读确认接收时登记 lease、三条正常 ACK 路径清除已确认 lease、委派等待失败显式 NACK，以及 defer 在所有 early return 上执行。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。

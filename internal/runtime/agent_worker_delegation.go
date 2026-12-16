@@ -324,7 +324,8 @@ func (w *AgentTaskWorker) nackAgentMessages(ctx context.Context, lease TaskLease
 	repository, ok := w.repository.(agentDelegationRuntimeRepository)
 	if !ok { return }
 	for _, message := range messages {
-		if err := repository.NackAgentMessage(ctx, task.Run.ProjectID, task.Run.ID, message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration, code, safeSummary(summary)); err != nil {
+		if err := repository.NackAgentMessage(ctx, task.Run.ProjectID, task.Run.ID, message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration, code, safeSummary(summary)); err != nil &&
+			!errors.Is(err, ErrAgentMessageUnavailable) {
 			w.logger.WarnContext(ctx, "failed to schedule Agent message retry", "message_id", message.ID, "error", err)
 		}
 	}
