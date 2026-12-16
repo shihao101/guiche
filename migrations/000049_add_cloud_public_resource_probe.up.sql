@@ -64,3 +64,8 @@ SET requested_capabilities=(
     ) AS skills(value)
 ), updated_at=NOW()
 WHERE name='CLOUD_SECURITY_SPECIALIST' AND project_id IS NULL;
+
+UPDATE agent_profiles
+SET description='Specialist Agent for cloud configuration and IAM evidence review plus bounded live unauthenticated checks of exact authorized cloud resource endpoints.',
+    updated_at=NOW()
+WHERE name='CLOUD_SECURITY_SPECIALIST' AND project_id IS NULL;
