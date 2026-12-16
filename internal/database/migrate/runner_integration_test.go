@@ -296,11 +296,17 @@ func assertFindingDeduplicationSchema(t *testing.T, ctx context.Context, pool *p
 
 func assertAPISafeEndpointProbeRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
-	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled bool
+	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled, methodSchemaEnabled bool
 	if err := pool.QueryRow(ctx, `
 		SELECT enabled FROM capabilities WHERE capability_key='api.safe_endpoint_probe'
 	`).Scan(&capabilityEnabled); err != nil {
 		t.Fatalf("read API safe probe capability: %v",err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT input_schema->'properties'->'method'->'enum' @> '["GET","HEAD","OPTIONS"]'::jsonb
+		FROM capabilities WHERE capability_key='api.safe_endpoint_probe'
+	`).Scan(&methodSchemaEnabled); err != nil {
+		t.Fatalf("read API safe probe method schema: %v", err)
 	}
 	if err := pool.QueryRow(ctx, `
 		SELECT requested_capabilities ? 'api.safe_endpoint_probe',
@@ -321,9 +327,9 @@ func assertAPISafeEndpointProbeRegistration(t *testing.T, ctx context.Context, p
 	`).Scan(&mappingEnabled); err != nil {
 		t.Fatalf("read API safe probe tool mapping: %v",err)
 	}
-	if !capabilityEnabled || !profileCapability || !profileSkill || !mappingEnabled {
-		t.Fatalf("API safe probe registration incomplete: capability=%v profile_capability=%v profile_skill=%v mapping=%v",
-			capabilityEnabled,profileCapability,profileSkill,mappingEnabled)
+	if !capabilityEnabled || !methodSchemaEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("API safe probe registration incomplete: capability=%v methods=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled,methodSchemaEnabled,profileCapability,profileSkill,mappingEnabled)
 	}
 }
 
