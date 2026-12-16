@@ -309,6 +309,10 @@ func (h *agentConsoleRoutes) streamEvents(w http.ResponseWriter, r *http.Request
 			}
 			_, _ = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n",
 				item.Sequence, safeSSEEventName(item.EventType), encoded)
+			// Also emit the standard message event so clients can consume every
+			// runtime event without maintaining a brittle event-name allowlist.
+			_, _ = fmt.Fprintf(w, "id: %d\nevent: message\ndata: %s\n\n",
+				item.Sequence, encoded)
 			if item.Sequence > cursor {
 				cursor = item.Sequence
 			}
