@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,10 +79,18 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return errors.New("GQ_DATABASE_URL is invalid")
 	}
-	poolConfig.MaxConns = 24
-	poolConfig.MinConns = 2
-	poolConfig.MaxConnLifetime = 30 * time.Minute
-	poolConfig.MaxConnIdleTime = 5 * time.Minute
+	poolMaxConns, err := envInt32("GQ_API_DB_MAX_CONNS", 24)
+	if err != nil || poolMaxConns < 1 { return errors.New("GQ_API_DB_MAX_CONNS must be positive") }
+	poolMinConns, err := envInt32("GQ_API_DB_MIN_CONNS", 2)
+	if err != nil || poolMinConns < 0 || poolMinConns > poolMaxConns { return errors.New("GQ_API_DB_MIN_CONNS must be non-negative and no greater than GQ_API_DB_MAX_CONNS") }
+	poolMaxLifetime, err := envDuration("GQ_API_DB_MAX_CONN_LIFETIME", 30*time.Minute)
+	if err != nil { return err }
+	poolMaxIdle, err := envDuration("GQ_API_DB_MAX_CONN_IDLE_TIME", 5*time.Minute)
+	if err != nil { return err }
+	poolConfig.MaxConns = poolMaxConns
+	poolConfig.MinConns = poolMinConns
+	poolConfig.MaxConnLifetime = poolMaxLifetime
+	poolConfig.MaxConnIdleTime = poolMaxIdle
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer startupCancel()
 	pool, err := pgxpool.NewWithConfig(startupCtx, poolConfig)
@@ -260,4 +269,20 @@ func run(logger *slog.Logger) error {
 		defer cancel()
 		return api.Shutdown(shutdownCtx)
 	}
+}
+
+func envInt32(key string, fallback int32) (int32, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil { return 0, fmt.Errorf("%s must be a 32-bit integer", key) }
+	return int32(value), nil
+}
+
+func envDuration(key string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := time.ParseDuration(raw)
+	if err != nil || value < 0 { return 0, fmt.Errorf("%s must be a non-negative duration", key) }
+	return value, nil
 }
