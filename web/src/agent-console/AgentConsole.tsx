@@ -78,7 +78,7 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
   const countValue = (key: string) => typeof payload[key] === "number" ? String(payload[key]) : "0";
   switch (item.event_type) {
     case "PLAN_REVISION_CREATED":
-      return `修订 #${stringValue("revision_number") || "—"} · ${countValue("task_count")} 个任务`;
+      return `修订 #${countValue("revision_number")} · ${countValue("task_count")} 个任务`;
     case "AGENT_EVIDENCE_AND_FINDINGS_PERSISTED":
       return `Evidence ${countValue("evidence_count")} · Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
     case "AGENT_TASK_RETRY_SCHEDULED":
