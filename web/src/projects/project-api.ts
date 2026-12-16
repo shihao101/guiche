@@ -569,6 +569,9 @@ export interface ConsoleAgentDispatch {
   status: string;
   started_at?: string;
   completed_at?: string;
+  parent_agent_execution_id?: string;
+  delegation_id?: string;
+  depth: number;
 }
 
 export interface ConsoleTurnEvent {
