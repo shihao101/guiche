@@ -226,6 +226,89 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		t.Fatalf("Runtime Run provenance = %s/%s, want MANUAL_CONSOLE/%s", runSource, sourceControlTurn, created.Turn.ID)
 	}
 
+	// Materialize a synthetic parent/child Agent pair and its delegation. The
+	// Console query must enrich the existing child Dispatch from authoritative
+	// Agent Run + Delegation rows instead of hiding the hierarchy behind UNION.
+	var agentProfileID string
+	if err := pool.QueryRow(ctx, `
+		SELECT id::text FROM agent_profiles
+		WHERE name='SUPERVISOR' AND project_id IS NULL
+		ORDER BY created_at LIMIT 1
+	`).Scan(&agentProfileID); err != nil {
+		t.Fatalf("load seeded Agent profile for dispatch hierarchy: %v", err)
+	}
+	parentTaskID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	childTaskID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	parentAgentRunID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	childAgentRunID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	delegationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	childDispatchID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO tasks (id, project_id, engagement_id, runtime_run_id, task_type, title, status)
+		VALUES
+			($1, $3, $4, $5, 'AGENT_TASK', 'Synthetic parent Agent task', 'RUNNING'),
+			($2, $3, $4, $5, 'AGENT_DELEGATION', 'Synthetic child Agent task', 'RUNNING')
+	`, parentTaskID, childTaskID, createdProject.ID, readyEngagement.ID, created.RuntimeRunID); err != nil {
+		t.Fatalf("create synthetic Agent tasks for Console hierarchy: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_runs (
+			id, project_id, engagement_id, task_id, agent_profile_id,
+			status, runtime_run_id
+		) VALUES ($1, $2, $3, $4, $5, 'RUNNING', $6)
+	`, parentAgentRunID, createdProject.ID, readyEngagement.ID, parentTaskID, agentProfileID, created.RuntimeRunID); err != nil {
+		t.Fatalf("create synthetic parent Agent Run: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_runs (
+			id, project_id, engagement_id, task_id, agent_profile_id,
+			parent_agent_run_id, status, runtime_run_id
+		) VALUES ($1, $2, $3, $4, $5, $6, 'RUNNING', $7)
+	`, childAgentRunID, createdProject.ID, readyEngagement.ID, childTaskID,
+		agentProfileID, parentAgentRunID, created.RuntimeRunID); err != nil {
+		t.Fatalf("create synthetic child Agent Run: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_delegations (
+			id, project_id, runtime_run_id, parent_agent_run_id, child_agent_run_id,
+			parent_task_id, child_task_id, delegation_key, child_role, depth, status, objective
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'API_SPECIALIST', 1, 'RUNNING', 'Review a delegated synthetic API task')
+	`, delegationID, createdProject.ID, created.RuntimeRunID, parentAgentRunID,
+		childAgentRunID, parentTaskID, childTaskID,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); err != nil {
+		t.Fatalf("create synthetic Agent Delegation: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_agent_dispatches (
+			id, conversation_id, command_turn_id, project_id,
+			agent_execution_id, agent_type, agent_name, assigned_objective, status, started_at
+		) VALUES ($1, $2, $3, $4, $5, 'SPECIALIST', 'API Specialist', 'Review delegated API task', 'RUNNING', NOW())
+	`, childDispatchID, conversation.ID, created.Turn.ID, createdProject.ID, childAgentRunID); err != nil {
+		t.Fatalf("create synthetic child Console Dispatch: %v", err)
+	}
+	dispatches, err := conversationRepository.ListAgentDispatches(ctx, admin.User.ID, conversation.ID, created.Turn.ID)
+	if err != nil {
+		t.Fatalf("list hierarchical Agent Dispatches: %v", err)
+	}
+	childDispatchCount := 0
+	for _, dispatch := range dispatches {
+		if dispatch.AgentExecutionID != childAgentRunID { continue }
+		childDispatchCount++
+		if dispatch.ParentAgentExecutionID != parentAgentRunID ||
+			dispatch.DelegationID != delegationID || dispatch.Depth != 1 {
+			t.Fatalf("child Console Dispatch lost its Agent hierarchy: %+v", dispatch)
+		}
+	}
+	if childDispatchCount != 1 {
+		t.Fatalf("child Console Dispatch count=%d, want exactly one enriched Dispatch; all=%+v", childDispatchCount, dispatches)
+	}
+
 	events, err := service.ListTurnEvents(ctx, admin.User.ID, conversation.ID, 0, 20)
 	if err != nil {
 		t.Fatalf("replay Conversation-wide events: %v", err)
