@@ -493,13 +493,16 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			_ = w.repository.FailTask(ctx, lease, "AGENT_PLAN_REJECTED", err.Error())
 			return err
 		}
-		blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
 		blocked = appendUnique(blocked, w.sendAgentMessages(ctx, lease, taskContext, plan.MessagesToSend)...)
 		blocked = appendUnique(blocked, plan.BlockedReasons...)
 		delegationIDs, delegationBlocked := w.createAgentDelegations(ctx, lease, taskContext, plan.DelegationRequests)
 		blocked = appendUnique(blocked, delegationBlocked...)
 		pendingDelegationIDs = appendUnique(pendingDelegationIDs, delegationIDs...)
 		if len(plan.CapabilityCalls) == 0 && len(delegationIDs) == 0 {
+			// Acknowledge only after the accepted plan has been applied. If the
+			// round is interrupted before this point, the inbox lease can expire
+			// and the message can be delivered again instead of being lost.
+			blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
 			break
 		}
 		if decisionRound == maxIterations && (len(plan.CapabilityCalls) > 0 || len(delegationIDs) > 0) {
@@ -618,6 +621,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				blocked = appendUnique(blocked, "Delegation result checkpoint could not be persisted: "+safeSummary(err.Error()))
 			}
 		}
+		// Do not ACK incoming collaboration messages until capability execution
+		// and delegated-result collection for this decision round have finished.
+		blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
 	}
 
 	if toolCallCount == 0 {
