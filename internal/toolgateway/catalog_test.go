@@ -55,6 +55,7 @@ func TestLiveDomainCapabilitiesDeclareTheirActualExecutionModes(t *testing.T) {
 		"web.tcp_service_fingerprint": "CONTROLLED_ACTIVE_READ_ONLY",
 		"api.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 		"api.openapi_document_review": "CONTROLLED_ACTIVE_READ_ONLY",
+		"cloud.public_resource_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 	}
 	for key, want := range tests {
 		if got := capabilityExecutionMode(key); got != want {
@@ -111,5 +112,11 @@ func TestLiveWebCapabilitiesDeclareActualExecutionModes(t *testing.T) {
 		if got := capabilityExecutionMode(key); got != want {
 			t.Errorf("capabilityExecutionMode(%q) = %q, want %q", key, got, want)
 		}
+	}
+}
+
+func TestCloudPublicResourceProbeDeclaresLiveReadOnlyExecution(t *testing.T) {
+	if got := capabilityExecutionMode("cloud.public_resource_probe"); got != "CONTROLLED_ACTIVE_READ_ONLY" {
+		t.Fatalf("cloud public resource execution mode = %q", got)
 	}
 }
