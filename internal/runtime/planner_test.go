@@ -50,4 +50,11 @@ func TestBuildPlanningModelRequestIncludesExecutableCapabilityInventory(t *testi
 		!strings.Contains(request.Messages[0].Content, "do not mix unrelated domain capabilities") {
 		t.Fatal("Planner system guidance does not explain capability implementation inventory and domain selection")
 	}
+	if strings.Contains(request.Messages[0].Content, "Every task MUST include the domain's required passive review capability") {
+		t.Fatal("Planner must not force a passive scan baseline into every Task")
+	}
+	if !strings.Contains(request.Messages[0].Content, "Passive review is optional") ||
+		!strings.Contains(request.Messages[0].Content, "no fixed scan sequence") {
+		t.Fatal("Planner must explicitly preserve AI-led capability selection without a fixed scan sequence")
+	}
 }
