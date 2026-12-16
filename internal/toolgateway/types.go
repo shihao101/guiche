@@ -36,6 +36,8 @@ type Request struct {
 	ExcludedScopes       []TargetScope
 	Evidence             []evidence.Record
 	Parameters           map[string]any
+	MaxDuration          time.Duration
+	MaxOutputBytes       int64
 }
 
 type Result struct {
