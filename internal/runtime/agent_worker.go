@@ -783,6 +783,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		if errors.Is(err, ErrAgentDelegationPending) {
 			failureCode = "AGENT_DELEGATION_WAIT_FAILED"
 		}
+		if errors.Is(err, ErrAgentInboxPending) {
+			failureCode = "AGENT_INBOX_PENDING"
+		}
 		_ = w.repository.FailTask(ctx, lease, failureCode, err.Error())
 		return err
 	}

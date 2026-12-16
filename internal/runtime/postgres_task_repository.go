@@ -692,6 +692,9 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
 		return err
 	}
+	if err := settleAgentInboxForTaskCompletionTx(ctx, tx, lease); err != nil {
+		return err
+	}
 	var unresolvedDelegations int
 	err = tx.QueryRow(ctx, `
 		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,depth) AS (
@@ -995,11 +998,57 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 
 func retryableTaskFailureCode(code string) bool {
 	switch code {
-	case "AGENT_MODEL_UNAVAILABLE", "AGENT_PLAN_MODEL_FAILED", "AGENT_ANALYSIS_MODEL_FAILED", "AGENT_DELEGATION_WAIT_FAILED":
+	case "AGENT_MODEL_UNAVAILABLE", "AGENT_PLAN_MODEL_FAILED", "AGENT_ANALYSIS_MODEL_FAILED", "AGENT_DELEGATION_WAIT_FAILED", "AGENT_INBOX_PENDING":
 		return true
 	default:
 		return false
 	}
+}
+
+func settleAgentInboxForTaskCompletionTx(ctx context.Context, tx pgx.Tx, lease TaskLease) error {
+	// Messages claimed by this worker were processed by the decision loop;
+	// finalize their ACK atomically with Task completion.
+	_, err := tx.Exec(ctx, `
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
+			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+		)
+		UPDATE agent_messages message
+		SET status='ACKNOWLEDGED',acknowledged_at=NOW(),lease_owner=NULL,lease_until=NULL
+		WHERE message.project_id=$1 AND message.runtime_run_id=$2
+		  AND message.receiver_agent_run_id IN (SELECT id FROM lineage)
+		  AND message.status='PROCESSING' AND message.lease_owner=$4
+		  AND message.lease_until>NOW() AND message.expires_at>NOW()
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID, lease.WorkerID)
+	if err != nil {
+		return fmt.Errorf("finalize processed Agent inbox messages: %w", err)
+	}
+	var pending int
+	err = tx.QueryRow(ctx, `
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
+			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
+			UNION ALL
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+		)
+		SELECT COUNT(*) FROM agent_messages message
+		WHERE message.project_id=$1 AND message.runtime_run_id=$2
+		  AND message.receiver_agent_run_id IN (SELECT id FROM lineage)
+		  AND message.status IN ('PENDING','PROCESSING') AND message.expires_at>NOW()
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID).Scan(&pending)
+	if err != nil {
+		return fmt.Errorf("check pending Agent inbox messages before Task completion: %w", err)
+	}
+	if pending > 0 {
+		return fmt.Errorf("%w: %d message(s) remain pending or leased", ErrAgentInboxPending, pending)
+	}
+	return nil
 }
 
 func listTaskEvidenceIDsTx(ctx context.Context, tx pgx.Tx, projectID, taskID string) ([]string, error) {

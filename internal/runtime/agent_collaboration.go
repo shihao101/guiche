@@ -17,6 +17,7 @@ var (
 	ErrAgentMessageUnavailable = errors.New("Agent message is unavailable")
 	ErrAgentCheckpointInvalid = errors.New("Agent checkpoint is invalid")
 	ErrAgentDelegationPending = errors.New("Agent has non-terminal child delegations")
+	ErrAgentInboxPending = errors.New("Agent inbox still has unprocessed messages")
 )
 
 const (

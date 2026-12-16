@@ -46,8 +46,8 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 		JOIN runtime_runs run
 		  ON run.id=sender.runtime_run_id AND run.project_id=sender.project_id
 		WHERE sender.id=$1 AND sender.project_id=$2 AND sender.runtime_run_id=$3
-		  AND sender.status NOT IN ('CANCELLED','QUARANTINED')
-		  AND receiver.status NOT IN ('CANCELLED','QUARANTINED')
+		  AND sender.status NOT IN ('COMPLETED','FAILED','CANCELLED','QUARANTINED','TIMED_OUT')
+		  AND receiver.status NOT IN ('COMPLETED','FAILED','CANCELLED','QUARANTINED','TIMED_OUT')
 		  AND run.status NOT IN ('CANCELLED','FAILED','SUCCEEDED','BUDGET_EXHAUSTED')
 		FOR SHARE OF sender, receiver, run
 	`, input.SenderAgentRunID, input.ProjectID, input.RuntimeRunID, input.ReceiverAgentRunID).Scan(&engagementID, &taskID)
