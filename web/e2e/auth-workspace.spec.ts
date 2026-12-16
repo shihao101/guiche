@@ -29,7 +29,11 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: {
         max_skill_file_bytes: 0,
         max_skill_context_bytes: 0,
+        max_skill_archive_bytes: 0,
+        max_skill_unpacked_bytes: 0,
         max_skills_per_agent: 0,
+        max_skill_files: 0,
+        max_skill_path_depth: 0,
         zero_means_unlimited: true
       } }) });
       return;
