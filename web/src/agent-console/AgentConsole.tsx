@@ -15,7 +15,7 @@ import "./agent-console.css";
 
 const activeTurnStatuses = new Set([
   "RECEIVED", "UNDERSTANDING", "PLANNING", "WAITING_FOR_APPROVAL",
-  "DISPATCHING", "RUNNING", "PAUSED", "CANCELLING",
+  "DISPATCHING", "RUNNING", "PAUSED", "WAITING_FOR_USER", "CANCELLING",
 ]);
 
 function formatTime(value?: string): string {
