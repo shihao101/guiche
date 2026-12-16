@@ -148,7 +148,11 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 		if worked {
 			continue
 		}
-		timer := time.NewTimer(250 * time.Millisecond)
+		pollInterval := w.pollInterval
+		if pollInterval <= 0 {
+			pollInterval = time.Second
+		}
+		timer := time.NewTimer(pollInterval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
