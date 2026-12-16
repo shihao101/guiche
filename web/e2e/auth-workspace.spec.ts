@@ -637,6 +637,7 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   await approvedMemoryCard.getByRole("button", { name: "归档" }).click();
   await expect(page.getByRole("status")).toContainText("记忆已归档");
   await expect(approvedMemoryCard).toContainText("已归档");
+  await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v3");
 
   const rejectionCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - reject" });
   await expect(rejectionCard).toBeVisible();

@@ -154,7 +154,7 @@ func (r *PostgresRepository) ListProjectRecords(ctx context.Context, projectID, 
 		       created_at, updated_at
 		FROM memory_records
 		WHERE project_id = $1
-		  AND ($2 = '' OR status = $2)
+		  AND CASE WHEN $2 = '' THEN status <> 'CANDIDATE' ELSE status = $2 END
 		ORDER BY updated_at DESC, created_at DESC, id
 	`, projectID, status)
 	if err != nil {
