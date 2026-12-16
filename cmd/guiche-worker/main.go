@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -52,10 +53,39 @@ func run() error {
 	if err != nil {
 		return errors.New("GQ_DATABASE_URL is invalid")
 	}
-	poolConfig.MaxConns = 16
-	poolConfig.MinConns = 1
-	poolConfig.MaxConnLifetime = 30 * time.Minute
-	poolConfig.MaxConnIdleTime = 5 * time.Minute
+	dbMaxConns, err := envInt("GQ_WORKER_DB_MAX_CONNS", 16)
+	if err != nil || dbMaxConns < 1 { return errors.New("GQ_WORKER_DB_MAX_CONNS must be a positive integer") }
+	dbMinConns, err := envInt("GQ_WORKER_DB_MIN_CONNS", 1)
+	if err != nil || dbMinConns < 0 || dbMinConns > dbMaxConns { return errors.New("GQ_WORKER_DB_MIN_CONNS must be non-negative and no greater than GQ_WORKER_DB_MAX_CONNS") }
+	dbMaxLifetime, err := envDuration("GQ_WORKER_DB_MAX_CONN_LIFETIME", 30*time.Minute)
+	if err != nil { return err }
+	dbMaxIdle, err := envDuration("GQ_WORKER_DB_MAX_CONN_IDLE_TIME", 5*time.Minute)
+	if err != nil { return err }
+	poolConfig.MaxConns = int32(dbMaxConns)
+	poolConfig.MinConns = int32(dbMinConns)
+	poolConfig.MaxConnLifetime = dbMaxLifetime
+	poolConfig.MaxConnIdleTime = dbMaxIdle
+
+	orchestratorLease, err := envInt("GQ_ORCHESTRATOR_LEASE_SECONDS", 30)
+	if err != nil || orchestratorLease < 1 { return errors.New("GQ_ORCHESTRATOR_LEASE_SECONDS must be positive") }
+	agentLease, err := envInt("GQ_AGENT_LEASE_SECONDS", 45)
+	if err != nil || agentLease < 1 { return errors.New("GQ_AGENT_LEASE_SECONDS must be positive") }
+	supervisorLease, err := envInt("GQ_WORKER_SUPERVISOR_LEASE_SECONDS", 30)
+	if err != nil || supervisorLease < 1 { return errors.New("GQ_WORKER_SUPERVISOR_LEASE_SECONDS must be positive") }
+	orchestratorPoll, err := envDuration("GQ_ORCHESTRATOR_POLL_INTERVAL", time.Second)
+	if err != nil || orchestratorPoll <= 0 { return errors.New("GQ_ORCHESTRATOR_POLL_INTERVAL must be positive") }
+	agentPoll, err := envDuration("GQ_AGENT_POLL_INTERVAL", time.Second)
+	if err != nil || agentPoll <= 0 { return errors.New("GQ_AGENT_POLL_INTERVAL must be positive") }
+	reportPoll, err := envDuration("GQ_REPORT_POLL_INTERVAL", time.Second)
+	if err != nil || reportPoll <= 0 { return errors.New("GQ_REPORT_POLL_INTERVAL must be positive") }
+	outboxPoll, err := envDuration("GQ_ACTIVITY_OUTBOX_POLL_INTERVAL", time.Second)
+	if err != nil || outboxPoll <= 0 { return errors.New("GQ_ACTIVITY_OUTBOX_POLL_INTERVAL must be positive") }
+	heartbeatInterval, err := envDuration("GQ_WORKER_HEARTBEAT_INTERVAL", 10*time.Second)
+	if err != nil || heartbeatInterval <= 0 { return errors.New("GQ_WORKER_HEARTBEAT_INTERVAL must be positive") }
+	restartMin, err := envDuration("GQ_WORKER_RESTART_MIN_DELAY", time.Second)
+	if err != nil || restartMin <= 0 { return errors.New("GQ_WORKER_RESTART_MIN_DELAY must be positive") }
+	restartMax, err := envDuration("GQ_WORKER_RESTART_MAX_DELAY", 30*time.Second)
+	if err != nil || restartMax < restartMin { return errors.New("GQ_WORKER_RESTART_MAX_DELAY must be >= GQ_WORKER_RESTART_MIN_DELAY") }
 
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer startupCancel()
@@ -101,7 +131,7 @@ func run() error {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	worker, err := runtime.NewOrchestratorWorker(repository, planner, runtime.WorkerConfig{
-		WorkerID: workerID + "-orchestrator", LeaseSeconds: 30, PollInterval: time.Second, Logger: logger,
+		WorkerID: workerID + "-orchestrator", LeaseSeconds: orchestratorLease, PollInterval: orchestratorPoll, Logger: logger,
 	})
 	if err != nil {
 		return err
@@ -172,7 +202,7 @@ func run() error {
 		return err
 	}
 	agentWorker, err := runtime.NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, runtime.AgentTaskWorkerConfig{
-		WorkerID: workerID + "-agents", LeaseSeconds: 45, PollInterval: time.Second, Logger: logger,
+		WorkerID: workerID + "-agents", LeaseSeconds: agentLease, PollInterval: agentPoll, Logger: logger,
 	})
 	if err != nil {
 		return err
@@ -184,12 +214,12 @@ func run() error {
 		return fmt.Errorf("load validated built-in Agent Skills: %w", err)
 	}
 	agentWorker.SetSkillRegistry(skillRegistry)
-	reportWorker, err := reporting.NewWorker(reportService, workerID+"-reports", time.Second, logger)
+	reportWorker, err := reporting.NewWorker(reportService, workerID+"-reports", reportPoll, logger)
 	if err != nil {
 		return err
 	}
 	reportWorker.SetNarrativeGateway(modelService)
-	outboxWorker, err := activity.NewOutboxWorker(pool, workerID+"-activity-outbox", time.Second, logger)
+	outboxWorker, err := activity.NewOutboxWorker(pool, workerID+"-activity-outbox", outboxPoll, logger)
 	if err != nil {
 		return err
 	}
@@ -205,7 +235,7 @@ func run() error {
 		go func() {
 			results <- runtime.RunSupervisedWorker(workerCtx, repository, runtime.WorkerSupervisorConfig{
 				WorkerID: workerID, WorkerType: workerType, Hostname: hostname, ProcessID: os.Getpid(),
-				LeaseSeconds: 30, RestartMinDelay: time.Second, RestartMaxDelay: 30*time.Second, Logger: logger,
+				LeaseSeconds: supervisorLease, HeartbeatInterval: heartbeatInterval, RestartMinDelay: restartMin, RestartMaxDelay: restartMax, Logger: logger,
 			}, run)
 		}()
 	}
@@ -226,4 +256,20 @@ func run() error {
 	if firstErr != nil && !errors.Is(firstErr, context.Canceled) { return firstErr }
 	logger.Info("Guiche Workers stopped", slog.String("worker_id", workerID))
 	return nil
+}
+
+func envInt(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 { return 0, fmt.Errorf("%s must be a non-negative integer", key) }
+	return value, nil
+}
+
+func envDuration(key string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" { return fallback, nil }
+	value, err := time.ParseDuration(raw)
+	if err != nil || value < 0 { return 0, fmt.Errorf("%s must be a non-negative duration", key) }
+	return value, nil
 }
