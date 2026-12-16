@@ -146,7 +146,9 @@ func NewAgentTaskWorker(
 	return &AgentTaskWorker{
 		repository: repository, models: models, tools: tools, evidence: evidenceStore,
 		workerID: config.WorkerID, leaseSeconds: config.LeaseSeconds,
-		evidenceLimit: config.EvidenceLimit, pollInterval: config.PollInterval,
+		evidenceLimit: config.EvidenceLimit, knowledgeLimit: config.KnowledgeLimit,
+		memoryLimit: config.MemoryLimit, inboxMessageLimit: config.InboxMessageLimit,
+		pollInterval: config.PollInterval, logger: config.Logger,
 	}, nil
 }
 
