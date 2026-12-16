@@ -918,8 +918,6 @@ func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation mod
 	return w.repository.CommitBudget(ctx, reservation.TokenID, actual)
 }
 
-const maxAgentDelegationsPerDecisionRound = 8
-
 func agentDecisionRoundLimit(limits map[string]int64) int {
 	limit := limits["max_iterations"]
 	if limit <= 0 {
@@ -1278,8 +1276,8 @@ func decodeStrictJSON(raw string, destination any, limit int) error {
 }
 
 func validateAgentPlan(task AgentTaskContext, evidenceItems []evidence.Record, plan agentPlan) error {
-	if len(plan.DelegationRequests) > maxAgentDelegationsPerDecisionRound {
-		return fmt.Errorf("%w: one decision round may request at most %d specialist delegations", ErrAgentCollaborationInvalid, maxAgentDelegationsPerDecisionRound)
+	if maxAgents := task.Run.BudgetPolicy["AGENT_COUNT"]; maxAgents > 0 && int64(len(plan.DelegationRequests)) > maxAgents {
+		return fmt.Errorf("%w: specialist delegation requests exceed the configured Agent count budget", ErrBudgetExhausted)
 	}
 	allowedEvidence := make(map[string]struct{}, len(evidenceItems))
 	for _, item := range evidenceItems {
