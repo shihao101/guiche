@@ -1172,7 +1172,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err!=nil || len(firstExhaustedDelivery)!=1 || firstExhaustedDelivery[0].ID!=exhaustedMessage.ID {
 		t.Fatalf("claim retry exhaustion message: %+v error=%v",firstExhaustedDelivery,err)
 	}
-	if _,err:=pool.Exec(ctx,`UPDATE agent_messages SET attempts=max_attempts,lease_until=NOW()-INTERVAL '1 second' WHERE id=$1`,exhaustedMessage.ID);err!=nil { t.Fatal(err) }
+	if _,err:=pool.Exec(ctx,`UPDATE agent_messages SET max_attempts=1,attempts=1,lease_until=NOW()-INTERVAL '1 second' WHERE id=$1`,exhaustedMessage.ID);err!=nil { t.Fatal(err) }
 	if retried,err:=repository.ReceiveAgentMessages(ctx,createdProject.ID,run.ID,secondAgentLease.AgentRunID,"retry-worker",10);err!=nil || len(retried)!=0 {
 		t.Fatalf("exhausted message should not be redelivered: messages=%+v error=%v",retried,err)
 	}
