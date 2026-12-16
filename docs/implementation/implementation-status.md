@@ -731,3 +731,10 @@
 - Removed the passive Web metadata handler's private 9-second timeout. It now obeys the execution context supplied by Tool Gateway, so only the operator-configured Tool/Run deadline can constrain request duration; an unconfigured deadline is not silently replaced by a code-level ceiling.
 - Added a cancellation regression using a blocking HTTPS test server: caller cancellation must terminate the in-flight request and propagate `context.Canceled`.
 - This is a source-level change and test addition; no local test/build was run. It does not imply the six-domain live capability set is complete.
+
+
+## 2026-12-17 Tool Manager configurable resource budgets
+
+- Removed source-code upper and lower ceilings for Tool Manifest health-check duration, memory, CPU, PID and output budgets. The manifest is trusted deployment configuration; resource values are accepted when non-negative, with zero meaning no explicit per-tool ceiling, and the health-check deadline must be explicitly positive.
+- Digest-pinned images, source-controlled manifests, shell-free health-check argv validation, isolated `Network: none` health-check containers, non-root execution, and shared-runtime uninstall protection remain enforced.
+- Added static regression coverage for large operator-selected budgets and zero/unbounded optional resource settings. No local build or tests were run.
