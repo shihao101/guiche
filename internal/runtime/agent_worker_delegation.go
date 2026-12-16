@@ -186,12 +186,10 @@ func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
 	// A nested proposal may have been committing while the first cancellation
 	// sweep was collecting descendants. Re-read the authoritative recursive
 	// tree after the parent Agent is stopped and cancel any late descendants.
-	maxDepth := int(task.Run.BudgetPolicy["AGENT_DEPTH"])
-	// A zero configured depth budget intentionally disables nested delegation traversal.
-	for sweep := 0; sweep <= maxDepth; sweep++ {
+	for {
 		if err := cleanupCtx.Err(); err != nil {
 			w.logger.Warn("stopped delegated Agent cancellation after cleanup deadline",
-				"sweep", sweep, "error", err)
+				"error", err)
 			return
 		}
 		items, err := repository.ListAgentDelegationsForParent(cleanupCtx, task.Run.ProjectID, task.Run.ID, task.AgentRunID)
