@@ -55,6 +55,14 @@ type ProjectSkillBinding struct {
 
 type Admin struct { pool *pgxpool.Pool; limits RegistryLimits }
 
+// Limits returns the effective Operator-configured Skill Registry limits. Zero means unlimited.
+func (a *Admin) Limits() RegistryLimits {
+	if a == nil {
+		return RegistryLimits{}
+	}
+	return a.limits
+}
+
 func NewAdmin(pool *pgxpool.Pool) (*Admin,error) {
 	if pool == nil { return nil, errors.New("Skill administration requires PostgreSQL") }
 	limits, err := RegistryLimitsFromEnvironment()

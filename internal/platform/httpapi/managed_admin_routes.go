@@ -25,6 +25,7 @@ func registerManagedAdminRoutes(mux *http.ServeMux, authentication *auth.Service
 	h:=&managedAdminRoutes{authentication:authentication,projects:projects,skills:skills,tools:tools,logger:logger}
 	if skills!=nil {
 		mux.HandleFunc("GET /api/v1/admin/skills",h.listSkills)
+		mux.HandleFunc("GET /api/v1/admin/skills/limits",h.skillLimits)
 		mux.HandleFunc("POST /api/v1/admin/skills",h.importSkill)
 		mux.HandleFunc("PATCH /api/v1/admin/skills/{skillID}",h.setSkillEnabled)
 		mux.HandleFunc("GET /api/v1/admin/skills/{skillID}/versions",h.listSkillVersions)
@@ -58,6 +59,22 @@ func (h *managedAdminRoutes) authorize(w http.ResponseWriter,r *http.Request,wri
 	if err!=nil { h.internal(w,r,"check Skill and Tool administration permission",err);return false }
 	if !allowed { writeAPIError(w,http.StatusForbidden,"PERMISSION_DENIED","当前账号没有 Skill 与 Tool 管理权限",r);return false }
 	return true
+}
+
+func (h *managedAdminRoutes) skillLimits(w http.ResponseWriter, r *http.Request) {
+	if !h.authorize(w, r, false) {
+		return
+	}
+	limits := h.skills.Limits()
+	writeAPIJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"max_skill_file_bytes": limits.MaxSkillFileBytes,
+			"max_skill_context_bytes": limits.MaxSkillContextBytes,
+			"max_skills_per_agent": limits.MaxSkillsPerAgent,
+			"zero_means_unlimited": true,
+		},
+		"meta": requestMeta(r),
+	})
 }
 
 func (h *managedAdminRoutes) listSkills(w http.ResponseWriter,r *http.Request) {

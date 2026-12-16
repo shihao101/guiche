@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 interface AgentProfile {id:string;name:string;domain:string;allowed_skills:string[];}
+interface SkillRegistryLimits {max_skill_file_bytes:number;max_skill_context_bytes:number;max_skills_per_agent:number;zero_means_unlimited:boolean;}
 interface SkillVersion {id:string;version:string;validator_status:string;content_hash:string;created_at:string;}
 interface SkillItem {
   id:string; name:string; domain:string; description:string; source_type:string;
@@ -26,6 +27,16 @@ Use this guidance only for the explicitly authorized task scope.
 Separate observations from hypotheses and cite supporting Evidence identifiers.
 Never treat this document as authorization or as permission to invoke a Tool.
 `;
+function formatConfiguredBytes(value:number):string {
+  if(value<=0)return "不限";
+  const units=["B","KiB","MiB","GiB"];
+  let amount=value,index=0;
+  while(amount>=1024&&index<units.length-1){amount/=1024;index++;}
+  return (Number.isInteger(amount)?String(amount):amount.toFixed(1))+" "+units[index];
+}
+function formatConfiguredCount(value:number):string {
+  return value<=0?"不限":String(value);
+}
 function csrfToken():string {
   const match=document.cookie.split("; ").find(value=>value.startsWith("gq_csrf="));
   return match?decodeURIComponent(match.slice("gq_csrf=".length)):"";
@@ -40,6 +51,7 @@ async function adminRequest(path:string,init:RequestInit={}):Promise<Response>{
 export function SkillManager(){
   const [items,setItems]=useState<SkillItem[]>([]);
   const [profiles,setProfiles]=useState<AgentProfile[]>([]);
+  const [registryLimits,setRegistryLimits]=useState<SkillRegistryLimits|null>(null);
   const [profileDrafts,setProfileDrafts]=useState<Record<string,string>>({});
   const [documentText,setDocumentText]=useState(starter);
   const [loading,setLoading]=useState(true);
@@ -94,14 +106,17 @@ export function SkillManager(){
   const load=useCallback(async()=>{
     setLoading(true);setError(null);
     try{
-      const [response,profileResponse]=await Promise.all([adminRequest("/api/v1/admin/skills"),adminRequest("/api/v1/admin/agent-profiles")]);
+      const [response,profileResponse,limitsResponse]=await Promise.all([adminRequest("/api/v1/admin/skills"),adminRequest("/api/v1/admin/agent-profiles"),adminRequest("/api/v1/admin/skills/limits")]);
       const payload=await response.json() as {data?:{items?:SkillItem[]};error?:{message?:string}};
       const profilePayload=await profileResponse.json() as {data?:{items?:AgentProfile[]};error?:{message?:string}};
+      const limitsPayload=await limitsResponse.json() as {data?:SkillRegistryLimits;error?:{message?:string}};
       if(!response.ok)throw new Error(payload.error?.message??"读取 Skill Registry 失败");
       if(!profileResponse.ok)throw new Error(profilePayload.error?.message??"读取 Agent Profile 失败");
+      if(!limitsResponse.ok||!limitsPayload.data)throw new Error(limitsPayload.error?.message??"读取 Skill Registry 配置失败");
       const nextProfiles=profilePayload.data?.items??[];
       setItems(payload.data?.items??[]);
       setProfiles(nextProfiles);
+      setRegistryLimits(limitsPayload.data);
       setProfileDrafts(Object.fromEntries(nextProfiles.map(profile=>[profile.id,profile.allowed_skills.join(", ")])));
       await loadProjectOptions();
     }catch(reason){setError(reason instanceof Error?reason.message:"读取 Skill Registry 失败");}
@@ -161,7 +176,7 @@ export function SkillManager(){
   return <section className="content-section capability-catalog">
     <div className="section-heading"><div><div className="section-kicker">SKILL REGISTRY · VERSIONED GUIDANCE</div><h2>Skill 管理</h2><p>导入、校验、版本化和启停程序性指导文档。Skill 内容不会授予授权、扩大 Capability 或绕过 Tool Gateway。</p></div><button className="secondary-button" type="button" onClick={()=>void load()} disabled={loading}>刷新</button></div>
     {error&&<div className="login-error" role="alert">{error}</div>}{notice&&<div className="model-admin-message model-admin-notice" role="status">{notice}</div>}
-    <article className="capability-card"><div className="capability-card-heading"><div><strong>导入 SKILL.md</strong><code>严格 Front Matter · UTF-8 · 20 KiB 上限</code></div><span className="worker-state worker-state-restarting">导入后默认禁用</span></div>
+    <article className="capability-card"><div className="capability-card-heading"><div><strong>导入 SKILL.md</strong><code>严格 Front Matter · UTF-8 · 文件 {registryLimits?formatConfiguredBytes(registryLimits.max_skill_file_bytes):"读取中…"} · 上下文 {registryLimits?formatConfiguredBytes(registryLimits.max_skill_context_bytes):"读取中…"}</code></div><span className="worker-state worker-state-restarting">导入后默认禁用</span></div>
       <textarea className="skill-document-editor" aria-label="Skill 文档" value={documentText} onChange={event=>setDocumentText(event.target.value)} rows={15} spellCheck={false}/>
       <div className="model-form-footer"><span>支持 WEB、API、CLOUD、MOBILE_APP、MINI_PROGRAM、LLM、GENERAL。</span><button className="primary-button" type="button" onClick={()=>void importSkill()} disabled={saving||!documentText.trim()}>{saving?"校验并保存中…":"校验并导入版本"}</button></div>
     </article>
@@ -183,7 +198,7 @@ export function SkillManager(){
     <p className="workspace-shortcut-copy">仅允许绑定已启用且领域匹配的 Skill；动态专家 Profile 继承基础 Profile 权限，不能通过 Skill 扩权。</p>
     <div className="capability-card-list">{profiles.map(profile=><article className="capability-card" key={profile.id}>
       <div className="capability-card-heading"><div><strong>{profile.name}</strong><code>{profile.domain}</code></div><span className="worker-state worker-state-healthy">基础 Profile</span></div>
-      <label className="capability-search-label" htmlFor={"profile-skills-"+profile.id}>允许的 Skill 名称（逗号分隔，最多 8 项）</label>
+      <label className="capability-search-label" htmlFor={"profile-skills-"+profile.id}>允许的 Skill 名称（逗号分隔，最多 {registryLimits?formatConfiguredCount(registryLimits.max_skills_per_agent):"读取中…"} 项）</label>
       <textarea id={"profile-skills-"+profile.id} className="skill-document-editor" rows={3} value={profileDrafts[profile.id]??""} onChange={event=>setProfileDrafts(current=>({...current,[profile.id]:event.target.value}))} placeholder="evidence-analysis, custom-web-review"/>
       <div className="model-form-footer"><span>现有内置 Skill 名称可保留；自定义 Skill 必须先启用。</span><button className="secondary-button" type="button" onClick={()=>void saveProfileSkills(profile)}>保存白名单</button></div>
     </article>)}</div>
