@@ -50,40 +50,55 @@ func (s *PlannerService) Plan(ctx context.Context, lease RunLease) (PlanRevision
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_CALL_BUDGET_EXHAUSTED", err)
 	}
 	maxTokensPerCall := planning.Run.BudgetPolicy["PLANNING_MODEL_TOKENS_PER_CALL"]
-	if maxTokensPerCall <= 0 { maxTokensPerCall = planning.Run.BudgetPolicy["MODEL_TOKENS"] }
-	tokenReservation, err := s.repository.ReserveBudget(
-		ctx, lease.Run.ID, lease.Run.ProjectID, "MODEL_TOKENS", maxTokensPerCall, idempotencyBase+":tokens",
-	)
-	if err != nil {
-		_ = s.repository.ReleaseBudget(ctx, callReservation.ID)
-		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_BUDGET_EXHAUSTED", err)
+	if maxTokensPerCall <= 0 {
+		maxTokensPerCall = planning.Run.BudgetPolicy["MODEL_TOKENS"]
+	}
+	var tokenReservation BudgetReservation
+	if maxTokensPerCall > 0 {
+		tokenReservation, err = s.repository.ReserveBudget(
+			ctx, lease.Run.ID, lease.Run.ProjectID, "MODEL_TOKENS", maxTokensPerCall, idempotencyBase+":tokens",
+		)
+		if err != nil {
+			_ = s.repository.ReleaseBudget(ctx, callReservation.ID)
+			return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_BUDGET_EXHAUSTED", err)
+		}
 	}
 
 	request, err := buildPlanningModelRequest(planning, model, requestID)
 	if err != nil {
 		_ = s.repository.ReleaseBudget(ctx, callReservation.ID)
-		_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
+		if tokenReservation.ID != "" { _ = s.repository.ReleaseBudget(ctx, tokenReservation.ID) }
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "PLANNING_REQUEST_INVALID", err)
 	}
 
 	response, callErr := s.models.Generate(ctx, request)
 	if callErr != nil {
 		_ = s.repository.CommitBudget(ctx, callReservation.ID, 1)
-		_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
+		if tokenReservation.ID != "" { _ = s.repository.ReleaseBudget(ctx, tokenReservation.ID) }
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "PLANNING_MODEL_CALL_FAILED", callErr)
 	}
 	if err := s.repository.CommitBudget(ctx, callReservation.ID, 1); err != nil {
-		_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
+		if tokenReservation.ID != "" { _ = s.repository.ReleaseBudget(ctx, tokenReservation.ID) }
 		return PlanRevision{}, nil, fmt.Errorf("settle model call budget: %w", err)
 	}
 	actualTokens := response.InputTokens + response.OutputTokens
-	if actualTokens < 0 || actualTokens > maxTokensPerCall {
-		_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
+	if actualTokens < 0 || (maxTokensPerCall > 0 && actualTokens > maxTokensPerCall) {
+		if tokenReservation.ID != "" { _ = s.repository.ReleaseBudget(ctx, tokenReservation.ID) }
 		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_BUDGET_EXCEEDED", ErrBudgetExhausted)
 	}
-	if err := s.repository.CommitBudget(ctx, tokenReservation.ID, actualTokens); err != nil {
-		_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
-		return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_SETTLEMENT_FAILED", err)
+	if actualTokens > 0 {
+		if tokenReservation.ID == "" {
+			tokenReservation, err = s.repository.ReserveBudget(
+				ctx, lease.Run.ID, lease.Run.ProjectID, "MODEL_TOKENS", actualTokens, idempotencyBase+":tokens",
+			)
+			if err != nil {
+				return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_BUDGET_EXHAUSTED", err)
+			}
+		}
+		if err := s.repository.CommitBudget(ctx, tokenReservation.ID, actualTokens); err != nil {
+			_ = s.repository.ReleaseBudget(ctx, tokenReservation.ID)
+			return PlanRevision{}, nil, s.failRun(ctx, lease, "MODEL_TOKEN_SETTLEMENT_FAILED", err)
+		}
 	}
 
 	proposal, err := decodePlanProposal(response.Content)
