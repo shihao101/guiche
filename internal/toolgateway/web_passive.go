@@ -28,9 +28,22 @@ const maxPassiveResponseBytes = 256 << 10
 var htmlTitlePattern = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 var htmlDescriptionPattern = regexp.MustCompile(`(?is)<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']`)
 
-type WebPassiveMetadataHandler struct{}
+type WebPassiveMetadataHandler struct {
+	clientFactory func(string) (*http.Client, error)
+}
 
-func (WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
+func NewWebPassiveMetadataHandler() *WebPassiveMetadataHandler {
+	return &WebPassiveMetadataHandler{
+		clientFactory: func(target string) (*http.Client, error) {
+			return modelgateway.NewProviderHTTPClient(modelgateway.ProtocolOpenAICompatible, target)
+		},
+	}
+}
+
+func (h *WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
+	if h == nil {
+		return nil, ErrToolUnavailable
+	}
 	if len(request.TargetRefs) != 1 {
 		return nil, errors.New("passive web metadata accepts exactly one authorized target per invocation")
 	}
