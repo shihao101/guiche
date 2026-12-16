@@ -204,13 +204,11 @@ func (r *PostgresRepository) ListForTask(ctx context.Context, projectID, taskID 
 	if projectID == "" || taskID == "" {
 		return nil, ErrInvalidEvidence
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 40
-	}
+	if limit < 0 { return nil, ErrInvalidEvidence }
 	rows, err := r.pool.Query(ctx, evidenceSelect+`
 		WHERE evidence.project_id = $1 AND evidence.task_id = $2
 		ORDER BY evidence.created_at DESC, evidence.id
-		LIMIT $3
+		LIMIT NULLIF($3, 0)
 	`, projectID, taskID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list task evidence: %w", err)
@@ -234,9 +232,7 @@ func (r *PostgresRepository) ListForEngagement(ctx context.Context, projectID, e
 	if projectID == "" || engagementID == "" {
 		return nil, ErrInvalidEvidence
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 60
-	}
+	if limit < 0 { return nil, ErrInvalidEvidence }
 	rows, err := r.pool.Query(ctx, evidenceSelect+`
 		WHERE evidence.project_id = $1
 		  AND evidence.engagement_id = $2
