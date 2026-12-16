@@ -17,7 +17,7 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 	if proposal == nil {
 		return nil
 	}
-	if len(proposal.ProposedRole) < 3 || len(proposal.ProposedRole) > 80 ||
+	if len(proposal.ProposedRole) < 3 ||
 		len(proposal.Objective) < 8 ||
 		len(proposal.InputRequirements) == 0 ||
 		len(proposal.RequiredCapabilities) == 0 {
