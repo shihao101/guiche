@@ -797,3 +797,13 @@
 - [x] SendAgentMessage 不再允许向 COMPLETED/FAILED/CANCELLED/QUARANTINED/TIMED_OUT Agent Run 发送消息；CompleteTask 的行锁与消息发送的 FOR SHARE 锁形成并发顺序保证。
 - [x] 增加 ErrAgentInboxPending 和 retry policy；PG18 集成测试覆盖“有待处理消息时禁止完成、领取并 ACK 后继续”及“向终态 Agent Run 发送消息被拒绝”。
 - [ ] 最新提交 `b96d2eb` 后的 GitHub Actions 尚待完整验证。
+
+## 2026-12-16 追加研发记录：递归委派树的全层级等待与归并
+
+- [x] 修复父 Agent 只等待直接子委派、未纳入孙级/更深层动态专家委派的问题。
+- [x] ListAgentDelegationsForParent 现在按 parent_delegation_id 递归返回完整有界委派树；递归深度统一使用 maxAgentDelegationDepth。
+- [x] waitForAgentDelegations 动态扩展 wanted 集合，持续发现执行期间新创建的后代委派，并按稳定顺序等待、归并所有层级的终态和 Evidence。
+- [x] CompleteTask 的数据库完成约束递归检查整棵委派树，防止中间 Agent 已失败/完成但其后代仍运行时，祖先 Task 提前完成。
+- [x] 中间 Agent 失败时，将其尚未接受的 PROPOSED 专家委派终结为 CANCELLED；已接受的后代继续执行并由祖先等待，避免丢弃仍可交付的工作。
+- [x] 增加纯逻辑嵌套树展开测试和 PostgreSQL 18 多层级委派树查询断言。
+- [ ] 最新提交 `442fdc4` 后的 GitHub Actions 尚待完整验证。
