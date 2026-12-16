@@ -260,21 +260,19 @@ func normalizeAgentDelegationBudget(requested, parentMaximum, remaining map[stri
 		value := requested[key]
 		maximum := parentMaximum[key]
 		available := remaining[key]
-		if value <= 0 {
-			if maximum <= 0 {
-				normalized[key] = 0
-				continue
-			}
-			if available <= 0 {
-				return nil, fmt.Errorf("%w: parent Task has exhausted its %s budget", ErrAgentDelegationBudget, key)
-			}
-			normalized[key] = available
+		if maximum <= 0 {
+			normalized[key] = 0
 			continue
 		}
-		if maximum > 0 && value > available {
+		if available <= 0 {
+			return nil, fmt.Errorf("%w: parent Task has exhausted its %s budget", ErrAgentDelegationBudget, key)
+		}
+		if value > 0 && value > available {
 			return nil, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, value, available)
 		}
-		normalized[key] = value
+		// A child inherits the full remaining Operator allowance. Model
+		// proposals may not impose a smaller, implicit resource ceiling.
+		normalized[key] = available
 	}
 	return normalized, nil
 }
