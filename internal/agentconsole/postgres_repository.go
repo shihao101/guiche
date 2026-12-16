@@ -268,12 +268,7 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 			SELECT 1 FROM control_turns
 			WHERE conversation_id = $1
 			  AND (
-				status IN (
-					'RECEIVED', 'UNDERSTANDING', 'PLANNING',
-					'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED',
-					'WAITING_FOR_USER', 'CANCELLING'
-				)
-				OR EXISTS (
+				EXISTS (
 					SELECT 1
 					FROM runtime_runs run
 					WHERE run.source_control_turn_id = control_turns.id
@@ -281,6 +276,17 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 						'CREATED', 'QUEUED', 'INITIALIZING', 'PLANNING', 'RUNNING',
 						'WAITING_APPROVAL', 'WAITING_USER', 'PAUSED', 'CANCELLING'
 					  )
+				)
+				OR (
+					NOT EXISTS (
+						SELECT 1 FROM runtime_runs run
+						WHERE run.source_control_turn_id = control_turns.id
+					)
+					AND status IN (
+						'RECEIVED', 'UNDERSTANDING', 'PLANNING',
+						'WAITING_FOR_APPROVAL', 'DISPATCHING', 'RUNNING', 'PAUSED',
+						'WAITING_FOR_USER', 'CANCELLING'
+					)
 				)
 			  )
 		)
