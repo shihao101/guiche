@@ -779,7 +779,7 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   await expect(memoryProjectSelect).toContainText("Guiche Project Skill E2E");
   await memoryProjectSelect.selectOption(memoryProject!.id);
 
-  const approvalCard = page.locator(".memory-record-list .capability-card").filter({ hasText: "E2E seeded project memory - approve" });
+  const approvalCard = page.locator(".memory-candidate-list .capability-card").filter({ hasText: "E2E seeded project memory - approve" });
   await expect(approvalCard).toBeVisible();
   await expect(approvalCard).toContainText("T4 · 低可信");
   await approvalCard.getByLabel("审核备注（可选）").fill("Approved as contextual memory only; not a security finding or Evidence.");

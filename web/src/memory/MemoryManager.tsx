@@ -414,7 +414,7 @@ export function MemoryManager() {
         ? <div className="timeline-panel"><div className="empty-state"><strong>正在读取候选记忆</strong></div></div>
         : candidates.length === 0
           ? <div className="timeline-panel"><div className="empty-state"><strong>当前项目没有待审核记忆</strong><p>Agent 产生的 Memory Candidate 会在这里等待人工审核。</p></div></div>
-          : <div className="capability-card-list">
+          : <div className="capability-card-list memory-candidate-list">
             {candidates.map(candidate => (
               <article className="capability-card" key={candidate.id}>
                 <div className="capability-card-heading">
