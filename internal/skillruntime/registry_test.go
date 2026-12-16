@@ -41,7 +41,7 @@ func TestWebWellKnownResourceSkillIsBoundToItsCapability(t *testing.T) {
 		[]string{"web.well_known_resource_review"},
 	)
 	if err!=nil{t.Fatalf("LoadForAgent: %v",err)}
-	for _,phrase:=range []string{"security.txt","robots.txt","sitemap.xml","one unauthenticated HTTPS GET","No redirects","raw resource content"}{
+	for _,phrase:=range []string{"security.txt","robots.txt","sitemap.xml","one HTTPS GET to one fixed path per invocation","No redirects","raw resource content"}{
 		if !strings.Contains(strings.ToLower(guidance),strings.ToLower(phrase)){
 			t.Errorf("well-known resource Skill missing %q",phrase)
 		}
@@ -62,7 +62,7 @@ func TestAPISafeEndpointProbeSkillDefinesSingleAuthorizedGET(t *testing.T) {
 		[]string{"api.safe_endpoint_probe"},
 	)
 	if err != nil { t.Fatalf("LoadForAgent: %v",err) }
-	for _, phrase := range []string{"One HTTPS GET only","No credentials","redirect following","route discovery","exact API_ENDPOINT"} {
+	for _, phrase := range []string{"One HTTPS GET, HEAD or OPTIONS request only","No credentials","redirect following","route discovery","exact API_ENDPOINT"} {
 		if !strings.Contains(strings.ToLower(guidance),strings.ToLower(phrase)) {
 			t.Errorf("API probe Skill missing %q",phrase)
 		}
