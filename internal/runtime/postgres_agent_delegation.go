@@ -447,7 +447,9 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 		       (delegation.proposed_budget->>'max_retries')::integer,
 		       (delegation.proposed_budget->>'max_concurrency')::integer,
 		       (delegation.proposed_budget->>'max_output_bytes')::bigint,
-		       parent_budget.max_cpu_millis,parent_budget.max_memory_bytes,parent_budget.max_disk_bytes
+		       (delegation.proposed_budget->>'max_cpu_millis')::bigint,
+		       (delegation.proposed_budget->>'max_memory_bytes')::bigint,
+		       (delegation.proposed_budget->>'max_disk_bytes')::bigint
 		FROM agent_delegations delegation
 		JOIN task_budgets parent_budget ON parent_budget.task_id=delegation.parent_task_id
 			AND parent_budget.project_id=delegation.project_id
