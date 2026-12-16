@@ -733,7 +733,7 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
 		  AND delegation.id IN (SELECT id FROM delegation_tree)
 		  AND delegation.status NOT IN ('COMPLETED','FAILED','BLOCKED','CANCELLED','REJECTED')
-	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID, maxAgentDelegationDepth).Scan(&unresolvedDelegations)
+	`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID, r.defaultRunBudget["AGENT_DEPTH"]).Scan(&unresolvedDelegations)
 	if err != nil {
 		return fmt.Errorf("verify child Agent delegations before Task completion: %w", err)
 	}
