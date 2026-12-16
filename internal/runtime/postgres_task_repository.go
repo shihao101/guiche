@@ -31,6 +31,8 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 	var lease TaskLease
 	var profileVersion string
 	var targetsJSON, capabilitiesJSON, agentCapabilitiesJSON, profileSnapshotJSON, profileBudgetJSON []byte
+	budgetDefaultsJSON, budgetErr := json.Marshal(r.defaultAgentBudget)
+	if budgetErr != nil { return nil, fmt.Errorf("encode configured Agent budget defaults: %w", budgetErr) }
 	err = tx.QueryRow(ctx, `
 		SELECT task.id::text, COALESCE(task.parent_task_id::text,''), COALESCE(parent_agent.id::text,''),
 		       task.task_type, task.project_id::text, task.runtime_run_id::text,
@@ -44,13 +46,13 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				'description', profile.description, 'dynamic_instructions', profile.dynamic_instructions,
 				'input_schema', profile.input_schema, 'output_schema', profile.output_schema,
 				'budget_defaults', jsonb_build_object(
-				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
-				'max_iterations', COALESCE(budget.max_iterations, 4),
-				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
-				'max_model_calls', COALESCE(budget.max_model_calls, 8),
-				'max_retries', COALESCE(budget.max_retries, 2),
-				'max_concurrency', COALESCE(budget.max_concurrency, 1),
-				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+				'max_duration_seconds', COALESCE(budget.max_duration_seconds, ($1::jsonb->>'max_duration_seconds')::bigint),
+				'max_iterations', COALESCE(budget.max_iterations, ($1::jsonb->>'max_iterations')::bigint),
+				'max_tool_calls', COALESCE(budget.max_tool_calls, ($1::jsonb->>'max_tool_calls')::bigint),
+				'max_model_calls', COALESCE(budget.max_model_calls, ($1::jsonb->>'max_model_calls')::bigint),
+				'max_retries', COALESCE(budget.max_retries, ($1::jsonb->>'max_retries')::bigint),
+				'max_concurrency', COALESCE(budget.max_concurrency, ($1::jsonb->>'max_concurrency')::bigint),
+				'max_output_bytes', COALESCE(budget.max_output_bytes, ($1::jsonb->>'max_output_bytes')::bigint)
 			), 'is_dynamic', profile.is_dynamic,
 				'base_profile_id', profile.base_profile_id,
 				'base_definition', COALESCE(base_profile.name, profile.name),
@@ -58,13 +60,13 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 				'required_capabilities', CASE WHEN profile.is_dynamic THEN profile.requested_capabilities ELSE task.required_capabilities END,
 				'allowed_skills', profile.allowed_skills
 			), jsonb_build_object(
-				'max_duration_seconds', COALESCE(budget.max_duration_seconds, 900),
-				'max_iterations', COALESCE(budget.max_iterations, 4),
-				'max_tool_calls', COALESCE(budget.max_tool_calls, 12),
-				'max_model_calls', COALESCE(budget.max_model_calls, 8),
-				'max_retries', COALESCE(budget.max_retries, 2),
-				'max_concurrency', COALESCE(budget.max_concurrency, 1),
-				'max_output_bytes', COALESCE(budget.max_output_bytes, 8388608)
+				'max_duration_seconds', COALESCE(budget.max_duration_seconds, ($1::jsonb->>'max_duration_seconds')::bigint),
+				'max_iterations', COALESCE(budget.max_iterations, ($1::jsonb->>'max_iterations')::bigint),
+				'max_tool_calls', COALESCE(budget.max_tool_calls, ($1::jsonb->>'max_tool_calls')::bigint),
+				'max_model_calls', COALESCE(budget.max_model_calls, ($1::jsonb->>'max_model_calls')::bigint),
+				'max_retries', COALESCE(budget.max_retries, ($1::jsonb->>'max_retries')::bigint),
+				'max_concurrency', COALESCE(budget.max_concurrency, ($1::jsonb->>'max_concurrency')::bigint),
+				'max_output_bytes', COALESCE(budget.max_output_bytes, ($1::jsonb->>'max_output_bytes')::bigint)
 			)
 		FROM tasks task
 		JOIN runtime_runs run ON run.id = task.runtime_run_id
@@ -103,7 +105,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		) parent_agent ON TRUE
 		WHERE task.runtime_run_id IS NOT NULL
 		  AND task.next_attempt_at <= NOW()
-		  AND task.attempt_count <= COALESCE(budget.max_retries, 0)
+		  AND task.attempt_count <= COALESCE(budget.max_retries, ($1::jsonb->>'max_retries')::bigint)
 		  AND (
 			task.status IN ('READY', 'CREATED')
 			OR (
@@ -133,7 +135,7 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		ORDER BY task.priority DESC, task.created_at, task.id
 		LIMIT 1
 		FOR UPDATE OF task SKIP LOCKED
-	`).Scan(
+	`, budgetDefaultsJSON).Scan(
 		&lease.TaskID, &lease.ParentTaskID, &lease.ParentAgentRunID, &lease.TaskType,
 		&lease.ProjectID, &lease.RuntimeRunID, &lease.EngagementID,
 		&lease.ControlTurnID, &lease.OwnerUserID, &lease.TaskTitle, &lease.TaskDomain, &lease.TaskRole,
