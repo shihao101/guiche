@@ -423,22 +423,22 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatal("planned task has no explicit resource budget")
 	}
 
-	// Budget exhaustion is expected only when an operator explicitly configures
-	// a ceiling. Unconfigured resources are intentionally unlimited.
+	// This end-to-end Agent scenario intentionally exercises multiple model
+	// decisions and Tool calls; its Task budget must not inherit a small seed
+	// Profile default unrelated to the scenario under test.
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
-		VALUES ($1, $2, 'MODEL_CALLS', 100)
-		ON CONFLICT (runtime_run_id, resource_type)
-		DO UPDATE SET max_amount = EXCLUDED.max_amount, used_amount = 0, reserved_amount = 0
-	`, run.ID, createdProject.ID); err != nil {
-		t.Fatalf("configure explicit operator model-call budget: %v", err)
+		UPDATE task_budgets
+		SET max_model_calls=100,max_tool_calls=100,max_iterations=100
+		WHERE task_id=$1 AND project_id=$2
+	`, tasks[0].ID, createdProject.ID); err != nil {
+		t.Fatalf("configure explicit Agent execution test budget: %v", err)
 	}
 
 	// Budget exhaustion is expected only when an operator explicitly configures
 	// a ceiling. Unconfigured resources are intentionally unlimited.
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
-		VALUES ($1, $2, 'MODEL_CALLS', 3)
+		VALUES ($1, $2, 'MODEL_CALLS', 100)
 		ON CONFLICT (runtime_run_id, resource_type)
 		DO UPDATE SET max_amount = EXCLUDED.max_amount, used_amount = 0, reserved_amount = 0
 	`, run.ID, createdProject.ID); err != nil {
