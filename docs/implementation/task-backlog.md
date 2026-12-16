@@ -789,3 +789,11 @@
 - [x] 集成测试夹具改用 Evidence Service 创建真实文件与元数据，并使用受支持的 TOOL_OUTPUT source type，且绑定到 child Task 所属 Engagement。
 - [x] CI 对前一版测试夹具指出 source type 不受支持；已修正，不放宽 Evidence 来源或 Engagement 校验。
 - [ ] 最新提交 `5abbcb1` 后的 GitHub Actions 尚待完整验证；未执行本地构建或测试。
+
+## 2026-12-16 追加研发记录：Inbox 未处理消息与 Task 完成的事务闭环
+
+- [x] 修复父 Agent 在最后一次 inbox 拉取后、Task 完成前收到新消息时，仍可能完成 Task 并遗留 PENDING 消息的问题。
+- [x] CompleteTask 在锁定 Agent Run/Task/Runtime Run 后，沿 resume lineage 检查 Inbox；当前 Worker 已处理的有效 PROCESSING 消息在完成事务内原子 ACK，仍有 PENDING/PROCESSING 消息则拒绝完成并走有界重试。
+- [x] SendAgentMessage 不再允许向 COMPLETED/FAILED/CANCELLED/QUARANTINED/TIMED_OUT Agent Run 发送消息；CompleteTask 的行锁与消息发送的 FOR SHARE 锁形成并发顺序保证。
+- [x] 增加 ErrAgentInboxPending 和 retry policy；PG18 集成测试覆盖“有待处理消息时禁止完成、领取并 ACK 后继续”及“向终态 Agent Run 发送消息被拒绝”。
+- [ ] 最新提交 `b96d2eb` 后的 GitHub Actions 尚待完整验证。
