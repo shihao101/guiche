@@ -421,13 +421,15 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 
 	var currentStatus string
 	var nextRevision int
-	var sourceCommandID string
+	var sourceCommandID, sourceControlTurnID string
 	err = tx.QueryRow(ctx, `
-		SELECT rr.status, COALESCE(rr.source_command_id::text, '')
+		SELECT rr.status,
+		       COALESCE(rr.source_command_id::text, ''),
+		       COALESCE(rr.source_control_turn_id::text, '')
 		FROM runtime_runs rr
 		WHERE rr.id = $1 AND rr.project_id = $2
 		FOR UPDATE OF rr
-	`, lease.Run.ID, lease.Run.ProjectID).Scan(&currentStatus, &sourceCommandID)
+	`, lease.Run.ID, lease.Run.ProjectID).Scan(&currentStatus, &sourceCommandID, &sourceControlTurnID)
 	if err != nil {
 		return PlanRevision{}, nil, fmt.Errorf("lock runtime run before saving plan: %w", err)
 	}
@@ -753,10 +755,42 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 	if nextRevision > 1 {
 		eventSummary = "AI 已根据运行结果和 Coverage 缺口生成新的计划修订。"
 	}
+	planEventPayload := map[string]any{
+		"run_id": lease.Run.ID, "revision_id": revisionID,
+		"revision_number": nextRevision, "task_count": len(planned),
+		"runtime_turn_id": turnID,
+	}
 	if err := appendRuntimeEvent(ctx, tx, lease.Run.ProjectID, lease.Run.EngagementID, "",
-		"PLAN_REVISION_CREATED", eventSummary,
-		map[string]any{"run_id": lease.Run.ID, "revision_id": revisionID, "revision_number": nextRevision, "task_count": len(planned), "runtime_turn_id": turnID}); err != nil {
+		"PLAN_REVISION_CREATED", eventSummary, planEventPayload); err != nil {
 		return PlanRevision{}, nil, err
+	}
+	if sourceControlTurnID != "" {
+		planSummary, marshalErr := json.Marshal(map[string]any{
+			"revision_id": revisionID,
+			"revision_number": nextRevision,
+			"plan_title": proposal.PlanTitle,
+			"objective": proposal.Objective,
+			"reasoning_summary": proposal.ReasoningSummary,
+			"task_count": len(planned),
+			"coverage_goals": proposal.CoverageGoals,
+			"blocked_questions": proposal.BlockedQuestions,
+			"completion_conditions": proposal.CompletionConditions,
+		})
+		if marshalErr != nil {
+			return PlanRevision{}, nil, fmt.Errorf("encode Manual Console plan summary: %w", marshalErr)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE control_turns
+			SET plan_summary = $2::jsonb
+			WHERE id = $1 AND project_id = $3
+			  AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
+		`, sourceControlTurnID, planSummary, lease.Run.ProjectID); err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("persist Manual Console AI plan summary: %w", err)
+		}
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"PLAN_REVISION_CREATED", planEventPayload); err != nil {
+			return PlanRevision{}, nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM runtime_run_leases
