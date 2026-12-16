@@ -870,7 +870,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	pendingPeerMessage, err := repository.SendAgentMessage(ctx, AgentMessageInput{
 		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
 		SenderAgentRunID: peerAgentA, ReceiverAgentRunID: peerAgentB,
-		MessageType: AgentMessageObservation, CorrelationID: pendingPeerCorrelation,
+		MessageType: AgentMessageProgressUpdate, CorrelationID: pendingPeerCorrelation,
 		ContentSchema: "agent_message_v1",
 		Content: json.RawMessage(`{"summary":"This message must be handled before the receiving Agent can complete.","evidence_refs":[]}`),
 		TrustClassification: json.RawMessage(`{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"}`),
