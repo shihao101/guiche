@@ -9,7 +9,10 @@ function json(response, status, payload) {
 }
 
 function answer(system, user) {
-  if (system.includes("You are the Guiche AI security assessment Planner.")) {
+  let parsedUser = {};
+  try { parsedUser = JSON.parse(user); } catch { /* request may contain non-JSON prompt text */ }
+  if (system.includes("You are the Guiche AI security assessment Planner.") ||
+      (parsedUser.objective && parsedUser.target_inventory && parsedUser.available_capabilities)) {
     return {
       plan_title: "Authorized API schema assessment",
       objective: "Review the exact authorized API schema fixture.",
@@ -35,7 +38,8 @@ function answer(system, user) {
     };
   }
 
-  if (system.includes("You are a Guiche specialist security Agent executing one bounded Task.")) {
+  if (system.includes("You are a Guiche specialist security Agent executing one bounded Task.") ||
+      (parsedUser.task && parsedUser.existing_evidence && parsedUser.prior_tool_results)) {
     const payload = JSON.parse(user);
     if (!payload.task?.id || !Array.isArray(payload.existing_evidence) ||
         payload.existing_evidence.length === 0 || payload.decision_round < 1) {
@@ -251,11 +255,14 @@ const server = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
     const payload = JSON.parse(raw);
-    if (!Array.isArray(payload.messages) || payload.messages.length < 2 || payload.stream) {
+    if (!Array.isArray(payload.messages) || payload.messages.length < 1 || payload.stream) {
       return json(response, 400, { error: "unexpected Ollama request" });
     }
-    const system = payload.messages[0].content;
-    const user = payload.messages[payload.messages.length - 1].content;
+    const systemMessage = payload.messages.find(item => item.role === "system")?.content ?? "";
+    const userMessage = [...payload.messages].reverse().find(item => item.role === "user")?.content ??
+      payload.messages[payload.messages.length - 1].content;
+    const system = systemMessage || payload.messages.map(item => item.content).join("\n");
+    const user = userMessage;
     const content = JSON.stringify(answer(system, user));
     // Keep each model round observable so the real SSE reconnect test can
     // interrupt the browser while the Worker continues committing events.
