@@ -55,10 +55,10 @@ func (r *PostgresRepository) ReserveBudget(
 	}
 
 	// A missing counter means the operator did not configure a ceiling.
-	// Materialize an effectively unbounded counter so usage remains auditable.
+	// Zero is the database's canonical unlimited value; usage is still recorded.
 	_, err = tx.Exec(ctx, `
 		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
-		VALUES ($1, $2, $3, 9223372036854775807)
+		VALUES ($1, $2, $3, 0)
 		ON CONFLICT DO NOTHING
 	`, runID, projectID, resourceType)
 	if err != nil {
