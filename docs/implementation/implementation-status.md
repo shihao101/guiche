@@ -696,3 +696,10 @@
 - Web TypeScript 检查暴露 Agent Console 提交状态将 UUID key 过早宽化为普通 string；已将 pending submission key 类型收窄为 `Crypto.randomUUID()` 返回类型，保持 API 幂等键类型一致。
 
 - 根 Agent 不可重试失败触发 Runtime Run 整体中止时，现在也会在级联取消剩余 Agent/Task/Delegation/Message/Tool/Approval 前统计工作量，并向 Manual Console 写入 `AGENT_WORK_CANCELLED`，随后记录具体 `AGENT_TASK_FAILED` 与 `TURN_FAILED`；主动取消和失败传播两条终止路径的工作清理均可审计。
+
+
+## Manual Console 并发启动幂等性
+
+- StartManualConsoleRun 在并发请求中可能同时观察到尚无 Runtime Run；其中一个请求锁定 Control Turn 并完成 QUEUED Run 创建，另一个请求随后发现 Turn 已不再是 RECEIVED。此前后者会误报授权状态丢失，即使原请求已成功提交。
+- 现在遇到该状态变化时会重新按 `source_control_turn_id` 查询并锁定已提交 Runtime Run，返回原 Run；仅当重查仍无 Run 时才返回授权错误。
+- PostgreSQL 集成回归并发启动同一 HUMAN_MESSAGE Control Turn 两次，验证两次返回相同 Runtime Run ID，且数据库中该 Turn 只关联一条 Runtime Run。
