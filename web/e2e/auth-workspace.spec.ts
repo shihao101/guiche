@@ -705,7 +705,7 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
 
   const approvalCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - approve" });
   await expect(approvalCard).toBeVisible();
-  await expect(approvalCard).toContainText("T4 · 未验证");
+  await expect(approvalCard).toContainText("T4 · 低可信");
   await approvalCard.getByLabel("审核备注（可选）").fill("Approved as contextual memory only; not a security finding or Evidence.");
   await approvalCard.getByRole("button", { name: "批准并启用" }).click();
   await expect(page.getByRole("status")).toContainText("候选记忆已批准");
