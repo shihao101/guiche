@@ -705,3 +705,14 @@
 - [x] 增加缺失委派 ID、Evidence ID 去重及异常摘要结构回归测试。
 - [x] 修复 Planner system prompt 对 Capability / Tool 实现库存及领域选择原则的指导缺失；此前 Run #1548/#1549 暴露的测试失败已在后续提交中修正。
 - [ ] 以最新分支 HEAD 的 GitHub Actions 为准，确认 Go、Python、PostgreSQL 18 和 Web/真实 API Browser E2E 完整矩阵；本地构建/测试未执行。
+
+## 2026-12-16 追加研发记录：Agent 协作交付、委派恢复与结果归并
+
+- Agent inbox 消息仅在当前决策轮的计划处理、Capability 执行和委派结果收集完成后 ACK；无动作决策在计划消息发送后 ACK，避免计划执行前确认导致消息丢失。
+- 多个 Agent lineage inbox 部分读取失败时，对此前已领取的消息执行 NACK，释放租约并进入有界退避重投递，不再等待五分钟租约自然过期。
+- 子 Agent 非 COMPLETED 终态保留真实 FAILED/CANCELLED/BLOCKED/REJECTED 状态，不再统一压缩成 BLOCKED。
+- 子 Agent 失败/取消时仍将其持久化 Evidence ID 放入父 Agent 结果；父 Agent 只通过 Evidence Store 重新读取证据，不信任委派摘要中的 Evidence 内容。
+- 委派等待失败时保留 unresolved delegation IDs，不再无条件从父 Agent checkpoint 清除；恢复执行时继续读取这些委派状态。
+- Agent Planner 系统指导明确要求结合 related Agent、inbox 消息、子 Agent 终态和部分 Evidence 做新一轮 AI 决策；委派完成本身不等于父 Task 完成。
+- 新增失败委派保留状态与部分 Evidence ID 的单元测试；消息 ACK 顺序、部分 inbox NACK、委派 checkpoint 状态和 Planner 指导已完成源码静态回读。
+- 本批没有本地构建或测试；等待本阶段最新 GitHub Actions 完整验证并按结果修复。
