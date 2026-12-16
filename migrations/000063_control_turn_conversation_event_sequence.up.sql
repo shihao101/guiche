@@ -27,7 +27,9 @@ CREATE INDEX idx_control_turn_events_conversation_replay
 CREATE FUNCTION assign_control_turn_conversation_sequence()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-AS $$
+AS $
+DECLARE
+    next_sequence BIGINT;
 BEGIN
     -- Serialize all event writers for one conversation. This gives the SSE
     -- replay cursor a single monotonic sequence across all Control Turns.
@@ -43,9 +45,10 @@ BEGIN
 
     IF NEW.conversation_sequence_no IS NULL OR NEW.conversation_sequence_no <= 0 THEN
         SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
-          INTO NEW.conversation_sequence_no
+          INTO next_sequence
           FROM control_turn_events
          WHERE conversation_id = NEW.conversation_id;
+        NEW.conversation_sequence_no := next_sequence;
     END IF;
 
     RETURN NEW;
