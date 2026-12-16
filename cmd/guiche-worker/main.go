@@ -75,7 +75,7 @@ func run() error {
 		return errors.New("database migrations are not current; run guiche-migrate before starting workers")
 	}
 
-	repository, err := runtime.NewPostgresRepository(pool, cfg.AgentBudgetDefaults)
+	repository, err := runtime.NewPostgresRepository(pool, cfg.AgentBudgetDefaults, cfg.RuntimeBudgetDefaults)
 	if err != nil {
 		return err
 	}
