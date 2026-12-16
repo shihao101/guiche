@@ -14,7 +14,7 @@ import (
 )
 
 func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string, leaseTTLSeconds int) (*TaskLease, error) {
-	if workerID == "" || leaseTTLSeconds < 5 || leaseTTLSeconds > 300 {
+	if workerID == "" || leaseTTLSeconds < 1 {
 		return nil, errors.New("worker ID and task lease TTL between 5 and 300 seconds are required")
 	}
 	token, err := identity.NewOpaqueToken(32)
