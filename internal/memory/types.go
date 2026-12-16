@@ -303,7 +303,38 @@ func (s *Service) ListRelationships(ctx context.Context, userID, projectID, memo
 	if !ok {
 		return nil, ErrDependenciesRequired
 	}
-	return repository.ListRelationships(ctx, projectID, memoryID)
+	items, err := repository.ListRelationships(ctx, projectID, memoryID)
+	if err != nil {
+		return nil, err
+	}
+	accessLogger, ok := s.repository.(managementRepository)
+	if !ok {
+		return nil, ErrDependenciesRequired
+	}
+	accessedMemoryIDs := []string{memoryID}
+	for _, item := range items {
+		accessedMemoryIDs = append(accessedMemoryIDs, item.SourceMemoryID, item.TargetMemoryID)
+	}
+	if err := accessLogger.RecordProjectAccess(ctx, userID, projectID, uniqueMemoryIDs(accessedMemoryIDs)); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func uniqueMemoryIDs(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		unique = append(unique, value)
+	}
+	return unique
 }
 
 func (s *Service) CreateRelationship(ctx context.Context, input RelationshipInput) (Relationship, error) {
