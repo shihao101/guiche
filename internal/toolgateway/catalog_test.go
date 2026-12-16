@@ -48,6 +48,18 @@ func TestCapabilityExecutionModeDoesNotOverstateStaticDomains(t *testing.T) {
 	}
 }
 
+func TestLiveDomainCapabilitiesDeclareTheirActualExecutionModes(t *testing.T) {
+	tests := map[string]string{
+		"web.passive_surface_review": "PASSIVE_LIVE_READ_ONLY",
+		"api.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
+	}
+	for key, want := range tests {
+		if got := capabilityExecutionMode(key); got != want {
+			t.Errorf("capabilityExecutionMode(%q) = %q, want %q", key, got, want)
+		}
+	}
+}
+
 func TestStaticDomainGuidanceDisclosesNoLiveTargetContact(t *testing.T) {
 	item := CapabilityCatalogItem{
 		CapabilityKey: "cloud.configuration_review",
