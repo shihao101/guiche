@@ -86,6 +86,7 @@ func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool, kaliExecutors 
 		{"builtin.web.well_known_resource_review", NewWebWellKnownResourceHandler()},
 		{"builtin.api.schema_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.api.safe_endpoint_probe", NewAPISafeEndpointProbeHandler()},
+		{"builtin.api.openapi_document_review", NewAPIOpenAPIDocumentReviewHandler()},
 		{"builtin.cloud.configuration_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.mobile.static_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.mini_program.static_review", HandlerFunc(staticReview.Execute)},
