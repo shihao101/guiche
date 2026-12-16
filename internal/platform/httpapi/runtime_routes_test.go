@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -117,5 +118,94 @@ func TestRuntimeExecutionRouteReturnsAgentMessageAndCheckpointHistory(t *testing
 	}
 	if envelope.Data.Messages[0].Content["summary"] != "review this evidence" || envelope.Data.Messages[0].TrustClassification["claims"] != "UNVERIFIED" {
 		t.Fatalf("execution snapshot response lost structured message provenance: %+v", envelope.Data.Messages[0])
+	}
+}
+
+
+type runtimeRunCancellationRouteRepositoryStub struct {
+	runtime.Repository
+	result runtime.RuntimeRun
+	err error
+	calls int
+	userID string
+	projectID string
+	runID string
+	reason string
+}
+
+func (s *runtimeRunCancellationRouteRepositoryStub) CancelRun(_ context.Context, userID, projectID, runID, reason string) (runtime.RuntimeRun, error) {
+	s.calls++
+	s.userID, s.projectID, s.runID, s.reason = userID, projectID, runID, reason
+	return s.result, s.err
+}
+
+func TestRuntimeRunCancellationRouteRequiresCSRFAndReturnsCancelledRun(t *testing.T) {
+	t.Parallel()
+	const csrf = "runtime-cancel-csrf-token"
+	session := runtimeRouteSession()
+	csrfHash := sha256.Sum256([]byte(csrf))
+	session.CSRFTokenHash = csrfHash[:]
+	repository := &runtimeRunCancellationRouteRepositoryStub{
+		result: runtime.RuntimeRun{ID: "run-1", ProjectID: "project-1", Status: runtime.RunCancelled},
+	}
+	mux := newRuntimeRouteTestMux(t, repository, session)
+
+	withoutCSRF := httptest.NewRecorder()
+	withoutCSRFRequest := httptest.NewRequest(http.MethodPost, "/api/v1/projects/project-1/runs/run-1/cancel",
+		strings.NewReader(`{"reason":"operator requested cancellation"}`))
+	withoutCSRFRequest.Header.Set("Content-Type", "application/json")
+	withoutCSRFRequest.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "authenticated-session-token"})
+	mux.ServeHTTP(withoutCSRF, withoutCSRFRequest)
+	if withoutCSRF.Code != http.StatusForbidden || repository.calls != 0 {
+		t.Fatalf("missing CSRF cancellation status=%d calls=%d body=%s; want 403 and no repository call",
+			withoutCSRF.Code, repository.calls, withoutCSRF.Body.String())
+	}
+
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/project-1/runs/run-1/cancel",
+		strings.NewReader(`{"reason":"operator requested cancellation"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-CSRF-Token", csrf)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "authenticated-session-token"})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("Run cancellation status=%d, want 200: %s", response.Code, response.Body.String())
+	}
+	if repository.calls != 1 || repository.userID != session.UserID ||
+		repository.projectID != "project-1" || repository.runID != "run-1" ||
+		repository.reason != "operator requested cancellation" {
+		t.Fatalf("Run cancellation arguments/calls mismatch: %+v", repository)
+	}
+	var envelope struct { Data runtime.RuntimeRun `json:"data"` }
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode cancellation response: %v", err)
+	}
+	if envelope.Data.Status != runtime.RunCancelled {
+		t.Fatalf("cancelled Run status=%q, want CANCELLED", envelope.Data.Status)
+	}
+}
+
+func TestRuntimeRunCancellationRouteRejectsTerminalRun(t *testing.T) {
+	t.Parallel()
+	const csrf = "runtime-cancel-terminal-csrf"
+	session := runtimeRouteSession()
+	csrfHash := sha256.Sum256([]byte(csrf))
+	session.CSRFTokenHash = csrfHash[:]
+	repository := &runtimeRunCancellationRouteRepositoryStub{err: runtime.ErrRunNotActive}
+	mux := newRuntimeRouteTestMux(t, repository, session)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/projects/project-1/runs/run-1/cancel",
+		strings.NewReader(`{"reason":"operator requested cancellation"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-CSRF-Token", csrf)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "authenticated-session-token"})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("terminal Run cancellation status=%d, want 409: %s", response.Code, response.Body.String())
+	}
+	if repository.calls != 1 {
+		t.Fatalf("terminal Run cancellation repository calls=%d, want 1", repository.calls)
 	}
 }
