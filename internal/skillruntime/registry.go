@@ -54,6 +54,30 @@ type Registry struct {
 	limits RegistryLimits
 }
 
+type ResourceReference struct {
+	SkillName string `json:"skill_name"`
+	SkillVersion string `json:"skill_version"`
+	RelativePath string `json:"relative_path"`
+	ResourceType string `json:"resource_type"`
+	MediaType string `json:"media_type"`
+	SizeBytes int64 `json:"size_bytes"`
+	ContentHash string `json:"content_hash"`
+}
+
+type ResourceContent struct {
+	ResourceReference
+	Content []byte
+}
+
+// Limits returns the Operator-configured limits used by this Registry.
+// Zero means that the corresponding resource has no configured ceiling.
+func (r *Registry) Limits() RegistryLimits {
+	if r == nil {
+		return RegistryLimits{}
+	}
+	return r.limits
+}
+
 func NewBuiltinRegistry() (*Registry, error) {
 	return NewRegistry(builtinFiles)
 }
@@ -341,6 +365,125 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 	return nil
 }
 
+
+
+// ListProjectAgentResources returns metadata only for Skills that are active,
+// pinned by this Project, allowed by the Agent Profile and compatible with the
+// current Task Domain/Capabilities. Resource contents remain lazy.
+func (r *Registry) ListProjectAgentResources(
+	ctx context.Context,
+	projectID string,
+	allowedNames []string,
+	domain string,
+	requiredCapabilities []string,
+) ([]ResourceReference, error) {
+	if r == nil {
+		return nil, errors.New("Skill Registry is unavailable")
+	}
+	if r.pool == nil || len(allowedNames) == 0 || len(requiredCapabilities) == 0 {
+		return []ResourceReference{}, nil
+	}
+	if !projectIDPattern.MatchString(projectID) {
+		return nil, ErrProjectNotFound
+	}
+	rows, err := r.pool.Query(ctx, \`
+		SELECT skill.name, bound_version.version, file.relative_path,
+		       file.resource_type, file.media_type, file.size_bytes, file.content_hash
+		FROM project_skill_bindings binding
+		JOIN skills skill ON skill.id=binding.skill_id
+		JOIN skill_versions bound_version
+		  ON bound_version.id=binding.skill_version_id
+		 AND bound_version.skill_id=skill.id
+		JOIN skill_version_files file ON file.skill_version_id=bound_version.id
+		JOIN skill_versions current_version
+		  ON current_version.id=skill.current_version_id
+		 AND current_version.skill_id=skill.id
+		WHERE binding.project_id=$1
+		  AND binding.enabled=TRUE
+		  AND skill.source_type='USER_GLOBAL'
+		  AND skill.status='ACTIVE'
+		  AND upper(skill.domain) IN (upper($3),'GENERAL')
+		  AND skill.name=ANY($2::text[])
+		  AND bound_version.validator_status='VALID'
+		  AND current_version.validator_status='VALID'
+		  AND bound_version.manifest->>'capability'=ANY($4::text[])
+		ORDER BY skill.name,file.relative_path
+	\`, projectID, allowedNames, domain, requiredCapabilities)
+	if err != nil {
+		return nil, fmt.Errorf("list project-bound Skill resources: %w", err)
+	}
+	defer rows.Close()
+	items := make([]ResourceReference, 0)
+	for rows.Next() {
+		var item ResourceReference
+		if err := rows.Scan(
+			&item.SkillName, &item.SkillVersion, &item.RelativePath,
+			&item.ResourceType, &item.MediaType, &item.SizeBytes, &item.ContentHash,
+		); err != nil {
+			return nil, fmt.Errorf("scan project-bound Skill resource: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate project-bound Skill resources: %w", err)
+	}
+	return items, nil
+}
+
+// ReadProjectAgentResource loads exactly one resource after re-checking the
+// active Project binding, immutable pinned version, Profile allowlist and Task
+// Domain/Capability. A resource cannot broaden the Agent's authority.
+func (r *Registry) ReadProjectAgentResource(
+	ctx context.Context,
+	projectID, skillName, relativePath, domain string,
+	allowedNames, requiredCapabilities []string,
+) (ResourceContent, error) {
+	if r == nil || r.pool == nil {
+		return ResourceContent{}, ErrSkillNotFound
+	}
+	if !projectIDPattern.MatchString(projectID) || skillName == "" ||
+		!containsString(allowedNames, skillName) || len(requiredCapabilities) == 0 {
+		return ResourceContent{}, ErrSkillInvalid
+	}
+	cleaned, err := cleanSkillArchivePath(relativePath, r.limits.MaxSkillPathDepth)
+	if err != nil || cleaned != relativePath {
+		return ResourceContent{}, ErrSkillInvalid
+	}
+	var item ResourceContent
+	err = r.pool.QueryRow(ctx, \`
+		SELECT skill.name,bound_version.version,file.relative_path,
+		       file.resource_type,file.media_type,file.size_bytes,file.content_hash,file.content
+		FROM project_skill_bindings binding
+		JOIN skills skill ON skill.id=binding.skill_id
+		JOIN skill_versions bound_version
+		  ON bound_version.id=binding.skill_version_id
+		 AND bound_version.skill_id=skill.id
+		JOIN skill_version_files file ON file.skill_version_id=bound_version.id
+		JOIN skill_versions current_version
+		  ON current_version.id=skill.current_version_id
+		 AND current_version.skill_id=skill.id
+		WHERE binding.project_id=$1
+		  AND binding.enabled=TRUE
+		  AND skill.source_type='USER_GLOBAL'
+		  AND skill.status='ACTIVE'
+		  AND skill.name=$2
+		  AND upper(skill.domain) IN (upper($3),'GENERAL')
+		  AND bound_version.validator_status='VALID'
+		  AND current_version.validator_status='VALID'
+		  AND bound_version.manifest->>'capability'=ANY($4::text[])
+		  AND file.relative_path=$5
+	\`, projectID, skillName, domain, requiredCapabilities, cleaned).Scan(
+		&item.SkillName, &item.SkillVersion, &item.RelativePath,
+		&item.ResourceType, &item.MediaType, &item.SizeBytes, &item.ContentHash, &item.Content,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ResourceContent{}, ErrSkillNotFound
+	}
+	if err != nil {
+		return ResourceContent{}, fmt.Errorf("read project-bound Skill resource: %w", err)
+	}
+	return item, nil
+}
 
 // LoadForProjectAgent enforces project-level opt-in for user-managed Skills.
 // Source-controlled built-in Skills remain controlled by the Agent Profile
