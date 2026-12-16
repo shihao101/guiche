@@ -81,6 +81,41 @@ func cancelRuntimeAgentTasksInTx(
 		return fmt.Errorf("cancel remaining Runtime Tasks: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
+		UPDATE agent_delegations AS delegation
+		SET status='CANCELLED',
+		    result_summary=jsonb_build_object(
+		        'status','CANCELLED',
+		        'summary','Runtime Run failed; remaining delegated work was cancelled.',
+		        'evidence_ids',COALESCE((
+		            SELECT jsonb_agg(child_evidence.id)
+		            FROM (
+		                SELECT evidence_record.id::text AS id
+		                FROM evidence evidence_record
+		                WHERE evidence_record.project_id=delegation.project_id
+		                  AND evidence_record.task_id=delegation.child_task_id
+		                ORDER BY evidence_record.collected_at,evidence_record.id
+		                LIMIT 100
+		            ) child_evidence
+		        ),'[]'::jsonb)
+		    ),
+		    error_code='RUNTIME_RUN_ABORTED',
+		    error_summary='Runtime Run failed; remaining delegated work was cancelled.',
+		    completed_at=NOW(),reserved_budget='{}'::jsonb
+		WHERE delegation.runtime_run_id=$1 AND delegation.project_id=$2
+		  AND delegation.status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
+	`, runID, projectID); err != nil {
+		return fmt.Errorf("cancel active Agent delegations after Runtime failure: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE agent_messages
+		SET status='EXPIRED',lease_owner=NULL,lease_until=NULL,
+		    last_error_code='RUNTIME_RUN_ABORTED',
+		    last_error_summary='Runtime Run failed; remaining Agent messages were expired.'
+		WHERE runtime_run_id=$1 AND project_id=$2 AND status IN ('PENDING','PROCESSING')
+	`, runID, projectID); err != nil {
+		return fmt.Errorf("expire Agent messages after Runtime failure: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
 		DELETE FROM task_leases
 		WHERE task_id IN (
 			SELECT id FROM tasks WHERE runtime_run_id = $1 AND project_id = $2

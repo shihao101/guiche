@@ -1534,6 +1534,41 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if err != nil || retryLease1 == nil || retryLease1.TaskID != secondRunTasks[0].ID {
 		t.Fatalf("claim first retry-policy Agent attempt: lease=%+v expected_task=%s error=%v", retryLease1, secondRunTasks[0].ID, err)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE task_budgets SET max_concurrency=2 WHERE task_id=$1 AND project_id=$2", retryLease1.TaskID, createdProject.ID); err != nil {
+		t.Fatalf("allow one bounded retry-test specialist: %v", err)
+	}
+	retryDelegation, err := repository.ProposeAgentDelegation(ctx, AgentDelegationProposal{
+		ProjectID: createdProject.ID, RuntimeRunID: secondRun.ID,
+		ParentAgentRunID: retryLease1.AgentRunID, ParentTaskID: retryLease1.TaskID,
+		ChildRole: childRole, Objective: "Preserve a retry-test specialist handoff until the parent Runtime Run is aborted.",
+		RequiredCapabilities: []string{agentContext.AgentAllowedCapabilities[0]},
+		TargetRefs: append([]string(nil), agentContext.Task.TargetRefs...),
+		ContextReferences: []map[string]any{},
+		ExpectedOutput: map[string]any{"schema":"agent_result_v1"},
+		ProposedBudget: map[string]int64{
+			"max_duration_seconds": 1, "max_iterations": 1, "max_tool_calls": 1,
+			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 1024,
+		},
+		CompletionCriteria: []string{"Return an evidence-linked specialist result."},
+	})
+	if err != nil { t.Fatalf("propose retry-test child delegation: %v", err) }
+	retryDelegation, err = repository.AcceptAgentDelegation(ctx, createdProject.ID, secondRun.ID, retryDelegation.ID)
+	if err != nil { t.Fatalf("accept retry-test child delegation: %v", err) }
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW()+INTERVAL '1 hour' WHERE id=$1", retryDelegation.ChildTaskID); err != nil {
+		t.Fatalf("keep retry-test child unclaimed until parent Runtime failure: %v", err)
+	}
+	retryPartialEvidenceID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO evidence (
+			id,project_id,engagement_id,task_id,source_type,source_ref,title,summary,
+			file_key,content_hash,content_type,size_bytes,redaction_state,integrity_state,collected_at
+		) VALUES ($1,$2,NULL,$3,'AGENT_TOOL','retry-partial','Retry partial evidence',
+		          'Evidence collected before parent Runtime abort.','integration/retry-partial-evidence',
+		          repeat('b',64),'application/json',32,'NOT_REQUIRED','VALID',NOW())
+	`, retryPartialEvidenceID, createdProject.ID, retryDelegation.ChildTaskID); err != nil {
+		t.Fatalf("persist retry-test child partial Evidence: %v", err)
+	}
 	if err := repository.FailTask(ctx, *retryLease1, "AGENT_MODEL_UNAVAILABLE", "temporary model provider connection failure"); err != nil {
 		t.Fatalf("schedule retry after transient model selection failure: %v", err)
 	}
@@ -1569,6 +1604,23 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	}
 	if runState, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, secondRun.ID); err != nil || runState.Status != RunFailed {
 		t.Fatalf("exhausted retry policy did not terminate Runtime Run: run=%+v error=%v",runState,err)
+	}
+	var retryDelegationStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM agent_delegations WHERE id=$1", retryDelegation.ID).Scan(&retryDelegationStatus); err != nil {
+		t.Fatalf("read delegated child after parent Runtime abort: %v", err)
+	}
+	if retryDelegationStatus != "CANCELLED" {
+		t.Fatalf("delegation status after parent Runtime abort = %s, want CANCELLED", retryDelegationStatus)
+	}
+	var retryPartialEvidencePreserved bool
+	if err := pool.QueryRow(ctx, `
+		SELECT COALESCE(result_summary->'evidence_ids','[]'::jsonb) @> jsonb_build_array($2::text)
+		FROM agent_delegations WHERE id=$1
+	`, retryDelegation.ID, retryPartialEvidenceID).Scan(&retryPartialEvidencePreserved); err != nil {
+		t.Fatalf("read partial Evidence from aborted Runtime delegation: %v", err)
+	}
+	if !retryPartialEvidencePreserved {
+		t.Fatal("parent Runtime abort lost partial Evidence from its cancelled specialist")
 	}
 	var retryEvents int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM activity_events WHERE project_id=$1 AND event_type='AGENT_TASK_RETRY_SCHEDULED'", createdProject.ID).Scan(&retryEvents); err != nil { t.Fatal(err) }
