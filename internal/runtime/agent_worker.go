@@ -882,6 +882,9 @@ type taskModelBudgetReserver interface {
 type modelBudgetReservation struct {
 	CallID string
 	TokenID string
+	TokenIdempotencyKey string
+	RuntimeRunID string
+	ProjectID string
 	MaxTokens int64
 }
 
@@ -906,7 +909,11 @@ func (w *AgentTaskWorker) reserveModelBudget(ctx context.Context, lease TaskLeas
 			return modelBudgetReservation{}, err
 		}
 	}
-	return modelBudgetReservation{CallID: call.ID, TokenID: token.ID, MaxTokens: tokens}, nil
+	return modelBudgetReservation{
+		CallID: call.ID, TokenID: token.ID,
+		TokenIdempotencyKey: "agent:" + lease.AgentRunID + ":" + phase + ":tokens",
+		RuntimeRunID: lease.RuntimeRunID, ProjectID: lease.ProjectID, MaxTokens: tokens,
+	}, nil
 }
 
 func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation modelBudgetReservation, response ModelResponse) error {
@@ -924,7 +931,15 @@ func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation mod
 		return ErrBudgetExhausted
 	}
 	if reservation.TokenID == "" {
-		return nil
+		if actual == 0 {
+			return nil
+		}
+		token, err := w.repository.ReserveBudget(ctx, reservation.RuntimeRunID, reservation.ProjectID,
+			"MODEL_TOKENS", actual, reservation.TokenIdempotencyKey)
+		if err != nil {
+			return fmt.Errorf("record unbounded Agent model token usage: %w", err)
+		}
+		return w.repository.CommitBudget(ctx, token.ID, actual)
 	}
 	return w.repository.CommitBudget(ctx, reservation.TokenID, actual)
 }
