@@ -72,9 +72,7 @@ func (s *Service) Search(ctx context.Context, input SearchInput) ([]Snippet, err
 	); err != nil {
 		return nil, ErrForbidden
 	}
-	if input.Limit <= 0 || input.Limit > 20 {
-		input.Limit = 8
-	}
+	if input.Limit < 0 { return nil, ErrInvalidInput }
 	items, err := s.repository.Search(ctx, input)
 	if err != nil {
 		return nil, err
