@@ -18,10 +18,6 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 	if userID == "" || projectID == "" || runID == "" || reason == "" || len(reason) > 1200 {
 		return RuntimeRun{}, ErrPlanInvalid
 	}
-	if _, err := r.GetRun(ctx, userID, projectID, runID); err != nil {
-		return RuntimeRun{}, err
-	}
-
 	auditID, err := identity.NewUUID()
 	if err != nil {
 		return RuntimeRun{}, err
@@ -34,11 +30,31 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 
 	var engagementID, status string
 	if err := tx.QueryRow(ctx, `
-		SELECT engagement_id::text,status
-		FROM runtime_runs
-		WHERE id=$1 AND project_id=$2
-		FOR UPDATE
-	`, runID, projectID).Scan(&engagementID, &status); err != nil {
+		SELECT run.engagement_id::text,run.status
+		FROM runtime_runs run
+		JOIN projects project ON project.id=run.project_id
+		WHERE run.id=$1 AND run.project_id=$2
+		  AND (
+			run.owner_user_id=$3
+			OR EXISTS (
+				SELECT 1 FROM workspace_members member
+				JOIN role_permissions mapping ON mapping.role_id=member.role_id
+				JOIN permissions permission ON permission.id=mapping.permission_id
+				WHERE member.workspace_id=project.workspace_id
+				  AND member.user_id=$3 AND member.status='ACTIVE'
+				  AND permission.permission_key='assessment.execute'
+			)
+			OR EXISTS (
+				SELECT 1 FROM project_members member
+				JOIN role_permissions mapping ON mapping.role_id=member.role_id
+				JOIN permissions permission ON permission.id=mapping.permission_id
+				WHERE member.project_id=run.project_id
+				  AND member.user_id=$3 AND member.status='ACTIVE'
+				  AND permission.permission_key='assessment.execute'
+			)
+		  )
+		FOR UPDATE OF run
+	`, runID, projectID, userID).Scan(&engagementID, &status); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return RuntimeRun{}, ErrRunNotFound
 		}
@@ -88,6 +104,27 @@ func (r *PostgresRepository) CancelRun(ctx context.Context, userID, projectID, r
 	if err := tx.Commit(ctx); err != nil {
 		return RuntimeRun{}, fmt.Errorf("commit Runtime Run cancellation: %w", err)
 	}
-	return r.GetRun(ctx, userID, projectID, runID)
+	return scanRuntimeRun(r.pool.QueryRow(ctx, runtimeRunSelect+`
+		WHERE rr.id=$1 AND rr.project_id=$2
+		  AND (
+			rr.owner_user_id=$3
+			OR EXISTS (
+				SELECT 1 FROM workspace_members member
+				JOIN role_permissions mapping ON mapping.role_id=member.role_id
+				JOIN permissions permission ON permission.id=mapping.permission_id
+				WHERE member.workspace_id=p.workspace_id
+				  AND member.user_id=$3 AND member.status='ACTIVE'
+				  AND permission.permission_key='assessment.execute'
+			)
+			OR EXISTS (
+				SELECT 1 FROM project_members member
+				JOIN role_permissions mapping ON mapping.role_id=member.role_id
+				JOIN permissions permission ON permission.id=mapping.permission_id
+				WHERE member.project_id=rr.project_id
+				  AND member.user_id=$3 AND member.status='ACTIVE'
+				  AND permission.permission_key='assessment.execute'
+			)
+		  )
+	`, runID, projectID, userID))
 }
 
