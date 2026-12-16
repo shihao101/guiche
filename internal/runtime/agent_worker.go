@@ -459,6 +459,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		return resumeDelegationWaitErr
 	}
 
+	stopMessageLeaseRenewal := func() {}
+	defer func() { stopMessageLeaseRenewal() }()
 	for decisionRound := startDecisionRound; decisionRound <= maxIterations || (postDelegationReviewRequired && decisionRound == maxIterations+1); decisionRound++ {
 		if collaboration, ok := w.repository.(agentDelegationRuntimeRepository); ok {
 			related, relatedErr := collaboration.ListRelatedAgentRuns(ctx, taskContext.Run.ProjectID, taskContext.Run.ID, lease.AgentRunID)
@@ -469,6 +471,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				taskContext.InboxMessages = nil
 			} else {
 				taskContext.InboxMessages = inbox
+				stopMessageLeaseRenewal()
+				stopMessageLeaseRenewal = w.startAgentMessageLeaseRenewal(ctx, lease, taskContext, inbox)
 			}
 		}
 		planRequestID, err := identity.NewUUID()
@@ -528,6 +532,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				iterationLimitReached = false
 			}
 			blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
+			stopMessageLeaseRenewal()
+			stopMessageLeaseRenewal = func() {}
 			break
 		}
 		blocked = appendUnique(blocked, w.sendAgentMessages(ctx, lease, taskContext, plan.MessagesToSend)...)
@@ -540,6 +546,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			// round is interrupted before this point, the inbox lease can expire
 			// and the message can be delivered again instead of being lost.
 			blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
+			stopMessageLeaseRenewal()
+			stopMessageLeaseRenewal = func() {}
 			break
 		}
 		if decisionRound == maxIterations && (len(plan.CapabilityCalls) > 0 || len(delegationIDs) > 0) {
@@ -643,6 +651,9 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		if len(delegationIDs) > 0 {
 			waitErr := w.waitForAgentDelegations(ctx, lease, taskContext, delegationIDs, &toolResults, &blocked)
 			if waitErr != nil {
+				w.nackAgentMessages(context.Background(), lease, taskContext, taskContext.InboxMessages, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
+				stopMessageLeaseRenewal()
+				stopMessageLeaseRenewal = func() {}
 				if ctx.Err() != nil {
 					_ = w.repository.FailTask(context.Background(), lease, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
 					return waitErr
@@ -674,6 +685,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		// Do not ACK incoming collaboration messages until capability execution
 		// and delegated-result collection for this decision round have finished.
 		blocked = appendUnique(blocked, w.acknowledgeAgentMessages(ctx, lease, taskContext, taskContext.InboxMessages)...)
+		stopMessageLeaseRenewal()
+		stopMessageLeaseRenewal = func() {}
 	}
 
 	if toolCallCount == 0 && !hasUsableAgentDelegationResults(toolResults) {

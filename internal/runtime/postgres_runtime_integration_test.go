@@ -933,10 +933,18 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil { t.Fatalf("send redelivery test message: %v", err) }
 	firstDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
 	if err != nil || len(firstDelivery) != 1 || firstDelivery[0].LeaseGeneration != 1 { t.Fatalf("first message delivery: %+v error=%v", firstDelivery, err) }
+	if err := repository.ExtendAgentMessageLease(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID,
+		redeliveryMessage.ID, secondAgentLease.WorkerID, firstDelivery[0].LeaseGeneration); err != nil {
+		t.Fatalf("extend active Agent message lease: %v", err)
+	}
 	if _, err := pool.Exec(ctx, "UPDATE agent_messages SET lease_until=NOW()-INTERVAL '1 second' WHERE id=$1", redeliveryMessage.ID); err != nil { t.Fatal(err) }
 	secondDelivery, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID, secondAgentLease.WorkerID, 10)
 	if err != nil || len(secondDelivery) != 1 || secondDelivery[0].LeaseGeneration != 2 || secondDelivery[0].Attempts != 2 {
 		t.Fatalf("expired Agent message was not safely redelivered: %+v error=%v", secondDelivery, err)
+	}
+	if err := repository.ExtendAgentMessageLease(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID,
+		redeliveryMessage.ID, secondAgentLease.WorkerID, firstDelivery[0].LeaseGeneration); !errors.Is(err, ErrAgentMessageUnavailable) {
+		t.Fatalf("stale mailbox lease generation extension error=%v, want ErrAgentMessageUnavailable", err)
 	}
 	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, secondAgentLease.AgentRunID,
 		redeliveryMessage.ID, secondAgentLease.WorkerID, firstDelivery[0].LeaseGeneration); !errors.Is(err, ErrAgentMessageUnavailable) {

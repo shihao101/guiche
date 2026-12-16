@@ -24,6 +24,7 @@ type agentDelegationRuntimeRepository interface {
 	SendAgentMessage(context.Context, AgentMessageInput) (AgentMessage, error)
 	ReceiveAgentMessages(context.Context, string, string, string, string, int) ([]AgentMessage, error)
 	AcknowledgeAgentMessage(context.Context, string, string, string, string, string, int64) error
+	ExtendAgentMessageLease(context.Context, string, string, string, string, string, int64) error
 	NackAgentMessage(context.Context, string, string, string, string, string, int64, string, string) error
 }
 
@@ -242,6 +243,37 @@ func (w *AgentTaskWorker) receiveAgentMessages(ctx context.Context, lease TaskLe
 		}
 	}
 	return messages,nil
+}
+
+func (w *AgentTaskWorker) startAgentMessageLeaseRenewal(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage) context.CancelFunc {
+	if len(messages) == 0 {
+		return func() {}
+	}
+	renewalCtx, cancel := context.WithCancel(ctx)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewalCtx.Done():
+				return
+			case <-ticker.C:
+				repository, ok := w.repository.(agentDelegationRuntimeRepository)
+				if !ok {
+					return
+				}
+				for _, message := range messages {
+					if err := repository.ExtendAgentMessageLease(renewalCtx, task.Run.ProjectID, task.Run.ID,
+						message.ReceiverAgentRunID, message.ID, lease.WorkerID, message.LeaseGeneration); err != nil &&
+						!errors.Is(err, ErrAgentMessageUnavailable) && renewalCtx.Err() == nil {
+						w.logger.WarnContext(renewalCtx, "failed to renew Agent inbox message lease",
+							"message_id", message.ID, "error", err)
+					}
+				}
+			}
+		}
+	}()
+	return cancel
 }
 
 func (w *AgentTaskWorker) nackAgentMessages(ctx context.Context, lease TaskLease, task AgentTaskContext, messages []AgentMessage, code, summary string) {

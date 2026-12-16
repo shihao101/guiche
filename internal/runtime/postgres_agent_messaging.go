@@ -271,6 +271,31 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 	return items, nil
 }
 
+// ExtendAgentMessageLease renews a message lease while its receiver is still
+// processing the associated AI decision round. Owner and generation fence
+// stale workers from extending a newer delivery.
+func (r *PostgresRepository) ExtendAgentMessageLease(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID, workerID string, leaseGeneration int64) error {
+	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" ||
+		messageID == "" || workerID == "" || leaseGeneration <= 0 {
+		return ErrAgentCollaborationInvalid
+	}
+	command, err := r.pool.Exec(ctx, `
+		UPDATE agent_messages
+		SET lease_until=NOW()+INTERVAL '300 seconds'
+		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
+		  AND receiver_agent_run_id=$4 AND status='PROCESSING'
+		  AND lease_owner=$5 AND lease_generation=$6
+		  AND lease_until > NOW() AND expires_at > NOW()
+	`, messageID, projectID, runtimeRunID, receiverAgentRunID, workerID, leaseGeneration)
+	if err != nil {
+		return fmt.Errorf("extend Agent message lease: %w", err)
+	}
+	if command.RowsAffected() != 1 {
+		return ErrAgentMessageUnavailable
+	}
+	return nil
+}
+
 // NackAgentMessage releases a failed delivery with bounded exponential backoff.
 // Lease owner and generation fence stale workers from delaying a newer claim.
 func (r *PostgresRepository) NackAgentMessage(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, messageID, workerID string, leaseGeneration int64, errorCode, errorSummary string) error {
