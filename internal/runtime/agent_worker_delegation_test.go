@@ -328,3 +328,12 @@ func TestExpandAgentDelegationTreeHonorsConfiguredDepth(t *testing.T) {
 		t.Fatalf("delegation tree = %v, want configured depth-one tree", got)
 	}
 }
+
+func TestAgentDecisionAndToolLimitsRespectExplicitZeroBudgets(t *testing.T) {
+	if got := agentDecisionRoundLimit(map[string]int64{"max_iterations": 0}); got != 0 {
+		t.Fatalf("decision-round limit = %d, want zero", got)
+	}
+	if got := agentToolCallLimit(map[string]int64{"max_tool_calls": 0}); got != 0 {
+		t.Fatalf("tool-call limit = %d, want zero", got)
+	}
+}
