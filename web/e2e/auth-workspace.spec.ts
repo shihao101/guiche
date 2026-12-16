@@ -389,7 +389,8 @@ test("Project Memory relationships require an explanation and retain removal his
   await expect(page.getByRole("heading",{name:"分层记忆管理"})).toBeVisible();
 
   await page.locator("#memory-project-id").selectOption(projectID);
-  await page.getByRole("button",{name:/读取记忆/}).click();
+  // Project changes trigger the Memory read automatically; wait for the
+  // selected project's records rather than clicking a removed manual-load action.
   await expect(page.getByText("Session ownership")).toBeVisible();
   await page.getByLabel("源记忆").selectOption("50000000-0000-4000-8000-000000000001");
   await page.getByLabel("目标记忆").selectOption("50000000-0000-4000-8000-000000000002");
