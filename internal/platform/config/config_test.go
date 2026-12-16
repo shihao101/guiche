@@ -121,3 +121,21 @@ func TestLoadFromLookupAllowsRuntimeBudgetOverrides(t *testing.T) {
 		t.Fatalf("Runtime budget overrides not applied: %#v", cfg.RuntimeBudgetDefaults)
 	}
 }
+
+func TestLoadFromLookupRejectsOutputTokenBudgetAboveReservation(t *testing.T) {
+	t.Parallel()
+	_, err := LoadFromLookup(mapLookup(map[string]string{
+		"GQ_AGENT_MAX_MODEL_TOKENS_PER_CALL": "1000",
+		"GQ_AGENT_MAX_PLAN_OUTPUT_TOKENS": "2000",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "per-phase output token budgets") {
+		t.Fatalf("expected Agent output-token consistency error, got %v", err)
+	}
+	_, err = LoadFromLookup(mapLookup(map[string]string{
+		"GQ_RUNTIME_PLANNING_MODEL_TOKENS_PER_CALL": "1000",
+		"GQ_RUNTIME_PLANNING_OUTPUT_TOKENS": "2000",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "GQ_RUNTIME_PLANNING_OUTPUT_TOKENS") {
+		t.Fatalf("expected Planner output-token consistency error, got %v", err)
+	}
+}
