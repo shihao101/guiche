@@ -221,7 +221,7 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 		return fmt.Errorf("%w: completion criteria: %v", ErrAgentCollaborationInvalid, err)
 	}
 	for key, value := range input.ProposedBudget {
-		if !isAgentBudgetKey(key) || value < 0 {
+		if !isAgentDelegationBudgetKey(key) || value < 0 {
 			return fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
 		}
 	}
@@ -237,7 +237,7 @@ var agentDelegationBudgetKeys = []string{
 	"max_memory_bytes", "max_disk_bytes",
 }
 
-func isAgentBudgetKey(key string) bool {
+func isAgentDelegationBudgetKey(key string) bool {
 	for _, supported := range agentDelegationBudgetKeys {
 		if key == supported {
 			return true
@@ -252,7 +252,7 @@ func isAgentBudgetKey(key string) bool {
 func normalizeAgentDelegationBudget(requested, parentMaximum, remaining map[string]int64) (map[string]int64, error) {
 	normalized := make(map[string]int64, len(agentDelegationBudgetKeys))
 	for key, value := range requested {
-		if !isAgentBudgetKey(key) || value < 0 {
+		if !isAgentDelegationBudgetKey(key) || value < 0 {
 			return nil, fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
 		}
 	}
