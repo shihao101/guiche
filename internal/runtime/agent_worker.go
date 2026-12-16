@@ -359,21 +359,21 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 	}
 	maxIterations := agentDecisionRoundLimit(taskContext.ExecutionLimits)
 	maxToolCalls := agentToolCallLimit(taskContext.ExecutionLimits)
-	toolResults := make([]agentToolResult, 0, maxToolCalls+12)
+	toolResults := make([]agentToolResult, 0)
 	toolCallCount := 0
-	pendingDelegationIDs := make([]string, 0, 12)
-	toolRunIDs := make([]string, 0, maxToolCalls)
+	pendingDelegationIDs := make([]string, 0)
+	toolRunIDs := make([]string, 0)
 	evidenceByID := make(map[string]evidence.Record, len(evidenceItems))
 	for _, item := range evidenceItems {
 		evidenceByID[item.ID] = item
 	}
 	newEvidenceIDs := make([]string, 0)
-	modelInvocationIDs := make([]string, 0, maxIterations+2)
+	modelInvocationIDs := make([]string, 0)
 	blocked := make([]string, 0)
 	if knowledgeWarning != "" {
 		blocked = append(blocked, knowledgeWarning)
 	}
-	executedCalls := make(map[string]struct{}, maxToolCalls)
+	executedCalls := make(map[string]struct{})
 	iterationLimitReached := false
 	postDelegationReviewRequired := false
 	startDecisionRound := 1
