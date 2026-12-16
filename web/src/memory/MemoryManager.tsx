@@ -453,7 +453,7 @@ export function MemoryManager() {
         ? <div className="timeline-panel"><div className="empty-state"><strong>正在读取 Memory 记录</strong></div></div>
         : visibleRecords.length === 0
           ? <div className="timeline-panel"><div className="empty-state"><strong>尚无已审核 Memory 记录</strong><p>候选记忆通过人工审核后会在这里显示。</p></div></div>
-          : <div className="capability-card-list">
+          : <div className="capability-card-list memory-record-list">
             {visibleRecords.map(item => (
               <article className="capability-card" key={item.id}>
                 <div className="capability-card-heading">
