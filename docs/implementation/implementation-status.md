@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：59441d20d94b8c0662a9dadc44da72f5916aceef
-最近一次 Actions 状态：Run #2263 对应上述 HEAD，当前为 pending；Run #2259 的 PostgreSQL Job 曾因动态 Agent 集成测试仍期待模型自设预算而失败，该断言已改为验证零值不限；Run #2259 的 Web E2E 仍在执行，尚未取得结论。历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。
+最近一次状态记录前分支 HEAD：d967762bd50ec521c0466b76ca7c4aefe41e6027
+最近一次 Actions 状态：Run #2267 对应上述 HEAD，当前为 pending；Run #2259 的 E2E 日志确认 Tool Gateway 曾把零值工具预算误判为 BUDGET_EXHAUSTED，已修复 Task 与 Run 两层预留/提交 SQL，并扩展 PostgreSQL 集成场景显式验证零值 TOOL_CALLS 不限。历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
@@ -420,3 +420,5 @@
 - E2E Mock 进一步覆盖工具调用被阻断后的动态处理：Agent 不会无限重复同一阻断调用，而是把阻断原因和已有 Evidence 交给父 Agent，允许父 Agent重新规划；测试日志记录 Profile、决策轮次、能力调用结果与 Evidence 引用。
 
 - E2E Mock 对阻断结果采用有界响应：子 Agent 将阻断原因和已有 Evidence 引用回传父 Agent，不重复执行同一阻断调用；Evidence Analyst 可在无新 Tool Evidence 时审查已有 Evidence，但不会凭空生成 Evidence 引用。结构化消息保持 `agent_message_v1` 契约。
+
+- Tool Gateway 预算语义已同步：`task_budgets.max_tool_calls=0`、`runtime_budget_counters.TOOL_CALLS.max_amount=0` 均表示不限；预留与提交阶段都允许零值不限，显式正数上限仍由数据库原子条件执行。PostgreSQL Runtime 集成场景现在将 Tool Calls 与 Agent Concurrency 同时恢复为零值不限，并要求 `api.schema_review` Tool Run 成功完成。
