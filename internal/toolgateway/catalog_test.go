@@ -31,6 +31,33 @@ func TestBuildAgentGuidanceKeepsAIInControl(t *testing.T) {
 	}
 }
 
+func TestCapabilityExecutionModeDoesNotOverstateStaticDomains(t *testing.T) {
+	for _, key := range []string{
+		"api.schema_review",
+		"cloud.configuration_review",
+		"mobile.app_structure_review",
+		"mini_program.surface_review",
+		"llm.application_surface_review",
+	} {
+		if got := capabilityExecutionMode(key); got != "STATIC_EVIDENCE_REVIEW" {
+			t.Errorf("capabilityExecutionMode(%q) = %q", key, got)
+		}
+	}
+	if got := capabilityExecutionMode("unknown.domain.capability"); got != "UNSPECIFIED" {
+		t.Errorf("unknown capability mode = %q, want UNSPECIFIED", got)
+	}
+}
+
+func TestStaticDomainGuidanceDisclosesNoLiveTargetContact(t *testing.T) {
+	item := CapabilityCatalogItem{CapabilityKey: "cloud.configuration_review", Enabled: true, ToolKey: "builtin.cloud.configuration_review", HandlerAvailable: true, ExecutionMode: "STATIC_EVIDENCE_REVIEW"}
+	guidance := buildAgentGuidance(item)
+	for _, expected := range []string{"does not contact a live target", "cloud control plane", "do not report runtime testing as performed"} {
+		if !strings.Contains(guidance, expected) {
+			t.Errorf("guidance %q does not contain %q", guidance, expected)
+		}
+	}
+}
+
 func TestBuildAgentGuidanceMarksUnavailableImplementations(t *testing.T) {
 	tests := []struct {
 		name string
