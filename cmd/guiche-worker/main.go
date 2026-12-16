@@ -201,8 +201,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	evidenceLimit, err := envInt("GQ_AGENT_MAX_EVIDENCE_PER_ENGAGEMENT", 0)
+	if err != nil || evidenceLimit < 0 { return errors.New("GQ_AGENT_MAX_EVIDENCE_PER_ENGAGEMENT must be non-negative; zero means unlimited") }
 	agentWorker, err := runtime.NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, runtime.AgentTaskWorkerConfig{
-		WorkerID: workerID + "-agents", LeaseSeconds: agentLease, PollInterval: agentPoll, Logger: logger,
+		WorkerID: workerID + "-agents", LeaseSeconds: agentLease, EvidenceLimit: evidenceLimit, PollInterval: agentPoll, Logger: logger,
 	})
 	if err != nil {
 		return err
