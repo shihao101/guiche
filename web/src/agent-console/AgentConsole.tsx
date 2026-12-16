@@ -14,7 +14,7 @@ import type {
 import "./agent-console.css";
 
 const activeTurnStatuses = new Set([
-  "RECEIVED", "UNDERSTANDING", "PLANNING", "WAITING_FOR_APPROVAL",
+  "RECEIVED", "UNDERSTANDING", "PLANNING", "QUEUED", "WAITING_FOR_APPROVAL",
   "DISPATCHING", "RUNNING", "PAUSED", "WAITING_FOR_USER", "CANCELLING",
 ]);
 
