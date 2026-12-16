@@ -76,7 +76,7 @@ func (r *PostgresRepository) ReserveBudget(
 		  AND counter.runtime_run_id = run.id
 		  AND counter.project_id = run.project_id
 		  AND run.status IN ('INITIALIZING', 'PLANNING', 'RUNNING')
-		  AND counter.used_amount + counter.reserved_amount + $4 <= counter.max_amount
+		  AND (counter.max_amount = 0 OR counter.used_amount + counter.reserved_amount + $4 <= counter.max_amount)
 		RETURNING counter.reserved_amount
 	`, runID, projectID, resourceType, amount).Scan(&reserved)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -149,7 +149,7 @@ func (r *PostgresRepository) CommitBudget(ctx context.Context, reservationID str
 		WHERE runtime_run_id = $1
 		  AND resource_type = $2
 		  AND reserved_amount >= $3
-		  AND used_amount + $4 <= max_amount
+		  AND (max_amount = 0 OR used_amount + $4 <= max_amount)
 	`, runID, resourceType, reservedAmount, actualAmount)
 	if err != nil {
 		return fmt.Errorf("settle runtime budget counter: %w", err)
