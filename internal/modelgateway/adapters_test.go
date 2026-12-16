@@ -169,7 +169,11 @@ func TestGenerateRequestRejectsUnsupportedRolesAndInvalidBudgets(t *testing.T) {
 	}
 	request = testRequest("provider", "model")
 	request.MaxOutputTokens = 200000
+	if err := validateGenerateRequest(request); err != nil {
+		t.Fatalf("large operator-selected output token budget should be accepted: %v", err)
+	}
+	request.MaxOutputTokens = -1
 	if err := validateGenerateRequest(request); err == nil {
-		t.Fatal("out-of-range output token budget must be rejected")
+		t.Fatal("negative output token budget must be rejected")
 	}
 }
