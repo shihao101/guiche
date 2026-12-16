@@ -69,23 +69,25 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 	if input.DelegationID != "" {
 		var related bool
 		if err := tx.QueryRow(ctx, `
-			WITH RECURSIVE parent_lineage(id,depth) AS (
-				SELECT parent_agent_run_id,0 FROM agent_delegations
+			WITH RECURSIVE parent_lineage(id,path) AS (
+				SELECT parent_agent_run_id,ARRAY[parent_agent_run_id] FROM agent_delegations
 				WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
 				UNION ALL
-				SELECT resumed.id,parent_lineage.depth+1
+				SELECT resumed.id,parent_lineage.path || resumed.id
 				FROM agent_runs resumed
 				JOIN parent_lineage ON resumed.resumes_agent_run_id=parent_lineage.id
-				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3 AND parent_lineage.depth<8
+				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3
+				  AND NOT resumed.id=ANY(parent_lineage.path)
 			),
-			child_lineage(id,depth) AS (
-				SELECT child_agent_run_id,0 FROM agent_delegations
+			child_lineage(id,path) AS (
+				SELECT child_agent_run_id,ARRAY[child_agent_run_id] FROM agent_delegations
 				WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND child_agent_run_id IS NOT NULL
 				UNION ALL
-				SELECT resumed.id,child_lineage.depth+1
+				SELECT resumed.id,child_lineage.path || resumed.id
 				FROM agent_runs resumed
 				JOIN child_lineage ON resumed.resumes_agent_run_id=child_lineage.id
-				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3 AND child_lineage.depth<8
+				WHERE resumed.project_id=$2 AND resumed.runtime_run_id=$3
+				  AND NOT resumed.id=ANY(child_lineage.path)
 			)
 			SELECT EXISTS (
 				SELECT 1 FROM agent_delegations delegation
@@ -171,13 +173,14 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	if _, err := tx.Exec(ctx, `
-		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
-			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,path) AS (
+			SELECT id,resumes_agent_run_id,ARRAY[id] FROM agent_runs
 			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.path || previous.id
 			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2
+			  AND NOT previous.id=ANY(lineage.path)
 		)
 		UPDATE agent_messages SET status='EXPIRED',lease_owner=NULL,lease_until=NULL
 		WHERE project_id=$1 AND runtime_run_id=$2
@@ -188,13 +191,14 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 	}
 
 	rows, err := tx.Query(ctx, `
-		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
-			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,path) AS (
+			SELECT id,resumes_agent_run_id,ARRAY[id] FROM agent_runs
 			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.path || previous.id
 			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2
+			  AND NOT previous.id=ANY(lineage.path)
 		)
 		SELECT id::text,project_id::text,runtime_run_id::text,
 		       sender_agent_run_id::text,receiver_agent_run_id::text,
@@ -256,13 +260,14 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		item.LeaseExpiresAt = leaseExpiresAt.UTC().Format(time.RFC3339Nano)
 	}
 	if _, err := tx.Exec(ctx, `
-		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
-			SELECT id,resumes_agent_run_id,0 FROM agent_runs
+		WITH RECURSIVE lineage(id,resumes_agent_run_id,path) AS (
+			SELECT id,resumes_agent_run_id,ARRAY[id] FROM agent_runs
 			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
 			UNION ALL
-			SELECT previous.id,previous.resumes_agent_run_id,lineage.depth+1
+			SELECT previous.id,previous.resumes_agent_run_id,lineage.path || previous.id
 			FROM agent_runs previous JOIN lineage ON previous.id=lineage.resumes_agent_run_id
-			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND lineage.depth<8
+			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2
+			  AND NOT previous.id=ANY(lineage.path)
 		)
 		UPDATE agent_messages SET status='FAILED',lease_owner=NULL,lease_until=NULL,
 			last_error_code='DELIVERY_ATTEMPTS_EXHAUSTED',
