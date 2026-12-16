@@ -430,4 +430,41 @@ func assertWebSafeEndpointProbeRegistration(t *testing.T, ctx context.Context, p
 			tcpCapabilityEnabled, portsParameterEnabled, outputContractEnabled, tcpMaxDuration, tcpMaxOutput, tcpMappingEnabled)
 	}
 
+	var llmCapabilityEnabled, llmMethodSchemaEnabled, llmOutputContractEnabled, llmMappingEnabled, llmProfileCapability, llmProfileSkill bool
+	var llmMaxDuration, llmMaxOutput int64
+	if err := pool.QueryRow(ctx, `
+		SELECT capability.enabled,
+		       capability.input_schema->'properties' ? 'method',
+		       capability.output_schema->'required' ? 'response',
+		       version.max_duration_seconds,
+		       version.max_output_bytes,
+		       EXISTS (
+		         SELECT 1 FROM capability_tools mapping
+		         WHERE mapping.capability_id=capability.id
+		           AND mapping.tool_version_id=version.id
+		       )
+		FROM capabilities capability
+		JOIN tools tool ON tool.tool_key='builtin.llm.safe_endpoint_probe'
+		JOIN tool_versions version ON version.tool_id=tool.id AND version.status='ACTIVE'
+		WHERE capability.capability_key='llm.safe_endpoint_probe'
+		ORDER BY version.created_at DESC
+		LIMIT 1
+	`).Scan(&llmCapabilityEnabled, &llmMethodSchemaEnabled, &llmOutputContractEnabled,
+		&llmMaxDuration, &llmMaxOutput, &llmMappingEnabled); err != nil {
+		t.Fatalf("read active LLM endpoint probe contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'llm.safe_endpoint_probe',
+		       allowed_skills ? 'llm-safe-endpoint-probe'
+		FROM agent_profiles WHERE name='LLM_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&llmProfileCapability, &llmProfileSkill); err != nil {
+		t.Fatalf("read LLM specialist endpoint probe binding: %v", err)
+	}
+	if !llmCapabilityEnabled || !llmMethodSchemaEnabled || !llmOutputContractEnabled ||
+		llmMaxDuration != 0 || llmMaxOutput != 0 || !llmMappingEnabled || !llmProfileCapability || !llmProfileSkill {
+		t.Fatalf("LLM endpoint probe registration incomplete: enabled=%v methods=%v output=%v duration=%d output_bytes=%d mapping=%v profile_capability=%v profile_skill=%v",
+			llmCapabilityEnabled, llmMethodSchemaEnabled, llmOutputContractEnabled, llmMaxDuration, llmMaxOutput,
+			llmMappingEnabled, llmProfileCapability, llmProfileSkill)
+	}
+
 }
