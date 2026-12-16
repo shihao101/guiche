@@ -70,6 +70,25 @@ func (r *PostgresRepository) StartManualConsoleRun(
 		&conversationStatus, &sourceMessage,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// Another request with the same persisted human Turn may have won the
+		// row-lock race and committed its Runtime Run while this request waited.
+		// Re-read the durable association before treating the replay as lost.
+		var replayRunID, replayProjectID string
+		replayErr := tx.QueryRow(ctx, `
+			SELECT id::text, project_id::text
+			FROM runtime_runs
+			WHERE source_control_turn_id = $1
+			FOR UPDATE
+		`, input.ControlTurnID).Scan(&replayRunID, &replayProjectID)
+		if replayErr == nil {
+			if err := tx.Commit(ctx); err != nil {
+				return RuntimeRun{}, fmt.Errorf("commit concurrent Manual Console Run replay: %w", err)
+			}
+			return r.GetRun(ctx, userID, replayProjectID, replayRunID)
+		}
+		if !errors.Is(replayErr, pgx.ErrNoRows) {
+			return RuntimeRun{}, fmt.Errorf("recheck concurrent Manual Console Run creation: %w", replayErr)
+		}
 		return RuntimeRun{}, ErrAuthorizationLost
 	}
 	if err != nil {
