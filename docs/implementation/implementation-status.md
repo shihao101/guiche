@@ -450,3 +450,15 @@
 - API response capture continues to use the Tool Gateway's configured per-tool MaxOutputBytes; when the operator configures no output ceiling, the handler does not invent an additional fixed structural ceiling.
 - A future bounded-shape implementation must consume an explicit operator/runtime-configured metadata budget, with zero retaining the documented unlimited semantics, and must preserve the full-shape behavior when no such budget is configured.
 - The follow-up CI run after this correction remains pending.
+
+
+## 2026-12-16 追加研发：Project Memory 管理与生命周期
+
+- [x] 为项目工作台新增“记忆管理”：选择项目后读取 Project/Run/Task/Turn Memory 与候选记忆；服务端以 `project_id` 限定数据，Global Memory 不进入项目管理响应。
+- [x] 新增项目 Memory 查询及 Candidate 查询 API；读取记录和 Candidate 时向 `memory_access_logs` 写入用户 READ 审计。
+- [x] 新增候选记忆批准/拒绝 API：人工决策分别把记录状态转为 ACTIVE / INVALIDATED，追加不可变 `memory_versions` 版本并写入 UPDATE 审计；操作要求项目管理权限与 CSRF。
+- [x] 新增 Memory 版本历史 API 与 UI；读取历史版本也写 READ 审计。
+- [x] 新增 ACTIVE Memory 的 ARCHIVED / INVALIDATED 状态操作：必须填写原因；服务端在事务中锁定记录、更新状态和版本、追加版本快照，并写入 ARCHIVE / INVALIDATE 审计。
+- [x] 新增 Go 服务层权限/项目范围/读取审计测试；CI 专用 E2E Seed 在专用项目创建审批与拒绝两个真实 PostgreSQL Memory Candidate，浏览器验证项目隔离、CSRF 拒绝、批准、拒绝、版本历史与归档。
+- [ ] 最新提交 `db5b2e5` 的 GitHub Actions 正在排队；前一提交 `9b03df8` 的 Go 与 PostgreSQL 18 Job 已通过，Web E2E 暴露 Playwright `page.evaluate` 多参数调用错误，已改为传递单个对象参数，等待新 SHA 重新验证。
+- [ ] Memory 整体仍为 PARTIAL：全局/跨项目 Memory 管理、摘要与关系维护、冲突消解、有效期维护/自动过期、长期保留和自动整理/压缩、完整生命周期浏览器验收尚未全部实现。

@@ -889,3 +889,12 @@
 - [x] Planner 指令明确区分 delegation status 与 task_output_status，允许父 AI 在专家执行结束但输出 PARTIAL/BLOCKED 时继续判断补充工作。
 - [x] 新增单元测试验证 COMPLETED 委派仍保留 PARTIAL 子任务输出状态。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+
+
+## 2026-12-16 Memory 管理与生命周期后续
+
+- [x] Project Memory 浏览、候选审核、版本历史、归档/失效的 Go Service、PostgreSQL Repository、HTTP API 和 React 管理界面已接通。
+- [x] 项目读取权限与管理权限分别验证；READ/UPDATE/ARCHIVE/INVALIDATE 行为进入 Memory Access Log；候选判断不升级为 Finding 或 Evidence。
+- [x] 真实浏览器 E2E 已加入 PostgreSQL Seed Candidate，覆盖审批、拒绝、归档、版本历史与 CSRF 绕过拒绝。
+- [ ] 待当前 SHA Actions 验证；后续继续补 Memory summaries、relationships、冲突/重复记忆合并、TTL/失效和完整的历史版本管理。
+- [ ] Skill 管理继续补开放格式 ZIP 资源包导入、隔离检查、资源文件清单与按需加载；导入脚本不得自动执行。
