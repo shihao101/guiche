@@ -367,6 +367,10 @@ func (r *PostgresRepository) MarkTurnFailed(
 		  AND turn.conversation_id = conversation.id
 		  AND conversation.owner_user_id = $2
 		  AND turn.status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
+		  AND NOT EXISTS (
+		      SELECT 1 FROM runtime_runs run
+		      WHERE run.source_control_turn_id = turn.id
+		  )
 		RETURNING turn.conversation_id::text
 	`, turnID, ownerUserID).Scan(&conversationID)
 	if errors.Is(err, pgx.ErrNoRows) {
