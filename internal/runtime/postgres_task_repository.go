@@ -382,11 +382,11 @@ func reserveAgentBudgetsInTx(
 	} {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
-			VALUES ($1, $2, $3, 9223372036854775807)
+			VALUES ($1, $2, $3, 0)
 			ON CONFLICT DO NOTHING
 		`, runID, projectID, item.resource)
 		if err != nil {
-			return fmt.Errorf("initialize unbounded Agent %s counter: %w", item.resource, err)
+			return fmt.Errorf("initialize unlimited Agent %s counter: %w", item.resource, err)
 		}
 		id, err := identity.NewUUID()
 		if err != nil {
@@ -398,7 +398,7 @@ func reserveAgentBudgetsInTx(
 			    reserved_amount = CASE WHEN $3 = 'CONCURRENCY' THEN reserved_amount + 1 ELSE reserved_amount END,
 			    updated_at = NOW()
 			WHERE runtime_run_id = $1 AND project_id = $2 AND resource_type = $3
-			  AND used_amount + reserved_amount + 1 <= max_amount
+			  AND (max_amount = 0 OR used_amount + reserved_amount + 1 <= max_amount)
 		`, runID, projectID, item.resource)
 		if err != nil {
 			return fmt.Errorf("reserve Agent %s budget: %w", item.resource, err)
