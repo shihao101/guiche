@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface Capability {
   capability_key:string;name:string;description:string;version:string;effect_class:string;risk_class:string;
-  enabled:boolean;tool_key?:string;tool_name?:string;tool_category?:string;tool_version?:string;handler_available:boolean;
+  enabled:boolean;tool_key?:string;tool_name?:string;tool_category?:string;tool_version?:string;handler_available:boolean;execution_mode:string;agent_guidance:string;
 }
 interface Tool {
   id:string;tool_key:string;name:string;description:string;category:string;enabled:boolean;version_id?:string;
@@ -57,7 +57,7 @@ export function ToolCapabilityCatalog() {
   useEffect(()=>{void load();},[load]);
   const visible=useMemo(()=>{
     const query=filter.trim().toLowerCase();if(!query)return items;
-    return items.filter(item=>[item.capability_key,item.name,item.description,item.tool_key??"",item.tool_name??"",item.effect_class,item.risk_class].join(" ").toLowerCase().includes(query));
+    return items.filter(item=>[item.capability_key,item.name,item.description,item.tool_key??"",item.tool_name??"",item.effect_class,item.risk_class,item.execution_mode,item.agent_guidance].join(" ").toLowerCase().includes(query));
   },[items,filter]);
   const visibleTools=useMemo(()=>{
     const query=filter.trim().toLowerCase();if(!query)return tools;
@@ -187,6 +187,8 @@ export function ToolCapabilityCatalog() {
         <div className="capability-card-heading"><div><strong>{item.name}</strong><code>{item.capability_key}</code></div><span className={"worker-state "+(item.enabled?"worker-state-healthy":"worker-state-failed")}>{item.enabled?"已启用":"已禁用"}</span></div>
         <p>{item.description||"暂无描述"}</p><div className="capability-meta"><span>版本 <strong>{item.version}</strong></span><span>效果 <strong>{item.effect_class}</strong></span><span>风险 <strong>{item.risk_class}</strong></span></div>
         <div className="capability-tool-binding"><span>Tool 实现</span><strong>{item.tool_name||"未绑定可用 Tool Version"}</strong><small>{item.tool_key?item.tool_key+" · "+(item.tool_version??"版本未知"):"当前无活动映射"}</small><span className={"handler-state "+(item.handler_available?"handler-state-ready":"handler-state-unavailable")}>{item.handler_available?"当前 API Handler 已注册":"当前 API 实例无执行 Handler"}</span></div>
+        <div className="capability-tool-binding"><span>实际执行模式</span><strong>{item.execution_mode==="STATIC_EVIDENCE_REVIEW"?"静态 Evidence 审查":item.execution_mode==="LIVE_READ_ONLY"?"授权目标只读实测":item.execution_mode==="ACTIVE_VALIDATION"?"授权范围主动验证":"尚未声明"}</strong>{item.execution_mode==="STATIC_EVIDENCE_REVIEW"&&<small>只分析已上传或已关联的 Evidence，不访问实时目标。不能将其计为动态实战测试。</small>}</div>
+        <details className="capability-agent-guidance"><summary>查看 AI Agent 使用指导</summary><p>{item.agent_guidance||"当前能力尚未提供 Agent 使用指导。"}</p></details>
       </article>)}</div>}
     </section>
   );
