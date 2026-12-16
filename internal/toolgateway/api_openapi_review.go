@@ -159,22 +159,22 @@ func summarizeOpenAPIDocument(body []byte) (map[string]any, error) {
 			}
 			methodCounts[strings.ToUpper(method)]++
 			routeMethods = append(routeMethods, map[string]any{
-				"path": safeExcerpt(path, 512),
+				"path": safeExcerpt(path, 384),
 				"method": strings.ToUpper(method),
 				"operation_id_present": strings.TrimSpace(fmt.Sprint(operation["operationId"])) != "" && operation["operationId"] != nil,
-				"parameters_declared": len(asAnySlice(operation["parameters"])),
+				"parameters_declared": len(openAPIAsSlice(operation["parameters"])),
 				"request_body_declared": operation["requestBody"] != nil,
-				"responses_declared": len(asAnyMap(operation["responses"])),
+				"responses_declared": len(openAPIAsMap(operation["responses"])),
 			})
 			security, operationHasSecurity := operation["security"]
 			if operationHasSecurity {
-				if len(asAnySlice(security)) == 0 {
+				if len(openAPIAsSlice(security)) == 0 {
 					anonymousOperations++
 				} else {
 					securedOperations++
 				}
 			} else if globalSecurityPresent {
-				if len(asAnySlice(globalSecurity)) == 0 {
+				if len(openAPIAsSlice(globalSecurity)) == 0 {
 					anonymousOperations++
 				} else {
 					securedOperations++
@@ -194,20 +194,20 @@ func summarizeOpenAPIDocument(body []byte) (map[string]any, error) {
 		}
 		return fmt.Sprint(routeMethods[i]["method"]) < fmt.Sprint(routeMethods[j]["method"])
 	})
-	if len(routeMethods) > 500 {
-		routeMethods = routeMethods[:500]
+	if len(routeMethods) > 200 {
+		routeMethods = routeMethods[:200]
 	}
 	components, _ := document["components"].(map[string]any)
-	securitySchemes := asAnyMap(components["securitySchemes"])
+	securitySchemes := openAPIAsMap(components["securitySchemes"])
 	if len(securitySchemes) == 0 {
-		securitySchemes = asAnyMap(document["securityDefinitions"])
+		securitySchemes = openAPIAsMap(document["securityDefinitions"])
 	}
 	schemeNames := make([]string, 0, len(securitySchemes))
 	for name := range securitySchemes {
 		schemeNames = append(schemeNames, safeExcerpt(name, 128))
 	}
 	sort.Strings(schemeNames)
-	servers := asAnySlice(document["servers"])
+	servers := openAPIAsSlice(document["servers"])
 	return map[string]any{
 		"format": map[bool]string{true: "OPENAPI_3", false: "SWAGGER_2"}[openapiVersion != ""],
 		"version": openapiVersionOrSwagger(openapiVersion, swaggerVersion),
@@ -228,7 +228,7 @@ func summarizeOpenAPIDocument(body []byte) (map[string]any, error) {
 	}, nil
 }
 
-func asAnyMap(value any) map[string]any {
+func openAPIAsMap(value any) map[string]any {
 	result, _ := value.(map[string]any)
 	if result == nil {
 		return map[string]any{}
@@ -236,7 +236,7 @@ func asAnyMap(value any) map[string]any {
 	return result
 }
 
-func asAnySlice(value any) []any {
+func openAPIAsSlice(value any) []any {
 	result, _ := value.([]any)
 	return result
 }
