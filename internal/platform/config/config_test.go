@@ -87,3 +87,27 @@ func TestLoadFromLookupRejectsInvalidAgentBudget(t *testing.T) {
 		t.Fatalf("expected Agent budget validation error, got %v", err)
 	}
 }
+
+func TestLoadFromLookupAllowsRuntimeBudgetOverrides(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadFromLookup(mapLookup(map[string]string{
+		"GQ_RUNTIME_MAX_TOTAL_SECONDS": "28800",
+		"GQ_RUNTIME_MAX_MODEL_CALLS": "400",
+		"GQ_RUNTIME_MAX_MODEL_TOKENS": "800000",
+		"GQ_RUNTIME_MAX_TOOL_CALLS": "300",
+		"GQ_RUNTIME_MAX_AGENT_COUNT": "40",
+		"GQ_RUNTIME_MAX_AGENT_DEPTH": "5",
+		"GQ_RUNTIME_MAX_REPLAN_COUNT": "20",
+		"GQ_RUNTIME_MAX_RETRY_COUNT": "12",
+		"GQ_RUNTIME_MAX_CONCURRENCY": "10",
+		"GQ_RUNTIME_MAX_OUTPUT_BYTES": "104857600",
+	}))
+	if err != nil { t.Fatalf("LoadFromLookup() error = %v", err) }
+	if cfg.RuntimeBudgetDefaults["TOTAL_RUNTIME_SECONDS"] != 28800 ||
+		cfg.RuntimeBudgetDefaults["MODEL_CALLS"] != 400 ||
+		cfg.RuntimeBudgetDefaults["MODEL_TOKENS"] != 800000 ||
+		cfg.RuntimeBudgetDefaults["AGENT_DEPTH"] != 5 ||
+		cfg.RuntimeBudgetDefaults["OUTPUT_BYTES"] != 104857600 {
+		t.Fatalf("Runtime budget overrides not applied: %#v", cfg.RuntimeBudgetDefaults)
+	}
+}
