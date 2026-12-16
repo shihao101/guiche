@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -183,6 +184,50 @@ func (r *PostgresRepository) TransitionRun(
 			  AND lease_generation = $3
 		`, lease.Run.ID, lease.WorkerID, lease.Generation); err != nil {
 			return fmt.Errorf("release terminal runtime run lease: %w", err)
+		}
+	}
+	var sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(source_control_turn_id::text,'')
+		FROM runtime_runs
+		WHERE id=$1 AND project_id=$2
+	`, lease.Run.ID, lease.Run.ProjectID).Scan(&sourceControlTurnID); err != nil {
+		return fmt.Errorf("load Manual Console source for Runtime state transition: %w", err)
+	}
+	if sourceControlTurnID != "" {
+		if isTerminalRunStatus(next) {
+			finalStatus := "FAILED"
+			if next == RunSucceeded { finalStatus = "COMPLETED" }
+			if next == RunCancelled { finalStatus = "CANCELLED" }
+			summary := strings.TrimSpace(errorSummary)
+			if summary == "" {
+				summary = fmt.Sprintf("Runtime Run 已结束，最终状态：%s。", next)
+			}
+			if err := completeManualConsoleTurnInTx(ctx, tx, lease.Run.ID, lease.Run.ProjectID, finalStatus, summary); err != nil {
+				return fmt.Errorf("finalize Manual Console Turn after Runtime transition: %w", err)
+			}
+		} else {
+			turnStatus := controlTurnStatusForRunStatus(next)
+			if turnStatus != "" {
+				if _, err := tx.Exec(ctx, `
+					UPDATE control_turns
+					SET status=$2,completed_at=NULL
+					WHERE id=$1 AND project_id=$3
+					  AND status NOT IN ('COMPLETED','FAILED','CANCELLED')
+				`, sourceControlTurnID, turnStatus, lease.Run.ProjectID); err != nil {
+					return fmt.Errorf("synchronize Manual Console Turn Runtime status: %w", err)
+				}
+				if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+					"RUNTIME_RUN_STATUS_CHANGED", map[string]any{
+						"runtime_run_id": lease.Run.ID,
+						"from": current,
+						"to": next,
+						"turn_status": turnStatus,
+						"error_code": errorCode,
+					}); err != nil {
+					return fmt.Errorf("publish Runtime status transition to Agent Console: %w", err)
+				}
+			}
 		}
 	}
 	if err := appendRuntimeEvent(ctx, tx, lease.Run.ProjectID, lease.Run.EngagementID, "",
