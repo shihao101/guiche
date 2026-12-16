@@ -310,6 +310,13 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	if err != nil {
 		return Message{}, Turn{}, fmt.Errorf("create human-origin Control Turn: %w", err)
 	}
+	var conversationSequence int64
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
+		FROM control_turn_events WHERE conversation_id = $1
+	`, input.ConversationID).Scan(&conversationSequence); err != nil {
+		return Message{}, Turn{}, fmt.Errorf("allocate initial Conversation event sequence: %w", err)
+	}
 	eventID, err := identity.NewUUID()
 	if err != nil {
 		return Message{}, Turn{}, err
@@ -321,9 +328,9 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	_, err = tx.Exec(ctx, `
 		INSERT INTO control_turn_events (
 			id, conversation_id, command_turn_id, event_type,
-			sequence_no, payload, occurred_at
-		) VALUES ($1, $2, $3, 'HUMAN_MESSAGE_RECEIVED', 1, $4, NOW())
-	`, eventID, input.ConversationID, turnID, eventPayload)
+			sequence_no, conversation_sequence_no, payload, occurred_at
+		) VALUES ($1, $2, $3, 'HUMAN_MESSAGE_RECEIVED', 1, $4, $5, NOW())
+	`, eventID, input.ConversationID, turnID, conversationSequence, eventPayload)
 	if err != nil {
 		return Message{}, Turn{}, fmt.Errorf("persist first Control Turn event: %w", err)
 	}
@@ -379,11 +386,20 @@ func (r *PostgresRepository) MarkTurnFailed(
 	if err != nil {
 		return fmt.Errorf("mark Control Turn failed: %w", err)
 	}
-	var sequence int64
+	var sequence, conversationSequence int64
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(sequence_no), 0) + 1
 		FROM control_turn_events WHERE command_turn_id = $1
 	`, turnID).Scan(&sequence); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, conversationID); err != nil {
+		return err
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
+		FROM control_turn_events WHERE conversation_id = $1
+	`, conversationID).Scan(&conversationSequence); err != nil {
 		return err
 	}
 	eventID, err := identity.NewUUID()
@@ -394,9 +410,9 @@ func (r *PostgresRepository) MarkTurnFailed(
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO control_turn_events (
 			id, conversation_id, command_turn_id, event_type,
-			sequence_no, payload, occurred_at
-		) VALUES ($1, $2, $3, 'TURN_START_FAILED', $4, $5, NOW())
-	`, eventID, conversationID, turnID, sequence, payload); err != nil {
+			sequence_no, conversation_sequence_no, payload, occurred_at
+		) VALUES ($1, $2, $3, 'TURN_START_FAILED', $4, $5, $6, NOW())
+	`, eventID, conversationID, turnID, sequence, conversationSequence, payload); err != nil {
 		return fmt.Errorf("persist Control Turn start failure event: %w", err)
 	}
 	messageID, err := identity.NewUUID()
