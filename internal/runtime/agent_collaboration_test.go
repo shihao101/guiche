@@ -31,8 +31,6 @@ func TestValidateAgentDelegationProposalEnforcesBoundedInputs(t *testing.T) {
 		"unbounded role": func(p *AgentDelegationProposal) { p.ChildRole = strings.Repeat("A", 81) },
 		"empty objective": func(p *AgentDelegationProposal) { p.Objective = "short" },
 		"parent dependency": func(p *AgentDelegationProposal) { p.DependencyTaskIDs = []string{p.ParentTaskID} },
-		"tool budget escalation": func(p *AgentDelegationProposal) { p.ProposedBudget["max_tool_calls"] = 13 },
-		"decision budget escalation": func(p *AgentDelegationProposal) { p.ProposedBudget["max_iterations"] = 13 },
 		"unsupported budget": func(p *AgentDelegationProposal) { p.ProposedBudget["docker_privileges"] = 1 },
 		"duplicate target": func(p *AgentDelegationProposal) { p.TargetRefs = append(p.TargetRefs, p.TargetRefs[0]) },
 	}
@@ -99,5 +97,15 @@ func TestValidateAgentCheckpointInputHashesImmutableState(t *testing.T) {
 	input.CheckpointType = "UNKNOWN"
 	if _, err := validateAgentCheckpointInput(input); !errors.Is(err, ErrAgentCheckpointInvalid) {
 		t.Fatalf("invalid checkpoint type error = %v", err)
+	}
+}
+
+func TestValidateAgentDelegationProposalAllowsConfiguredBudgetsAboveLegacyCeilings(t *testing.T) {
+	proposal := validDelegationProposal()
+	proposal.ProposedBudget["max_iterations"] = 40
+	proposal.ProposedBudget["max_tool_calls"] = 80
+	proposal.ProposedBudget["max_model_calls"] = 32
+	if err := validateAgentDelegationProposal(proposal); err != nil {
+		t.Fatalf("configurable budget values were rejected by a hard-coded ceiling: %v", err)
 	}
 }
