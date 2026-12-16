@@ -213,7 +213,7 @@ func TestSetExpirationRequiresManagePermissionAndFutureDate(t *testing.T) {
 	}
 }
 
-type memoryRelationshipServiceRepositoryStub {
+type memoryRelationshipServiceRepositoryStub struct {
 	*memoryManagementRepositoryStub
 	created RelationshipInput
 	updatedRelationshipID string
