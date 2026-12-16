@@ -23,11 +23,17 @@ func applyDynamicAgentBudgetOverrides(baseDefaults, operatorDefaults, requested 
 			return nil, fmt.Errorf("unknown or negative resource budget %q", key)
 		}
 		ceiling := operatorDefaults[key]
-		if ceiling > 0 && value > 0 && value > ceiling {
-			return nil, fmt.Errorf("requested %s budget %d exceeds operator-configured ceiling %d", key, value, ceiling)
-		}
 		if ceiling <= 0 {
 			result[key] = 0
+			continue
+		}
+		if value > 0 && value > ceiling {
+			return nil, fmt.Errorf("requested %s budget %d exceeds operator-configured ceiling %d", key, value, ceiling)
+		}
+		if value > 0 {
+			result[key] = value
+		} else {
+			result[key] = ceiling
 		}
 	}
 	return result, nil
