@@ -207,9 +207,12 @@ func run() error {
 	if err != nil || knowledgeLimit < 0 { return errors.New("GQ_AGENT_MAX_KNOWLEDGE_REFERENCES must be non-negative; zero means unlimited") }
 	memoryLimit, err := envInt("GQ_AGENT_MAX_MEMORY_REFERENCES", 0)
 	if err != nil || memoryLimit < 0 { return errors.New("GQ_AGENT_MAX_MEMORY_REFERENCES must be non-negative; zero means unlimited") }
+	inboxMessageLimit, err := envInt("GQ_AGENT_MAX_INBOX_MESSAGES_PER_RECEIVE", 0)
+	if err != nil || inboxMessageLimit < 0 { return errors.New("GQ_AGENT_MAX_INBOX_MESSAGES_PER_RECEIVE must be non-negative; zero means unlimited") }
 	agentWorker, err := runtime.NewAgentTaskWorker(repository, modelClient, toolService, evidenceService, runtime.AgentTaskWorkerConfig{
 		WorkerID: workerID + "-agents", LeaseSeconds: agentLease, EvidenceLimit: evidenceLimit,
-		KnowledgeLimit: knowledgeLimit, MemoryLimit: memoryLimit, PollInterval: agentPoll, Logger: logger,
+		KnowledgeLimit: knowledgeLimit, MemoryLimit: memoryLimit, InboxMessageLimit: inboxMessageLimit,
+		PollInterval: agentPoll, Logger: logger,
 	})
 	if err != nil {
 		return err
