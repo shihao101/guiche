@@ -865,6 +865,30 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("Runtime execution snapshot lost Agent message delivery/provenance: %+v", messageSnapshot.Messages)
 	}
 
+	pendingPeerCorrelation, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	pendingPeerMessage, err := repository.SendAgentMessage(ctx, AgentMessageInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		SenderAgentRunID: peerAgentA, ReceiverAgentRunID: peerAgentB,
+		MessageType: AgentMessageObservation, CorrelationID: pendingPeerCorrelation,
+		ContentSchema: "agent_message_v1",
+		Content: json.RawMessage(`{"summary":"This message must be handled before the receiving Agent can complete.","evidence_refs":[]}`),
+		TrustClassification: json.RawMessage(`{"claims":"UNVERIFIED","evidence_references":"REFERENCE_ONLY"}`),
+		IdempotencyKey: "runtime-peer-agent-pending-completion-001",
+	})
+	if err != nil { t.Fatalf("send pending peer message: %v", err) }
+	if completionErr := repository.CompleteTask(ctx, *peerB, TaskExecutionOutput{}); !errors.Is(completionErr, ErrAgentInboxPending) {
+		t.Fatalf("Agent Task completion with an unprocessed inbox message = %v, want ErrAgentInboxPending", completionErr)
+	}
+	pendingPeerInbox, err := repository.ReceiveAgentMessages(ctx, createdProject.ID, run.ID, peerAgentB, peerB.WorkerID, 10)
+	if err != nil || len(pendingPeerInbox) != 1 || pendingPeerInbox[0].ID != pendingPeerMessage.ID {
+		t.Fatalf("receive pending peer message after completion guard: inbox=%+v error=%v", pendingPeerInbox, err)
+	}
+	if err := repository.AcknowledgeAgentMessage(ctx, createdProject.ID, run.ID, peerAgentB,
+		pendingPeerMessage.ID, peerB.WorkerID, pendingPeerInbox[0].LeaseGeneration); err != nil {
+		t.Fatalf("acknowledge peer message after completion guard: %v", err)
+	}
+
 	var persistedParentAgentRunID, persistedChildAgentRunID string
 	if err := pool.QueryRow(ctx, "SELECT parent_agent_run_id::text FROM agent_runs WHERE id=$1", childLease.AgentRunID).Scan(&persistedParentAgentRunID); err != nil { t.Fatal(err) }
 	if err := pool.QueryRow(ctx, "SELECT child_agent_run_id::text FROM agent_delegations WHERE id=$1", delegation.ID).Scan(&persistedChildAgentRunID); err != nil { t.Fatal(err) }
@@ -1110,6 +1134,20 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	}
 	if !partialEvidencePreserved {
 		t.Fatal("cancelled child delegation did not preserve its already-persisted partial Evidence ID")
+	}
+	terminalMessageCorrelation, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	_, terminalMessageErr := repository.SendAgentMessage(ctx, AgentMessageInput{
+		ProjectID: createdProject.ID, RuntimeRunID: run.ID,
+		SenderAgentRunID: secondAgentLease.AgentRunID, ReceiverAgentRunID: peerAgentB,
+		MessageType: AgentMessageProgressUpdate, CorrelationID: terminalMessageCorrelation,
+		ContentSchema: "agent_message_v1",
+		Content: json.RawMessage(`{"summary":"This receiver is already cancelled.","evidence_refs":[]}`),
+		TrustClassification: json.RawMessage(`{"claims":"UNVERIFIED"}`),
+		IdempotencyKey: "runtime-agent-message-terminal-receiver-001",
+	})
+	if !errors.Is(terminalMessageErr, ErrAgentMessageUnavailable) {
+		t.Fatalf("sending to a terminal Agent Run error=%v, want ErrAgentMessageUnavailable", terminalMessageErr)
 	}
 	for _, raceDelegationID := range raceAcceptedIDs {
 		var raceStatus string
