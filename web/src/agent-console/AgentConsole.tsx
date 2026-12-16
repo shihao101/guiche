@@ -64,6 +64,7 @@ function eventLabel(value: string): string {
     AGENT_DELEGATION_PROPOSED: "提出专家 Agent 委派",
     AGENT_DELEGATION_ACCEPTED: "专家 Agent 委派已接受",
     AGENT_DELEGATION_CANCELLED: "专家 Agent 委派树已取消",
+    AGENT_WORK_CANCELLED: "Runtime 已取消未完成的 Agent 工作",
     AGENT_CHECKPOINT_SAVED: "Agent 恢复检查点已保存",
     TURN_COMPLETED: "本轮指令完成",
     TURN_FAILED: "本轮指令失败",
@@ -89,6 +90,8 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
       return `Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
     case "AGENT_DELEGATION_CANCELLED":
       return `取消 ${countValue("cancelled_delegation_count")} 个委派 · ${countValue("cancelled_task_count")} 个 Task`;
+    case "AGENT_WORK_CANCELLED":
+      return `Agent ${countValue("agent_run_count")} · Task ${countValue("task_count")} · 委派 ${countValue("delegation_count")} · Tool ${countValue("tool_run_count")} · 审批 ${countValue("approval_count")}`;
     case "AGENT_EVIDENCE_AND_FINDINGS_PERSISTED":
       return `Evidence ${countValue("evidence_count")} · Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
     case "AGENT_TASK_RETRY_SCHEDULED":
