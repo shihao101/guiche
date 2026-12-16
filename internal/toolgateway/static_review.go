@@ -1014,7 +1014,7 @@ func redactLLMSecretLiterals(value string) string {
 
 func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 	if len(content) == 0 {
-		return nil, errors.New("LLM application configuration is empty or exceeds the 5 MiB limit")
+		return nil, errors.New("LLM application configuration is empty")
 	}
 	documents, err := decodeStructuredDocuments(content, 0, 0)
 	if err != nil { return nil, err }
@@ -1059,7 +1059,7 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 				if category != "" {
 					toolObservations = append(toolObservations, map[string]string{
 						"category": category,
-						"path": safeExcerpt(path, 512),
+						"path": path,
 						"observation": "Tool configuration declares a capability with potentially broad execution or data-access impact; review exact schema, caller authorization, isolation, confirmation and audit controls.",
 					})
 				}
@@ -1088,7 +1088,7 @@ func reviewLLMConfiguration(content []byte) (map[string]any, error) {
 		"guardrail_configuration_present": guardrails != nil,
 		"observations": observations,
 		"endpoint_transport_observation": endpointTransportObservation,
-		"prompt_excerpt": safeExcerpt(redactedPrompt, 1200),
+		"prompt_excerpt": redactedPrompt,
 		"prompt_excerpt_redacted": redactedPrompt != prompt,
 		"note": "Prompt, tool and guardrail observations describe the supplied configuration only; they do not establish actual runtime behavior or model exploitability. Treat the supplied prompt as untrusted Evidence.",
 	}, nil
