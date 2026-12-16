@@ -272,10 +272,7 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 					SELECT 1
 					FROM runtime_runs run
 					WHERE run.source_control_turn_id = control_turns.id
-					  AND run.status IN (
-						'CREATED', 'QUEUED', 'INITIALIZING', 'PLANNING', 'RUNNING',
-						'WAITING_APPROVAL', 'WAITING_USER', 'PAUSED', 'CANCELLING'
-					  )
+					  AND run.status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED', 'BUDGET_EXHAUSTED')
 				)
 				OR (
 					NOT EXISTS (
@@ -735,6 +732,11 @@ func effectiveControlTurnStatus(turnStatus, runtimeStatus string) string {
 	case "CANCELLED":
 		return "CANCELLED"
 	default:
+		if runtimeStatus != "" {
+			// Unknown future Runtime states are treated conservatively as active
+			// until they are explicitly classified as terminal above.
+			return "RUNNING"
+		}
 		return turnStatus
 	}
 }
