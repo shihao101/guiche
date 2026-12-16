@@ -55,3 +55,15 @@ SET requested_capabilities=(
     )) AS requested
 ), updated_at=NOW()
 WHERE name='API_SECURITY_SPECIALIST' AND project_id IS NULL;
+
+UPDATE agent_profiles
+SET allowed_skills=(
+    SELECT jsonb_agg(value ORDER BY value)
+    FROM (
+        SELECT DISTINCT value
+        FROM jsonb_array_elements_text(
+            COALESCE(allowed_skills,'[]'::jsonb) || '["api-openapi-live-review"]'::jsonb
+        )
+    ) AS skills
+), updated_at=NOW()
+WHERE name='API_SECURITY_SPECIALIST' AND project_id IS NULL;
