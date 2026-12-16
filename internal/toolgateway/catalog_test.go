@@ -53,6 +53,7 @@ func TestLiveDomainCapabilitiesDeclareTheirActualExecutionModes(t *testing.T) {
 		"web.passive_surface_review": "PASSIVE_LIVE_READ_ONLY",
 		"web.well_known_resource_review": "PASSIVE_LIVE_READ_ONLY",
 		"web.tcp_service_fingerprint": "CONTROLLED_ACTIVE_READ_ONLY",
+		"web.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 		"api.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 		"api.openapi_document_review": "CONTROLLED_ACTIVE_READ_ONLY",
 		"cloud.public_resource_probe": "CONTROLLED_ACTIVE_READ_ONLY",
@@ -108,6 +109,7 @@ func TestLiveWebCapabilitiesDeclareActualExecutionModes(t *testing.T) {
 	for key, want := range map[string]string{
 		"web.well_known_resource_review": "PASSIVE_LIVE_READ_ONLY",
 		"web.tcp_service_fingerprint": "CONTROLLED_ACTIVE_READ_ONLY",
+		"web.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 	} {
 		if got := capabilityExecutionMode(key); got != want {
 			t.Errorf("capabilityExecutionMode(%q) = %q, want %q", key, got, want)
