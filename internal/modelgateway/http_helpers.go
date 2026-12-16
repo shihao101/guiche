@@ -101,8 +101,8 @@ func (e *ProviderHTTPError) Error() string {
 }
 
 var (
-	providerBearerSecretPattern = regexp.MustCompile(`(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+`)
-	providerInlineSecretPattern = regexp.MustCompile(`(?i)(api[_-]?key|access[_-]?token|token|secret|password)\\s*[:=]\\s*("[^"]*"|'[^']*'|[^,\\s}]+)`)
+	providerBearerSecretPattern = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]+`)
+	providerInlineSecretPattern = regexp.MustCompile(`(?i)(api[_-]?key|access[_-]?token|token|secret|password)\s*[:=]\s*("[^"]*"|'[^']*'|[^,\s}]+)`)
 )
 
 func providerErrorSummary(raw []byte) string {
@@ -122,7 +122,7 @@ func providerErrorSummary(raw []byte) string {
 	summary = providerBearerSecretPattern.ReplaceAllString(summary, "Bearer [REDACTED]")
 	summary = providerInlineSecretPattern.ReplaceAllString(summary, "$1=[REDACTED]")
 	summary = strings.Map(func(value rune) rune {
-		if unicode.IsControl(value) && value != '\\t' {
+		if unicode.IsControl(value) && value != '\t' {
 			return ' '
 		}
 		return value
