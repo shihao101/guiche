@@ -742,10 +742,15 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 		return fmt.Errorf("persist completed Agent Run: %w", err)
 	}
 	if lease.TaskType == "AGENT_DELEGATION" {
+		taskEvidenceIDs, evidenceErr := listTaskEvidenceIDsTx(ctx, tx, lease.ProjectID, lease.TaskID)
+		if evidenceErr != nil {
+			return fmt.Errorf("load child Task Evidence for delegation result: %w", evidenceErr)
+		}
+		delegationEvidenceIDs := appendUnique(appendUnique(nil, output.EvidenceIDs...), taskEvidenceIDs...)
 		delegationSummary, marshalErr := json.Marshal(map[string]any{
 			"status": "COMPLETED", "summary": output.Summary,
 			"candidate_finding_count": findingCount, "coverage_update_count": coverageCount,
-			"evidence_ids": output.EvidenceIDs,
+			"evidence_ids": delegationEvidenceIDs,
 		})
 		if marshalErr != nil { return marshalErr }
 		command, updateErr := tx.Exec(ctx, `
@@ -995,6 +1000,32 @@ func retryableTaskFailureCode(code string) bool {
 	default:
 		return false
 	}
+}
+
+func listTaskEvidenceIDsTx(ctx context.Context, tx pgx.Tx, projectID, taskID string) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id::text
+		FROM evidence
+		WHERE project_id=$1 AND task_id=$2
+		ORDER BY collected_at,id
+		LIMIT 100
+	`, projectID, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("query child Task Evidence IDs: %w", err)
+	}
+	defer rows.Close()
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 func lockAgentTaskRunTx(ctx context.Context, tx pgx.Tx, lease TaskLease) error {
