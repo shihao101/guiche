@@ -81,7 +81,7 @@ func validateAgentCreationProposal(planning PlanningContext, task TaskProposal) 
 
 	for key, requested := range proposal.BudgetDefaults {
 		baseLimit, exists := base.BudgetDefaults[key]
-		if !exists || requested < 0 || (baseLimit > 0 && (requested == 0 || requested > baseLimit)) {
+		if !exists || requested < 0 {
 			return fmt.Errorf("%w: dynamic profile budget exceeds its base Definition", errInvalidAgentCreationProposal)
 		}
 	}
