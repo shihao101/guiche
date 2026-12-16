@@ -168,3 +168,27 @@ func TestSkillContextRequiresMatchingCapabilityAndDomain(t *testing.T) {
 		t.Fatalf("Skill without its declared Capability must not be injected: %q", context)
 	}
 }
+
+
+func TestAPIOpenAPILiveReviewSkillIsBoundToItsCapability(t *testing.T) {
+	registry, err := NewBuiltinRegistry()
+	if err != nil { t.Fatal(err) }
+	guidance, err := registry.LoadForAgent(
+		[]string{"api-openapi-live-review"},
+		"API",
+		[]string{"api.openapi_document_review"},
+	)
+	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
+	for _, phrase := range []string{"one HTTPS GET", "No redirects", "Documented paths", "not a vulnerability verdict"} {
+		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
+			t.Errorf("live OpenAPI Skill missing %q", phrase)
+		}
+	}
+	withoutCapability, err := registry.LoadForAgent(
+		[]string{"api-openapi-live-review"}, "API", []string{"api.safe_endpoint_probe"},
+	)
+	if err != nil { t.Fatal(err) }
+	if withoutCapability != "" {
+		t.Fatal("live OpenAPI Skill must not load without its exact capability")
+	}
+}
