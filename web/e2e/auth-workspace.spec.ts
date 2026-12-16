@@ -628,7 +628,15 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   await approvalCard.getByLabel("审核备注（可选）").fill("Approved as contextual memory only; not a security finding or Evidence.");
   await approvalCard.getByRole("button", { name: "批准并启用" }).click();
   await expect(page.getByRole("status")).toContainText("候选记忆已批准");
-  await expect(page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - approve" }).last()).toContainText("已启用");
+  const approvedMemoryCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - approve" }).last();
+  await expect(approvedMemoryCard).toContainText("已启用");
+  await approvedMemoryCard.getByRole("button", { name: "查看版本历史" }).click();
+  await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v1");
+  await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v2");
+  await approvedMemoryCard.getByLabel("记忆状态变更原因").fill("Archive after human review; retain the immutable decision history.");
+  await approvedMemoryCard.getByRole("button", { name: "归档" }).click();
+  await expect(page.getByRole("status")).toContainText("记忆已归档");
+  await expect(approvedMemoryCard).toContainText("已归档");
 
   const rejectionCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - reject" });
   await expect(rejectionCard).toBeVisible();
@@ -642,7 +650,7 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
     const payload = await response.json() as { data?: { items?: Array<{ title: string; status: string }> } };
     return payload.data?.items ?? [];
   }, memoryProject!.id);
-  expect(reviewedMemory.find(item => item.title === "E2E seeded project memory - approve")?.status).toBe("ACTIVE");
+  expect(reviewedMemory.find(item => item.title === "E2E seeded project memory - approve")?.status).toBe("ARCHIVED");
   expect(reviewedMemory.find(item => item.title === "E2E seeded project memory - reject")?.status).toBe("INVALIDATED");
   await expect(page.getByText("当前项目没有待审核记忆")).toBeVisible();
 });

@@ -77,10 +77,29 @@ type Candidate struct {
 	Memory       Record    `json:"memory"`
 }
 
+type MemoryVersion struct {
+	ID              string    `json:"id"`
+	Version         int       `json:"version"`
+	Content         string    `json:"content"`
+	SourceType      string    `json:"source_type"`
+	SourceReference string    `json:"source_reference"`
+	Confidence      float64   `json:"confidence"`
+	TrustLevel      string    `json:"trust_level"`
+	ChangeReason    string    `json:"change_reason"`
+	ChangedByType   string    `json:"changed_by_type"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
 type managementRepository interface {
 	ListProjectRecords(ctx context.Context, projectID, status string) ([]Record, error)
 	ListPendingCandidates(ctx context.Context, projectID string) ([]Candidate, error)
 	RecordProjectAccess(ctx context.Context, userID, projectID string, memoryIDs []string) error
+}
+
+type lifecycleRepository interface {
+	managementRepository
+	ListMemoryVersions(ctx context.Context, projectID, memoryID string) ([]MemoryVersion, error)
+	UpdateMemoryStatus(ctx context.Context, userID, projectID, memoryID, status, reason string) error
 }
 
 type Service struct {
@@ -197,6 +216,47 @@ func validMemoryStatus(value string) bool {
 	default:
 		return false
 	}
+}
+
+func (s *Service) ListVersions(ctx context.Context, userID, projectID, memoryID string) ([]MemoryVersion, error) {
+	if userID == "" || projectID == "" || memoryID == "" {
+		return nil, ErrInvalidInput
+	}
+	if err := s.projects.CheckProjectPermission(ctx, userID, projectID,
+		"project.read", "assessment.read", "assessment.execute", "assessment.manage"); err != nil {
+		return nil, ErrForbidden
+	}
+	repository, ok := s.repository.(lifecycleRepository)
+	if !ok {
+		return nil, ErrDependenciesRequired
+	}
+	versions, err := repository.ListMemoryVersions(ctx, projectID, memoryID)
+	if err != nil {
+		return nil, err
+	}
+	if len(versions) > 0 {
+		if err := repository.RecordProjectAccess(ctx, userID, projectID, []string{memoryID}); err != nil {
+			return nil, err
+		}
+	}
+	return versions, nil
+}
+
+func (s *Service) UpdateStatus(ctx context.Context, userID, projectID, memoryID, status, reason string) error {
+	status = strings.ToUpper(strings.TrimSpace(status))
+	reason = normalize(reason, 2000)
+	if userID == "" || projectID == "" || memoryID == "" || reason == "" ||
+		(status != "ARCHIVED" && status != "INVALIDATED") {
+		return ErrInvalidInput
+	}
+	if err := s.projects.CheckProjectPermission(ctx, userID, projectID, "assessment.manage", "project.manage"); err != nil {
+		return ErrForbidden
+	}
+	repository, ok := s.repository.(lifecycleRepository)
+	if !ok {
+		return ErrDependenciesRequired
+	}
+	return repository.UpdateMemoryStatus(ctx, userID, projectID, memoryID, status, reason)
 }
 
 func (s *Service) ReviewCandidate(

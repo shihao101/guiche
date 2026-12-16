@@ -117,3 +117,65 @@ func TestListPendingCandidatesIsProjectScopedAndAudited(t *testing.T) {
 		t.Fatalf("candidate Memory access audit IDs = %v, want memory-1", repository.accessIDs)
 	}
 }
+
+type memoryLifecycleRepositoryStub struct {
+	*memoryManagementRepositoryStub
+	versions []MemoryVersion
+	updatedUser string
+	updatedProject string
+	updatedMemory string
+	updatedStatus string
+	updatedReason string
+}
+
+func (r *memoryLifecycleRepositoryStub) ListMemoryVersions(_ context.Context, projectID, memoryID string) ([]MemoryVersion, error) {
+	r.updatedProject, r.updatedMemory = projectID, memoryID
+	return r.versions, nil
+}
+
+func (r *memoryLifecycleRepositoryStub) UpdateMemoryStatus(_ context.Context, userID, projectID, memoryID, status, reason string) error {
+	r.updatedUser, r.updatedProject, r.updatedMemory = userID, projectID, memoryID
+	r.updatedStatus, r.updatedReason = status, reason
+	return nil
+}
+
+func TestListMemoryVersionsRequiresProjectAuthorizationAndAuditsRead(t *testing.T) {
+	base := &memoryManagementRepositoryStub{}
+	repository := &memoryLifecycleRepositoryStub{
+		memoryManagementRepositoryStub: base,
+		versions: []MemoryVersion{{ID: "version-1", Version: 1}},
+	}
+	authorizer := &memoryProjectAuthorizerStub{}
+	service, err := NewService(repository, authorizer)
+	if err != nil { t.Fatal(err) }
+	items, err := service.ListVersions(context.Background(), "user-1", "project-1", "memory-1")
+	if err != nil { t.Fatalf("ListVersions: %v", err) }
+	if len(items) != 1 || repository.updatedProject != "project-1" || repository.updatedMemory != "memory-1" {
+		t.Fatalf("version query identity/scope mismatch: %+v", repository)
+	}
+	if base.accessUser != "user-1" || base.accessProject != "project-1" ||
+		!reflect.DeepEqual(base.accessIDs, []string{"memory-1"}) {
+		t.Fatalf("Memory version read audit = %+v", base)
+	}
+}
+
+func TestUpdateStatusRequiresManageAuthorizationAndValidReason(t *testing.T) {
+	base := &memoryManagementRepositoryStub{}
+	repository := &memoryLifecycleRepositoryStub{memoryManagementRepositoryStub: base}
+	authorizer := &memoryProjectAuthorizerStub{}
+	service, err := NewService(repository, authorizer)
+	if err != nil { t.Fatal(err) }
+	if err := service.UpdateStatus(context.Background(), "user-1", "project-1", "memory-1", "ARCHIVED", " Reviewed and retained."); err != nil {
+		t.Fatalf("UpdateStatus: %v", err)
+	}
+	if repository.updatedUser != "user-1" || repository.updatedStatus != "ARCHIVED" ||
+		repository.updatedReason != "Reviewed and retained." {
+		t.Fatalf("status transition input = %+v", repository)
+	}
+	if err := service.UpdateStatus(context.Background(), "user-1", "project-1", "memory-1", "ACTIVE", "again"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unsupported Memory status transition error = %v, want ErrInvalidInput", err)
+	}
+	if err := service.UpdateStatus(context.Background(), "user-1", "project-1", "memory-1", "INVALIDATED", " "); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("empty Memory status reason error = %v, want ErrInvalidInput", err)
+	}
+}

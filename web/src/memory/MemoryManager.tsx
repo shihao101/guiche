@@ -25,6 +25,18 @@ interface MemoryRecord {
   created_at: string;
   updated_at: string;
 }
+interface MemoryVersion {
+  id: string;
+  version: number;
+  content: string;
+  source_type: string;
+  source_reference: string;
+  confidence: number;
+  trust_level: string;
+  change_reason: string;
+  changed_by_type: string;
+  created_at: string;
+}
 interface MemoryCandidate {
   id: string;
   reason: string;
@@ -80,6 +92,9 @@ export function MemoryManager() {
   const [candidates, setCandidates] = useState<MemoryCandidate[]>([]);
   const [reviewReason, setReviewReason] = useState("");
   const [busyCandidateID, setBusyCandidateID] = useState<string | null>(null);
+  const [busyMemoryID, setBusyMemoryID] = useState<string | null>(null);
+  const [versions, setVersions] = useState<Record<string, MemoryVersion[]>>({});
+  const [statusReasons, setStatusReasons] = useState<Record<string, string>>({});
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingMemory, setLoadingMemory] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -166,6 +181,64 @@ export function MemoryManager() {
       setError(reason instanceof Error ? reason.message : "审核 Memory Candidate 失败");
     } finally {
       setBusyCandidateID(null);
+    }
+  };
+
+  const loadVersions = async (item: MemoryRecord) => {
+    if (versions[item.id]) {
+      setVersions(current => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      return;
+    }
+    try {
+      const response = await apiRequest(
+        "/api/v1/projects/" + encodeURIComponent(projectID) + "/memory/" +
+          encodeURIComponent(item.id) + "/versions"
+      );
+      const payload = await response.json() as { data?: { items?: MemoryVersion[] }; error?: { message?: string } };
+      if (!response.ok) throw new Error(payload.error?.message ?? "读取 Memory 版本历史失败");
+      setVersions(current => ({ ...current, [item.id]: payload.data?.items ?? [] }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "读取 Memory 版本历史失败");
+    }
+  };
+
+  const changeMemoryStatus = async (item: MemoryRecord, status: "ARCHIVED" | "INVALIDATED") => {
+    if (busyMemoryID) return;
+    const reason = (statusReasons[item.id] ?? "").trim();
+    if (!reason) {
+      setError("请填写记忆状态变更原因。");
+      return;
+    }
+    setBusyMemoryID(item.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await apiRequest(
+        "/api/v1/projects/" + encodeURIComponent(projectID) + "/memory/" + encodeURIComponent(item.id),
+        { method: "PATCH", body: JSON.stringify({ status, reason }) }
+      );
+      const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+      if (!response.ok) throw new Error(payload?.error?.message ?? "更新 Memory 状态失败");
+      setNotice(status === "ARCHIVED" ? "记忆已归档，历史版本仍可查看。" : "记忆已标记失效，历史版本仍可查看。");
+      await loadMemory(projectID);
+      if (versions[item.id]) {
+        const historyResponse = await apiRequest(
+          "/api/v1/projects/" + encodeURIComponent(projectID) + "/memory/" +
+            encodeURIComponent(item.id) + "/versions"
+        );
+        const historyPayload = await historyResponse.json() as { data?: { items?: MemoryVersion[] } };
+        if (historyResponse.ok) {
+          setVersions(current => ({ ...current, [item.id]: historyPayload.data?.items ?? [] }));
+        }
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "更新 Memory 状态失败");
+    } finally {
+      setBusyMemoryID(null);
     }
   };
 
@@ -270,7 +343,42 @@ export function MemoryManager() {
                   <span>置信度 <strong>{confidenceLabel(item.confidence)}</strong></span>
                   <span>版本 <strong>v{item.version}</strong></span>
                 </div>
-                <small>更新于 {timeLabel(item.updated_at)}{item.source_reference ? " · 来源引用 " + item.source_reference : ""}</small>
+                <div className="model-form-footer">
+                  <span>更新于 {timeLabel(item.updated_at)}{item.source_reference ? " · 来源引用 " + item.source_reference : ""}</span>
+                  <button className="secondary-button" type="button" onClick={() => void loadVersions(item)}>
+                    {versions[item.id] ? "收起版本历史" : "查看版本历史"}
+                  </button>
+                </div>
+                {item.status === "ACTIVE" && <>
+                  <label className="capability-search-label" htmlFor={"memory-status-reason-" + item.id}>记忆状态变更原因</label>
+                  <textarea id={"memory-status-reason-" + item.id} className="skill-document-editor" rows={2}
+                    value={statusReasons[item.id] ?? ""}
+                    onChange={event => setStatusReasons(current => ({ ...current, [item.id]: event.target.value }))}
+                    placeholder="归档或标记失效必须说明原因。" />
+                  <div className="model-form-footer">
+                    <span>状态变更会追加一个不可变版本并写入审计记录。</span>
+                    <div className="workspace-shortcut-actions">
+                      <button className="secondary-button" type="button"
+                        onClick={() => void changeMemoryStatus(item, "INVALIDATED")}
+                        disabled={busyMemoryID !== null || !(statusReasons[item.id] ?? "").trim()}>
+                        {busyMemoryID === item.id ? "提交中…" : "标记失效"}
+                      </button>
+                      <button className="secondary-button" type="button"
+                        onClick={() => void changeMemoryStatus(item, "ARCHIVED")}
+                        disabled={busyMemoryID !== null || !(statusReasons[item.id] ?? "").trim()}>
+                        {busyMemoryID === item.id ? "提交中…" : "归档"}
+                      </button>
+                    </div>
+                  </div>
+                </>}
+                {versions[item.id] && <div className="skill-version-list">
+                  {versions[item.id].map(version => (
+                    <div className="skill-version-row" key={version.id}>
+                      <div><strong>v{version.version}</strong><small>{version.changed_by_type} · {version.source_type} · {version.trust_level}</small></div>
+                      <small>{version.change_reason} · {timeLabel(version.created_at)}</small>
+                    </div>
+                  ))}
+                </div>}
               </article>
             ))}
           </div>}

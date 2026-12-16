@@ -260,6 +260,109 @@ func (r *PostgresRepository) RecordProjectAccess(ctx context.Context, userID, pr
 	return nil
 }
 
+func (r *PostgresRepository) ListMemoryVersions(ctx context.Context, projectID, memoryID string) ([]MemoryVersion, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT version.id::text, version.version, version.content,
+		       version.source_type, version.source_reference, version.confidence::float8,
+		       version.trust_level, version.change_reason, version.changed_by_type, version.created_at
+		FROM memory_versions version
+		JOIN memory_records memory ON memory.id=version.memory_id
+		WHERE memory.project_id=$1 AND memory.id=$2
+		ORDER BY version.version DESC, version.created_at DESC, version.id
+	`, projectID, memoryID)
+	if err != nil {
+		return nil, fmt.Errorf("list Project Memory versions: %w", err)
+	}
+	defer rows.Close()
+	items := make([]MemoryVersion, 0)
+	for rows.Next() {
+		var item MemoryVersion
+		if err := rows.Scan(
+			&item.ID, &item.Version, &item.Content, &item.SourceType,
+			&item.SourceReference, &item.Confidence, &item.TrustLevel,
+			&item.ChangeReason, &item.ChangedByType, &item.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan Project Memory version: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate Project Memory versions: %w", err)
+	}
+	return items, nil
+}
+
+func (r *PostgresRepository) UpdateMemoryStatus(ctx context.Context, userID, projectID, memoryID, status, reason string) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Project Memory status transition: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	var item MemoryVersion
+	var currentStatus string
+	err = tx.QueryRow(ctx, `
+		SELECT memory.id::text, memory.version, memory.content,
+		       memory.source_type, memory.source_reference, memory.confidence::float8,
+		       memory.trust_level, memory.status
+		FROM memory_records memory
+		WHERE memory.id=$1 AND memory.project_id=$2
+		FOR UPDATE
+	`, memoryID, projectID).Scan(
+		&item.ID, &item.Version, &item.Content, &item.SourceType,
+		&item.SourceReference, &item.Confidence, &item.TrustLevel, &currentStatus,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock Project Memory record for lifecycle transition: %w", err)
+	}
+	if currentStatus != "ACTIVE" {
+		return ErrInvalidInput
+	}
+
+	versionID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE memory_records
+		SET status=$3, version=version+1, updated_at=NOW()
+		WHERE id=$1 AND project_id=$2 AND status='ACTIVE'
+	`, memoryID, projectID, status); err != nil {
+		return fmt.Errorf("update Project Memory lifecycle state: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO memory_versions (
+			id, memory_id, version, content, source_type, source_reference,
+			confidence, trust_level, change_reason, changed_by_type
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'USER')
+	`, versionID, memoryID, item.Version+1, item.Content, item.SourceType,
+		item.SourceReference, item.Confidence, item.TrustLevel, reason); err != nil {
+		return fmt.Errorf("persist Project Memory lifecycle version: %w", err)
+	}
+	accessID, err := identity.NewUUID()
+	if err != nil {
+		return err
+	}
+	action := "ARCHIVE"
+	if status == "INVALIDATED" {
+		action = "INVALIDATE"
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO memory_access_logs (
+			id, memory_id, actor_type, actor_id, action, project_id
+		) VALUES ($1, $2, 'USER', $3, $4, $5)
+	`, accessID, memoryID, userID, action, projectID); err != nil {
+		return fmt.Errorf("persist Project Memory lifecycle audit: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Project Memory lifecycle transition: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresRepository) CreateCandidate(ctx context.Context, input CandidateInput) (Record, error) {
 	id, err := identity.NewUUID()
 	if err != nil {

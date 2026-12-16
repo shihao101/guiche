@@ -37,6 +37,8 @@ func registerMemoryRoutes(
 	}
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/memory", handler.list)
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/memory/candidates/{candidateID}/review", handler.reviewCandidate)
+	mux.HandleFunc("GET /api/v1/projects/{projectID}/memory/{memoryID}/versions", handler.listVersions)
+	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/memory/{memoryID}", handler.updateStatus)
 }
 
 // list returns only this Project's Memory records and pending review candidates.
@@ -90,6 +92,48 @@ func (h *memoryRoutes) reviewCandidate(w http.ResponseWriter, r *http.Request) {
 			"candidate_id": r.PathValue("candidateID"),
 			"decision": decision,
 		},
+		"meta": requestMeta(r),
+	})
+}
+
+type updateMemoryStatusRequest struct {
+	Status string `json:"status"`
+	Reason string `json:"reason"`
+}
+
+func (h *memoryRoutes) listVersions(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.common.session(w, r, false)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListVersions(r.Context(), session.UserID, r.PathValue("projectID"), r.PathValue("memoryID"))
+	if err != nil {
+		h.writeError(w, r, "list Project Memory versions", err)
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{"items": items},
+		"meta": requestMeta(r),
+	})
+}
+
+func (h *memoryRoutes) updateStatus(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.common.session(w, r, true)
+	if !ok {
+		return
+	}
+	var input updateMemoryStatusRequest
+	if !decodeAuthJSON(w, r, &input) {
+		return
+	}
+	status := strings.ToUpper(strings.TrimSpace(input.Status))
+	if err := h.service.UpdateStatus(r.Context(), session.UserID,
+		r.PathValue("projectID"), r.PathValue("memoryID"), status, input.Reason); err != nil {
+		h.writeError(w, r, "update Project Memory lifecycle", err)
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{"memory_id": r.PathValue("memoryID"), "status": status},
 		"meta": requestMeta(r),
 	})
 }
