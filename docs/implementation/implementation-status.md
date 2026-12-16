@@ -691,3 +691,6 @@
 - 人工控制台发起 Runtime Run 取消时，在取消事务中先统计正在运行/待处理的 Agent Run、Task、Delegation、Agent Message、Tool Run 和 Approval，再级联停止工作。
 - 同一事务向 Control Turn 时间线写入 `AGENT_WORK_CANCELLED`，携带各类取消数量和原因，随后才写入最终 `TURN_CANCELLED`；普通非 Console Runtime Run 不增加 Control Turn 事件。
 - 更新 PostgreSQL 集成回归：将活动 Runtime Run 关联到真实 Control Turn，触发取消后验证 Agent Dispatch/Task/Agent 状态、租约清理、工作摘要事件和最终 Turn 事件。
+
+- 后续 Actions 暴露迁移集成测试仍将已应用迁移数量硬编码为 61；新增迁移后测试会误报失败。现改为通过 `Load(migrations.Files)` 获取当前嵌入迁移集，并断言数据库记录数与实际迁移集长度一致，保留重复执行幂等性与 `IsCurrent` 校验。
+- Web TypeScript 检查暴露 Agent Console 提交状态将 UUID key 过早宽化为普通 string；已将 pending submission key 类型收窄为 `Crypto.randomUUID()` 返回类型，保持 API 幂等键类型一致。
