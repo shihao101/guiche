@@ -69,6 +69,20 @@ type ProjectAuthorizer interface {
 	CheckProjectPermission(ctx context.Context, userID, projectID string, permissionKeys ...string) error
 }
 
+type Candidate struct {
+	ID           string    `json:"id"`
+	Reason       string    `json:"reason"`
+	ReviewStatus string    `json:"review_status"`
+	CreatedAt    time.Time `json:"created_at"`
+	Memory       Record    `json:"memory"`
+}
+
+type managementRepository interface {
+	ListProjectRecords(ctx context.Context, projectID, status string) ([]Record, error)
+	ListPendingCandidates(ctx context.Context, projectID string) ([]Candidate, error)
+	RecordProjectAccess(ctx context.Context, userID, projectID string, memoryIDs []string) error
+}
+
 type Service struct {
 	repository Repository
 	projects   ProjectAuthorizer
@@ -113,6 +127,76 @@ func (s *Service) CreateCandidate(ctx context.Context, input CandidateInput) (Re
 		return Record{}, ErrForbidden
 	}
 	return s.repository.CreateCandidate(ctx, input)
+}
+
+// ListProjectRecords exposes only records whose project_id matches the explicitly
+// selected Project. Global Memory is deliberately excluded from a Project view.
+func (s *Service) ListProjectRecords(ctx context.Context, userID, projectID, status string) ([]Record, error) {
+	if userID == "" || projectID == "" {
+		return nil, ErrInvalidInput
+	}
+	if status != "" && !validMemoryStatus(status) {
+		return nil, ErrInvalidInput
+	}
+	if err := s.projects.CheckProjectPermission(ctx, userID, projectID,
+		"project.read", "assessment.read", "assessment.execute", "assessment.manage"); err != nil {
+		return nil, ErrForbidden
+	}
+	repository, ok := s.repository.(managementRepository)
+	if !ok {
+		return nil, ErrDependenciesRequired
+	}
+	items, err := repository.ListProjectRecords(ctx, projectID, status)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
+	}
+	if len(ids) > 0 {
+		if err := repository.RecordProjectAccess(ctx, userID, projectID, ids); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+func (s *Service) ListPendingCandidates(ctx context.Context, userID, projectID string) ([]Candidate, error) {
+	if userID == "" || projectID == "" {
+		return nil, ErrInvalidInput
+	}
+	if err := s.projects.CheckProjectPermission(ctx, userID, projectID,
+		"project.read", "assessment.read", "assessment.execute", "assessment.manage"); err != nil {
+		return nil, ErrForbidden
+	}
+	repository, ok := s.repository.(managementRepository)
+	if !ok {
+		return nil, ErrDependenciesRequired
+	}
+	items, err := repository.ListPendingCandidates(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.Memory.ID)
+	}
+	if len(ids) > 0 {
+		if err := repository.RecordProjectAccess(ctx, userID, projectID, ids); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+func validMemoryStatus(value string) bool {
+	switch value {
+	case "CANDIDATE", "ACTIVE", "SUPERSEDED", "EXPIRED", "INVALIDATED", "ARCHIVED":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Service) ReviewCandidate(

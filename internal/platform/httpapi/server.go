@@ -26,6 +26,7 @@ import (
 	"github.com/shihao101/guiche/internal/reporting"
 	"github.com/shihao101/guiche/internal/toolgateway"
 	"github.com/shihao101/guiche/internal/skillruntime"
+	"github.com/shihao101/guiche/internal/memory"
 	"github.com/shihao101/guiche/internal/tooldeployment"
 )
 
@@ -52,6 +53,7 @@ type Dependencies struct {
 	Reporting      *reporting.Service
 	ToolGateway    *toolgateway.Service
 	SkillAdmin     *skillruntime.Admin
+	Memory         *memory.Service
 	ToolDeployments *tooldeployment.Service
 }
 
@@ -94,6 +96,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Evidence != nil {
 		registerEvidenceRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Evidence, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Memory != nil {
+		registerMemoryRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Memory, logger)
 	}
 	if dependencies.Authentication != nil && dependencies.ModelGateway != nil {
 		registerModelAdminRoutes(mux, dependencies.Authentication, dependencies.ModelGateway, logger)

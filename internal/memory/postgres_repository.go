@@ -144,6 +144,122 @@ func (r *PostgresRepository) recordRetrieval(ctx context.Context, input SearchIn
 	return nil
 }
 
+func (r *PostgresRepository) ListProjectRecords(ctx context.Context, projectID, status string) ([]Record, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id::text, scope_type, COALESCE(scope_id::text, ''),
+		       COALESCE(project_id::text, ''), COALESCE(runtime_run_id::text, ''),
+		       COALESCE(task_id::text, ''), COALESCE(runtime_turn_id::text, ''),
+		       memory_type, title, content, source_type, source_reference,
+		       confidence::float8, trust_level, status, version, metadata,
+		       created_at, updated_at
+		FROM memory_records
+		WHERE project_id = $1
+		  AND ($2 = '' OR status = $2)
+		ORDER BY updated_at DESC, created_at DESC, id
+	`, projectID, status)
+	if err != nil {
+		return nil, fmt.Errorf("list Project Memory records: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Record, 0)
+	for rows.Next() {
+		var item Record
+		var metadata []byte
+		if err := rows.Scan(
+			&item.ID, &item.ScopeType, &item.ScopeID, &item.ProjectID,
+			&item.RuntimeRunID, &item.TaskID, &item.RuntimeTurnID,
+			&item.MemoryType, &item.Title, &item.Content, &item.SourceType,
+			&item.SourceReference, &item.Confidence, &item.TrustLevel,
+			&item.Status, &item.Version, &metadata, &item.CreatedAt, &item.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan Project Memory record: %w", err)
+		}
+		if err := json.Unmarshal(metadata, &item.Metadata); err != nil {
+			return nil, fmt.Errorf("decode Project Memory metadata: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate Project Memory records: %w", err)
+	}
+	return items, nil
+}
+
+func (r *PostgresRepository) ListPendingCandidates(ctx context.Context, projectID string) ([]Candidate, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT candidate.id::text, candidate.candidate_reason, candidate.review_status,
+		       candidate.created_at,
+		       memory.id::text, memory.scope_type, COALESCE(memory.scope_id::text, ''),
+		       COALESCE(memory.project_id::text, ''), COALESCE(memory.runtime_run_id::text, ''),
+		       COALESCE(memory.task_id::text, ''), COALESCE(memory.runtime_turn_id::text, ''),
+		       memory.memory_type, memory.title, memory.content, memory.source_type,
+		       memory.source_reference, memory.confidence::float8, memory.trust_level,
+		       memory.status, memory.version, memory.metadata, memory.created_at, memory.updated_at
+		FROM memory_candidates candidate
+		JOIN memory_records memory ON memory.id = candidate.memory_id
+		WHERE memory.project_id = $1
+		  AND memory.scope_type <> 'GLOBAL'
+		  AND candidate.review_status = 'PENDING'
+		ORDER BY candidate.created_at DESC, candidate.id
+	`, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("list pending Project Memory candidates: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Candidate, 0)
+	for rows.Next() {
+		var item Candidate
+		var metadata []byte
+		if err := rows.Scan(
+			&item.ID, &item.Reason, &item.ReviewStatus, &item.CreatedAt,
+			&item.Memory.ID, &item.Memory.ScopeType, &item.Memory.ScopeID,
+			&item.Memory.ProjectID, &item.Memory.RuntimeRunID, &item.Memory.TaskID,
+			&item.Memory.RuntimeTurnID, &item.Memory.MemoryType, &item.Memory.Title,
+			&item.Memory.Content, &item.Memory.SourceType, &item.Memory.SourceReference,
+			&item.Memory.Confidence, &item.Memory.TrustLevel, &item.Memory.Status,
+			&item.Memory.Version, &metadata, &item.Memory.CreatedAt, &item.Memory.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan pending Project Memory candidate: %w", err)
+		}
+		if err := json.Unmarshal(metadata, &item.Memory.Metadata); err != nil {
+			return nil, fmt.Errorf("decode pending Project Memory metadata: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate pending Project Memory candidates: %w", err)
+	}
+	return items, nil
+}
+
+func (r *PostgresRepository) RecordProjectAccess(ctx context.Context, userID, projectID string, memoryIDs []string) error {
+	if len(memoryIDs) == 0 {
+		return nil
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Project Memory access audit: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, memoryID := range memoryIDs {
+		accessID, idErr := identity.NewUUID()
+		if idErr != nil {
+			return idErr
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO memory_access_logs (
+				id, memory_id, actor_type, actor_id, action, project_id
+			) VALUES ($1, $2, 'USER', $3, 'READ', $4)
+		`, accessID, memoryID, userID, projectID); err != nil {
+			return fmt.Errorf("persist Project Memory access audit: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Project Memory access audit: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresRepository) CreateCandidate(ctx context.Context, input CandidateInput) (Record, error) {
 	id, err := identity.NewUUID()
 	if err != nil {

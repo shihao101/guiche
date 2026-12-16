@@ -25,6 +25,7 @@ import (
 	"github.com/shihao101/guiche/internal/dockerexec"
 	"github.com/shihao101/guiche/internal/evidence"
 	"github.com/shihao101/guiche/internal/modelgateway"
+	"github.com/shihao101/guiche/internal/memory"
 	"github.com/shihao101/guiche/internal/platform/config"
 	"github.com/shihao101/guiche/internal/platform/httpapi"
 	"github.com/shihao101/guiche/internal/policy"
@@ -140,6 +141,14 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	memoryRepository, err := memory.NewPostgresRepository(pool)
+	if err != nil {
+		return err
+	}
+	memoryService, err := memory.NewService(memoryRepository, projectService)
+	if err != nil {
+		return err
+	}
 	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
 	if err != nil { return fmt.Errorf("initialize API capability catalog: %w", err) }
 	toolPolicy := policy.NewEngine("policy-v1", nil)
@@ -217,7 +226,7 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, ToolDeployments: toolDeploymentService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, Memory: memoryService, ToolDeployments: toolDeploymentService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {
