@@ -531,18 +531,19 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 		WITH RECURSIVE descendants(id,parent_delegation_id,depth) AS (
 			SELECT id,parent_delegation_id,depth FROM agent_delegations
 			WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
-			UNION ALL
+			UNION
 			SELECT child.id,child.parent_delegation_id,child.depth
 			FROM agent_delegations child
 			JOIN descendants parent ON child.parent_delegation_id=parent.id
 			WHERE child.project_id=$2 AND child.runtime_run_id=$3
+			  AND parent.depth < $4
 		)
 		SELECT delegation.id::text,delegation.status,COALESCE(delegation.child_task_id::text,'')
 		FROM agent_delegations delegation
 		JOIN descendants ON descendants.id=delegation.id
 		ORDER BY descendants.depth DESC,delegation.id
 		FOR UPDATE OF delegation
-	`, delegationID, projectID, runtimeRunID)
+	`, delegationID, projectID, runtimeRunID, maxAgentDelegationDepth)
 	if err != nil { return fmt.Errorf("lock descendant Agent delegations: %w",err) }
 	activeTaskIDs := make([]string,0)
 	activeDelegationIDs := make([]string,0)

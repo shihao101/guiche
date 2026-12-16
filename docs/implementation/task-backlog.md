@@ -845,3 +845,9 @@
 - [x] 恢复时仍要求委派记录指向上一个 Agent Run 且处于 RUNNING，采用条件更新把当前新 Agent Run ID 写回委派记录；旧执行身份继续通过 agent_runs.resumes_agent_run_id 保留完整历史链。
 - [x] 静态回读确认新旧 Agent Run ID、Task ID、Project ID、Runtime Run ID 参数顺序及状态条件一致。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+## 2026-12-16 追加研发记录：委派取消树的递归边界
+
+- [x] 为取消委派子树的递归查询增加最大委派深度边界，并使用去重 UNION，避免异常层级/循环数据导致取消事务无限递归。
+- [x] 递归仍按持久化 delegation.depth 展开，保留从指定根委派向下取消活动后代的既有语义。
+- [x] 静态回读确认 CTE 深度参数与 maxAgentDelegationDepth 绑定，递归仅继续遍历未超过最大深度的父节点。
+- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
