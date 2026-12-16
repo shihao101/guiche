@@ -21,20 +21,21 @@ func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, 
 			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2
 			  AND NOT previous.id=ANY(lineage.path)
 		),
-		delegation_tree(id,depth) AS (
-			SELECT id,0 FROM agent_delegations
+		delegation_tree(id,depth,path) AS (
+			SELECT id,0,ARRAY[id] FROM agent_delegations
 			WHERE project_id=$1 AND runtime_run_id=$2
 			  AND parent_agent_run_id IN (SELECT id FROM lineage)
 			UNION ALL
-			SELECT child.id,parent.depth+1
+			SELECT child.id,parent.depth+1,parent.path || child.id
 			FROM agent_delegations child
 			JOIN delegation_tree parent ON child.parent_delegation_id=parent.id
-			WHERE child.project_id=$1 AND child.runtime_run_id=$2 AND ($4<=0 OR parent.depth<$4)
+			WHERE child.project_id=$1 AND child.runtime_run_id=$2
+			  AND NOT child.id=ANY(parent.path)
 		)
 	`+agentDelegationSelect+`
 		WHERE project_id=$1 AND runtime_run_id=$2 AND id IN (SELECT id FROM delegation_tree)
 		ORDER BY created_at,id
-	`, projectID, runtimeRunID, parentAgentRunID, r.defaultRunBudget["AGENT_DEPTH"])
+	`, projectID, runtimeRunID, parentAgentRunID)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent delegations: %w", err)
 	}
