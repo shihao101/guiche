@@ -410,7 +410,7 @@ test("Project Memory relationships require an explanation and retain removal his
   await page.getByLabel("移除原因").fill("The two notes were later shown to describe separate contexts.");
   await page.getByRole("button",{name:"移除关联"}).click();
   await expect(page.getByRole("status")).toContainText("关联已移除");
-  await expect(page.getByText("已移除")).toBeVisible();
+  await expect(page.getByText("SUPERSEDES · 已移除", { exact: true })).toBeVisible();
 });
 
 test("project Skill binding is an explicit project-scoped opt-in", async ({ page }) => {
