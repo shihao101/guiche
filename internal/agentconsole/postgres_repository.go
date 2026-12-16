@@ -76,7 +76,7 @@ func (r *PostgresRepository) ListConversations(
 		  AND ($2 = '' OR conversation.project_id = $2)
 		ORDER BY conversation.last_message_at DESC NULLS LAST,
 		         conversation.updated_at DESC, conversation.id
-`, ownerUserID, projectID, limit)
+`, ownerUserID, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console Conversations: %w", err)
 	}
@@ -166,7 +166,7 @@ func (r *PostgresRepository) ListMessages(
 		  AND conversation.owner_user_id = $2
 		  AND conversation.status = 'ACTIVE'
 		ORDER BY message.created_at, message.id
-	`, conversationID, ownerUserID, limit)
+	`, conversationID, ownerUserID)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console messages: %w", err)
 	}
@@ -194,7 +194,7 @@ func (r *PostgresRepository) CreateUserMessageTurn(
 	input SendMessageInput,
 ) (Message, Turn, error) {
 	content := strings.TrimSpace(input.Content)
-	if ownerUserID == "" || input.ConversationID == "" || content == "" || len([]rune(content)) > 12000 {
+	if ownerUserID == "" || input.ConversationID == "" || content == "" {
 		return Message{}, Turn{}, ErrInvalidInput
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -379,9 +379,6 @@ func (r *PostgresRepository) ListTurns(
 	ownerUserID, conversationID string,
 	limit int,
 ) ([]Turn, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 40
-	}
 	rows, err := r.pool.Query(ctx, turnSelect+`
 		WHERE turn.conversation_id = $1
 		  AND conversation.owner_user_id = $2
