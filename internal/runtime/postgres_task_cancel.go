@@ -122,6 +122,14 @@ func cancelRuntimeAgentTasksInTx(
 		return fmt.Errorf("expire Agent messages during Runtime cancellation: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
+		UPDATE approval_requests
+		SET status='REVOKED',decided_at=NOW(),decision_reason=$3
+		WHERE project_id=$2 AND status='PENDING'
+		  AND task_id IN (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2)
+	`, runID, projectID, causeSummary); err != nil {
+		return fmt.Errorf("revoke pending approvals during Runtime cancellation: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
 		UPDATE tool_runs
 		SET status='CANCELLED',completed_at=COALESCE(completed_at,NOW())
 		WHERE project_id=$2
