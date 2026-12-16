@@ -945,15 +945,22 @@ func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation mod
 }
 
 func agentDecisionRoundLimit(limits map[string]int64) int {
-	limit, configured := limits["max_iterations"]
-	if !configured { return 0 }
-	if limit <= 0 { return 0 }
-	// Reserve one model call for Evidence Analysis and, when the budget permits,
-	// one additional call for the post-delegation AI review.
-	if modelCalls, configured := limits["max_model_calls"]; configured && modelCalls > 2 && limit > modelCalls-2 {
-		limit = modelCalls - 2
-	} else if modelCalls, configured := limits["max_model_calls"]; configured && modelCalls > 1 && limit > modelCalls-1 {
-		limit = modelCalls - 1
+	limit := int64(0)
+	if configured, ok := limits["max_iterations"]; ok && configured > 0 {
+		limit = configured
+	}
+	if modelCalls, ok := limits["max_model_calls"]; ok && modelCalls > 0 {
+		// Preserve one model call for final Evidence analysis and, where
+		// available, another for post-delegation review.
+		modelDerivedLimit := int64(0)
+		if modelCalls > 2 {
+			modelDerivedLimit = modelCalls - 2
+		} else if modelCalls > 1 {
+			modelDerivedLimit = modelCalls - 1
+		}
+		if limit == 0 || (modelDerivedLimit > 0 && limit > modelDerivedLimit) {
+			limit = modelDerivedLimit
+		}
 	}
 	return int(limit)
 }
