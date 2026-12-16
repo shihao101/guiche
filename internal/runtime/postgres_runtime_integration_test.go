@@ -1684,9 +1684,17 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if runState, err := repository.GetRun(ctx, admin.User.ID, createdProject.ID, secondRun.ID); err != nil || runState.Status != RunRunning {
 		t.Fatalf("transient model failure prematurely terminated Runtime Run: run=%+v error=%v",runState,err)
 	}
-	// Exercise a delegated child retry while the parent Task is delayed. The
-	// delegation must point at the newly resumed child Agent Run, not its failed predecessor.
-	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW()+INTERVAL '1 hour' WHERE id=$1", secondRunTasks[0].ID); err != nil { t.Fatal(err) }
+	// Resume the parent first so the delegated child remains attached to an
+	// active parent Agent while its own inbox-race retry is exercised.
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW() WHERE id=$1", secondRunTasks[0].ID); err != nil { t.Fatal(err) }
+	retryLease2, err := repository.ClaimNextTask(ctx, "agent-retry-worker-2", 30)
+	if err != nil || retryLease2 == nil || retryLease2.ResumeFromAgentRunID != retryLease1.AgentRunID {
+		t.Fatalf("claim resumed second Agent attempt: lease=%+v error=%v",retryLease2,err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE agent_runs SET status='RUNNING' WHERE id=$1 AND project_id=$2", retryLease2.AgentRunID, createdProject.ID); err != nil {
+		t.Fatalf("activate resumed parent Agent before child retry: %v", err)
+	}
+	// The delegation must point at the newly resumed child Agent Run, not its failed predecessor.
 	if _, err := pool.Exec(ctx, "UPDATE task_budgets SET max_retries=1 WHERE task_id=$1 AND project_id=$2", retryDelegation.ChildTaskID, createdProject.ID); err != nil {
 		t.Fatalf("allow one inbox-race retry for delegated child: %v", err)
 	}
@@ -1710,11 +1718,6 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	}
 	if currentChildAgentRunID != retryChildLease2.AgentRunID {
 		t.Fatalf("delegation child Agent identity = %s, want latest resumed Agent Run %s", currentChildAgentRunID, retryChildLease2.AgentRunID)
-	}
-	if _, err := pool.Exec(ctx, "UPDATE tasks SET next_attempt_at=NOW() WHERE id=$1", secondRunTasks[0].ID); err != nil { t.Fatal(err) }
-	retryLease2, err := repository.ClaimNextTask(ctx, "agent-retry-worker-2", 30)
-	if err != nil || retryLease2 == nil || retryLease2.ResumeFromAgentRunID != retryLease1.AgentRunID {
-		t.Fatalf("claim resumed second Agent attempt: lease=%+v error=%v",retryLease2,err)
 	}
 	if err := repository.FailTask(ctx, *retryLease2, "AGENT_PLAN_MODEL_FAILED", "temporary Planner model transport failure"); err != nil {
 		t.Fatalf("schedule second transient model retry: %v",err)
