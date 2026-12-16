@@ -48,9 +48,9 @@ func BuiltinToolManifests(kaliImageReference string) ([]ToolManifest, error) {
 		SharedRuntimeImage: true,
 		HealthcheckCommand: []string{"nmap", "--version"},
 		HealthcheckTimeout: 20 * time.Second,
-		MemoryBytes: 1073741824,
-		NanoCPUs: 1000000000,
-		PidsLimit: 256,
-		OutputLimit: 262144,
+		MemoryBytes: 0,
+		NanoCPUs: 0,
+		PidsLimit: 0,
+		OutputLimit: 0,
 	}}, nil
 }
