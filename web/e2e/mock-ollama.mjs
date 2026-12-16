@@ -52,7 +52,9 @@ function answer(system, user) {
     const blockedResult = priorToolResults.find(item =>
       ["BLOCKED", "FAILED", "CANCELLED"].includes(String(item.status ?? "").toUpperCase()) ||
       item.error_code || item.blocked_reason
-    );
+    ) ?? ((payload.blocked_reasons ?? []).length > 0
+      ? { blocked_reason: payload.blocked_reasons[0] }
+      : null);
 
     const taskDomain = String(payload.task.domain ?? "").toUpperCase();
     const taskRole = String(
