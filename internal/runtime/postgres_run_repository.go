@@ -36,13 +36,7 @@ func NewPostgresRepository(pool *pgxpool.Pool, configuredDefaults ...map[string]
 	if pool == nil {
 		return nil, errors.New("runtime PostgreSQL pool is required")
 	}
-	defaults := map[string]int64{
-		"max_duration_seconds": 900, "max_iterations": 4, "max_tool_calls": 12,
-		"max_model_calls": 8, "max_retries": 2, "max_concurrency": 1,
-		"max_output_bytes": 8 << 20, "max_cpu_millis": 120000,
-		"max_memory_bytes": 536870912, "max_disk_bytes": 104857600,
-		"max_model_tokens_per_call": 12000, "max_plan_output_tokens": 4000, "max_analysis_output_tokens": 6000,
-	}
+	defaults := make(map[string]int64)
 	if len(configuredDefaults) > 0 {
 		for key, value := range configuredDefaults[0] { defaults[key] = value }
 	}
@@ -247,22 +241,7 @@ func (r *PostgresRepository) GetRun(ctx context.Context, userID, projectID, runI
 	return item, nil
 }
 
-func defaultRunBudgets() map[string]int64 {
-	return map[string]int64{
-		"TOTAL_RUNTIME_SECONDS": 14400,
-		"MODEL_CALLS":           100,
-		"MODEL_TOKENS":          200000,
-		"TOOL_CALLS":            80,
-		"AGENT_COUNT":           12,
-		"AGENT_DEPTH":           2,
-		"REPLAN_COUNT":          3,
-		"RETRY_COUNT":           5,
-		"CONCURRENCY":           3,
-		"OUTPUT_BYTES":          52428800,
-		"PLANNING_MODEL_TOKENS_PER_CALL": 16000,
-		"PLANNING_OUTPUT_TOKENS": 6000,
-	}
-}
+func defaultRunBudgets() map[string]int64 { return make(map[string]int64) }
 
 func mergeRunBudgets(defaults, configured map[string]int64) map[string]int64 {
 	merged := make(map[string]int64, len(defaults)+len(configured))
