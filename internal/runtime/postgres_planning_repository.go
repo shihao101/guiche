@@ -204,7 +204,7 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 	proposal.Objective = strings.TrimSpace(proposal.Objective)
 	if proposal.PlanTitle == "" || len(proposal.PlanTitle) > 200 ||
 		proposal.Objective == "" || len(proposal.Objective) > 4000 ||
-		len(proposal.Tasks) == 0 || len(proposal.Tasks) > 24 {
+		len(proposal.Tasks) == 0 {
 		return fmt.Errorf("%w: title, objective or task count is invalid", ErrPlanInvalid)
 	}
 	domains := make(map[string]struct{}, len(planning.Domains))
@@ -232,12 +232,11 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 		}
 		if len(strings.TrimSpace(task.Title)) == 0 || len(task.Title) > 160 ||
 			len(task.Description) > 5000 || len(task.CompletionCriteria) == 0 ||
-			len(task.CompletionCriteria) > 12 || len(task.RequiredCapabilities) == 0 ||
-			len(task.RequiredCapabilities) > 12 {
+			len(task.RequiredCapabilities) == 0 {
 			return fmt.Errorf("%w: task fields, capabilities or completion criteria are invalid", ErrPlanInvalid)
 		}
-		if len(task.TargetRefs) == 0 || len(task.TargetRefs) > 20 {
-			return fmt.Errorf("%w: every task must include between one and twenty authorized targets", ErrPlanInvalid)
+		if len(task.TargetRefs) == 0 {
+			return fmt.Errorf("%w: every task must include at least one authorized target", ErrPlanInvalid)
 		}
 		seenTargets := make(map[string]struct{}, len(task.TargetRefs))
 		for _, targetRef := range task.TargetRefs {
@@ -253,19 +252,9 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 			}
 			seenTargets[canonical] = struct{}{}
 		}
-		domainCapability, ok := domainPassiveCapability(domain)
-		if !ok {
-			return fmt.Errorf("%w: domain has no registered passive review capability", ErrPlanInvalid)
-		}
-		capabilityFound := false
-		for _, capability := range task.RequiredCapabilities {
-			if capability == domainCapability {
-				capabilityFound = true
-			}
-		}
-		if !capabilityFound {
-			return fmt.Errorf("%w: task must include domain capability %s", ErrPlanInvalid, domainCapability)
-		}
+		// Capability selection is intentionally AI-led. Validate that every
+		// selected capability is registered and executable below; do not impose
+		// a per-domain passive-review baseline or fixed scan sequence.
 		if _, ok := priorityValue(task.Priority); !ok {
 			return fmt.Errorf("%w: unsupported task priority", ErrPlanInvalid)
 		}
@@ -338,25 +327,6 @@ func (r *PostgresRepository) ValidatePlanProposal(ctx context.Context, planning 
 
 func authorizationTargetReference(scope AuthorizationTarget) string {
 	return strings.ToUpper(strings.TrimSpace(scope.TargetType)) + ":" + strings.TrimSpace(scope.NormalizedValue)
-}
-
-func domainPassiveCapability(domain string) (string, bool) {
-	switch domain {
-	case "WEB":
-		return "web.passive_surface_review", true
-	case "API":
-		return "api.schema_review", true
-	case "CLOUD":
-		return "cloud.configuration_review", true
-	case "MOBILE_APP":
-		return "mobile.app_structure_review", true
-	case "MINI_PROGRAM":
-		return "mini_program.surface_review", true
-	case "LLM":
-		return "llm.application_surface_review", true
-	default:
-		return "", false
-	}
 }
 
 func supportedDomain(domain string) bool {
@@ -569,10 +539,12 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 		}
 		baseBudget = mergeAgentBudgetDefaults(baseBudget, r.defaultAgentBudget)
 		for key, requested := range profileProposal.BudgetDefaults {
-			limit, exists := baseBudget[key]
-			if !exists || requested < 0 || requested > limit {
-				return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent budget exceeds base Definition", ErrPlanInvalid)
+			if !isAgentBudgetKey(key) || requested < 0 {
+				return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent contains an unknown or negative resource budget", ErrPlanInvalid)
 			}
+			// Resource budgets are operator-configurable; a base profile's
+			// default is not a hard ceiling. Runtime and parent reservations
+			// enforce the effective limits independently.
 			baseBudget[key] = requested
 		}
 		budgetJSON, err := json.Marshal(baseBudget)
