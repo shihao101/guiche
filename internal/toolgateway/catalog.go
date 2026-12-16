@@ -119,7 +119,7 @@ func capabilityExecutionMode(capabilityKey string) string {
 	case "web.passive_surface_review", "web.well_known_resource_review":
 		return "PASSIVE_LIVE_READ_ONLY"
 	case "web.safe_endpoint_probe":
-		return "PASSIVE_LIVE_READ_ONLY"
+		return "CONTROLLED_ACTIVE_READ_ONLY"
 	case "web.tcp_service_fingerprint":
 		return "CONTROLLED_ACTIVE_READ_ONLY"
 	case "api.safe_endpoint_probe", "api.openapi_document_review", "cloud.public_resource_probe":
