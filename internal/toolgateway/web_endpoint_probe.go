@@ -115,8 +115,8 @@ func (h *WebSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 
 func webEndpointURL(reference string) (string, error) {
 	kind, value, ok := strings.Cut(strings.TrimSpace(reference), ":")
-	if !ok || !strings.EqualFold(kind, "WEB_ENDPOINT") || value == "" {
-		return "", errors.New("Web probe requires one typed WEB_ENDPOINT reference")
+	if !ok || !(strings.EqualFold(kind, "WEB_ENDPOINT") || strings.EqualFold(kind, "URL")) || value == "" {
+		return "", errors.New("Web probe requires one exact typed WEB_ENDPOINT or URL reference")
 	}
 	parsed, err := url.Parse(value)
 	if err != nil || parsed == nil || parsed.Scheme != "https" || parsed.Hostname() == "" ||
