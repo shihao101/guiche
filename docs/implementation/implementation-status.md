@@ -619,3 +619,11 @@
 - Dispatch 列表读取兼容历史不一致记录：若关联 Agent Run 的权威状态为 TIMED_OUT，则 API 状态投影为 TIMED_OUT，即使旧 Dispatch 行尚未同步；前端已有“超时”状态标签。
 - PostgreSQL 18 集成回归构造 Agent Run=TIMED_OUT、Dispatch=RUNNING 的旧数据组合，验证列表返回 TIMED_OUT，同时保留父 Agent、Delegation ID 与深度关系。
 - 本轮仅做源码静态检查并推送；未在本地构建或执行测试。
+
+
+## Agent Console Agent Attempt 恢复谱系可视化
+
+- Agent Dispatch API 新增 `resumes_agent_execution_id`，从权威 `agent_runs.resumes_agent_run_id` 读取本次执行恢复自哪个旧 Agent Attempt；委派回退行没有实际 Agent Run 时返回空值。
+- Agent Console 的 Agent 树现在同时展示父 Agent / Delegation 深度和恢复来源，区分动态专家委派关系与同一 Task 的重试/检查点恢复关系。
+- PostgreSQL 18 集成场景构造已超时的前次 Agent Run 与指向它的恢复 Agent Run，验证 Dispatch 同时保留父 Agent、Delegation ID、深度及恢复来源。
+- 本轮仅进行源码静态检查；未在本地构建或运行测试。
