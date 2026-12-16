@@ -122,3 +122,16 @@
 .auth-state-card .login-submit { width: 100%; margin-top: 8px; }
 .user-avatar-button { padding: 0; border: 0; cursor: pointer; }
 .user-avatar-button:hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+
+/* The unauthenticated document canvas must match the workspace surface. */
+html[data-theme="light"],
+html[data-theme="light"] body,
+html[data-theme="light"] #root {
+  background-color: #eef1f5;
+}
+html[data-theme="dark"],
+html[data-theme="dark"] body,
+html[data-theme="dark"] #root {
+  background-color: #111827;
+}
