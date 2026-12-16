@@ -306,8 +306,9 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 		}
 		idempotencyKey := call.IdempotencyKey
 		if idempotencyKey == "" {
-			sum := sha256.Sum256([]byte(lease.AgentRunID+"|"+call.ReceiverAgentRunID+"|"+string(call.MessageType)+"|"+string(content)))
-			idempotencyKey = "agent-msg-"+hex.EncodeToString(sum[:])
+			idempotencyKey = agentMessageIdempotencyKey(
+				lease.AgentRunID, call.ReceiverAgentRunID, call.DelegationID, call.MessageType, content,
+			)
 		}
 		contentSchema := call.ContentSchema
 		if contentSchema == "" { contentSchema = "agent_message_v1" }
@@ -328,6 +329,16 @@ func (w *AgentTaskWorker) sendAgentMessages(ctx context.Context, lease TaskLease
 		}
 	}
 	return blocked
+}
+
+
+func agentMessageIdempotencyKey(senderAgentRunID, receiverAgentRunID, delegationID string, messageType AgentMessageType, content []byte) string {
+	// Include the delegation scope: identical message bodies sent to the same
+	// specialist for different delegated objectives are distinct operations.
+	sum := sha256.Sum256([]byte(strings.Join([]string{
+		senderAgentRunID, receiverAgentRunID, delegationID, string(messageType), string(content),
+	}, "\x00")))
+	return "agent-msg-" + hex.EncodeToString(sum[:])
 }
 
 func validAgentUUID(value string) bool {

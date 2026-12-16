@@ -73,6 +73,19 @@ func TestCancelDelegatedAgentsAfterParentCancellationUsesBoundedCleanup(t *testi
 }
 
 
+func TestAgentMessageIdempotencyKeyIncludesDelegationScope(t *testing.T) {
+	content := []byte(`{"finding":"same-observation"}`)
+	first := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, content)
+	retry := agentMessageIdempotencyKey("parent", "child", "delegation-a", AgentMessageEvidenceReference, content)
+	otherDelegation := agentMessageIdempotencyKey("parent", "child", "delegation-b", AgentMessageEvidenceReference, content)
+	if first != retry {
+		t.Fatal("same logical message must have a stable idempotency key")
+	}
+	if first == otherDelegation {
+		t.Fatal("identical payloads in different delegations must not collide")
+	}
+}
+
 func TestAppendDelegationResultPreservesFailureStateAndPartialEvidence(t *testing.T) {
 	results := make([]agentToolResult, 0)
 	blocked := make([]string, 0)
