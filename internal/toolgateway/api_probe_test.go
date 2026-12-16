@@ -356,3 +356,35 @@ func TestBuiltinRegistryRegistersWebSafeEndpointProbe(t *testing.T) {
 		t.Fatal("Web safe endpoint probe handler is missing from the production builtin registry")
 	}
 }
+
+
+func TestAPIJSONShapeBoundsUntrustedStructure(t *testing.T) {
+	items := make([]string, 1000)
+	for index := range items { items[index] = `{"value":"never-retain"}` }
+	body := []byte(`{"items":[` + strings.Join(items, ",") + `],"wide":{` + strings.Join(func() []string {
+		keys := make([]string, 100)
+		for index := range keys { keys[index] = fmt.Sprintf("%q:%d", fmt.Sprintf("key_%03d", index), index) }
+		return keys
+	}(), ",") + `}}`)
+	shape := apiJSONShape(body)
+	if len(shape) > apiJSONShapeMaxNodes {
+		t.Fatalf("shape nodes=%d, max=%d", len(shape), apiJSONShapeMaxNodes)
+	}
+	encoded, err := json.Marshal(shape)
+	if err != nil { t.Fatal(err) }
+	text := string(encoded)
+	if strings.Contains(text, "never-retain") {
+		t.Fatal("API response scalar values leaked into structural metadata")
+	}
+	if !strings.Contains(text, `"omitted_items":968`) || !strings.Contains(text, `"omitted_keys":36`) {
+		t.Fatalf("array/object truncation metadata missing: %s", text)
+	}
+	deep := strings.Repeat(`{"next":`, apiJSONShapeMaxDepth+20) + `null` + strings.Repeat(`}`, apiJSONShapeMaxDepth+20)
+	deepShape := apiJSONShape([]byte(deep))
+	if len(deepShape) > apiJSONShapeMaxDepth+1 {
+		t.Fatalf("deep JSON shape exceeded depth bound: %d nodes", len(deepShape))
+	}
+	if deepShape[len(deepShape)-1]["type"] != "depth_limit" {
+		t.Fatalf("deep JSON did not record depth limit: %#v", deepShape[len(deepShape)-1])
+	}
+}

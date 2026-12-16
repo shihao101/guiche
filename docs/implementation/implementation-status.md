@@ -432,3 +432,12 @@
 - 本轮只进行源码静态检查并通过 GitHub API 推送；未在本地构建或运行测试。该提交的 Actions 结果须在阶段统一验证时确认。
 
 - 首轮 Actions 的 Go 单元测试指出 `safeExcerpt` 会在达到字符上限时额外附加 Unicode 省略标记；已将回归断言修正为按 Unicode 字符计数，避免把 UTF-8 字节长度误判为超限。该修复尚待后续 Actions 验证。
+
+
+## 2026-12-16 API response JSON shape resource bounds
+
+- [x] Bound structural JSON evidence independently of response byte limits: maximum 256 nodes, nesting depth 12, 64 object keys per object and 32 sampled array items.
+- [x] Record omitted key/item/node counts while preserving deterministic key ordering and excluding all scalar values.
+- [x] Bound top-level JSON key inventory to the same 64-key limit.
+- [x] Add synthetic regression coverage for large arrays, wide objects, deeply nested JSON and scalar-value non-retention.
+- [ ] Latest GitHub Actions verification pending; no local build or tests were run.

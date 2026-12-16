@@ -134,16 +134,33 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	return json.Marshal(result)
 }
 
+const (
+	apiJSONShapeMaxNodes = 256
+	apiJSONShapeMaxDepth = 12
+	apiJSONShapeMaxKeys = 64
+	apiJSONShapeMaxArraySamples = 32
+)
+
+// apiJSONShape extracts bounded structural metadata from an untrusted API
+// response. It never retains scalar values and caps recursion, node count,
+// object keys and array samples independently of the response byte limit.
 func apiJSONShape(body []byte) []map[string]any {
 	var root any
 	if len(body) == 0 || json.Unmarshal(body, &root) != nil {
 		return nil
 	}
 	nodes := make([]map[string]any, 0)
-	var visit func(any, string)
-	visit = func(value any, path string) {
+	var visit func(any, string, int) bool
+	visit = func(value any, path string, depth int) bool {
+		if len(nodes) >= apiJSONShapeMaxNodes {
+			return false
+		}
 		entry := map[string]any{"path": path}
 		nodes = append(nodes, entry)
+		if depth >= apiJSONShapeMaxDepth {
+			entry["type"] = "depth_limit"
+			return true
+		}
 		switch typed := value.(type) {
 		case nil:
 			entry["type"] = "null"
@@ -156,9 +173,21 @@ func apiJSONShape(body []byte) []map[string]any {
 		case []any:
 			entry["type"] = "array"
 			entry["item_count"] = len(typed)
-			entry["sampled_items"] = len(typed)
-			for index, item := range typed {
-				visit(item, fmt.Sprintf("%s[%d]", path, index))
+			sampleCount := len(typed)
+			if sampleCount > apiJSONShapeMaxArraySamples {
+				sampleCount = apiJSONShapeMaxArraySamples
+			}
+			entry["sampled_items"] = sampleCount
+			entry["omitted_items"] = len(typed) - sampleCount
+			omittedNodes := 0
+			for index := 0; index < sampleCount; index++ {
+				if !visit(typed[index], fmt.Sprintf("%s[%d]", path, index), depth+1) {
+					omittedNodes += sampleCount - index
+					break
+				}
+			}
+			if omittedNodes > 0 {
+				entry["omitted_nodes"] = omittedNodes
 			}
 		case map[string]any:
 			entry["type"] = "object"
@@ -167,15 +196,27 @@ func apiJSONShape(body []byte) []map[string]any {
 				keys = append(keys, key)
 			}
 			sort.Strings(keys)
-			entry["keys"] = keys
-			for _, key := range keys {
-				visit(typed[key], apiJSONChildPath(path, key))
+			keyCount := len(keys)
+			if keyCount > apiJSONShapeMaxKeys {
+				keyCount = apiJSONShapeMaxKeys
+			}
+			entry["keys"] = keys[:keyCount]
+			entry["omitted_keys"] = len(keys) - keyCount
+			omittedNodes := 0
+			for _, key := range keys[:keyCount] {
+				if !visit(typed[key], apiJSONChildPath(path, key), depth+1) {
+					omittedNodes++
+				}
+			}
+			if omittedNodes > 0 {
+				entry["omitted_nodes"] = omittedNodes
 			}
 		default:
 			entry["type"] = "unknown"
 		}
+		return true
 	}
-	visit(root, "$")
+	visit(root, "$", 0)
 	return nodes
 }
 
@@ -189,6 +230,9 @@ func apiJSONTopLevelKeys(body []byte) []string {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	if len(keys) > apiJSONShapeMaxKeys {
+		keys = keys[:apiJSONShapeMaxKeys]
+	}
 	return keys
 }
 
