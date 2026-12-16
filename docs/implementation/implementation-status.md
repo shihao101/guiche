@@ -609,3 +609,5 @@
 - 历史事件回放期间不再为每条事件立即发起一组消息/Turn/Dispatch 查询；采用短窗口合并刷新，避免一批历史事件触发大量重复 API 请求。
 - Conversation 切换或 SSE Effect 清理时关闭连接并清理待执行刷新，避免旧会话的延迟刷新覆盖当前会话状态。
 - 仅进行源码静态检查；未在本地构建或运行测试。
+
+- PostgreSQL 18 集成场景新增反向不一致回归：人为将 Control Turn 标记为 FAILED、保持关联 Runtime Run 为 QUEUED，验证读取仍显示 DISPATCHING，且第二条人工指令仍被 ErrTurnActive 拒绝；随后恢复合成 Turn 状态。
