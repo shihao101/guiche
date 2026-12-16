@@ -68,6 +68,13 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 	if parentStatus != "RUNNING" || taskStatus != "RUNNING" || runStatus != "RUNNING" {
 		return AgentDelegation{}, ErrAgentMessageUnavailable
 	}
+	var sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(source_control_turn_id::text, '')
+		FROM runtime_runs WHERE id=$1 AND project_id=$2
+	`, input.RuntimeRunID, input.ProjectID).Scan(&sourceControlTurnID); err != nil {
+		return AgentDelegation{}, fmt.Errorf("load Manual Console Turn for delegation proposal: %w", err)
+	}
 	var parentCapabilities, parentTargets []string
 	if err := json.Unmarshal(parentCapabilitiesJSON, &parentCapabilities); err != nil {
 		return AgentDelegation{}, fmt.Errorf("decode parent Agent capabilities: %w", err)
@@ -307,11 +314,20 @@ parentMaximum := map[string]int64{
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("persist Agent delegation proposal: %w", err)
 	}
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"parent_agent_run_id": input.ParentAgentRunID,
+		"child_role": input.ChildRole,
+		"depth": depth,
+	}
 	if err := appendRuntimeEvent(ctx, tx, input.ProjectID, parentEngagementID, input.ParentTaskID,
-		"AGENT_DELEGATION_PROPOSED", "Agent 提出了一项受预算和授权范围约束的专业委派。",
-		map[string]any{"delegation_id": delegationID, "parent_agent_run_id": input.ParentAgentRunID,
-			"child_role": input.ChildRole, "depth": depth}); err != nil {
+		"AGENT_DELEGATION_PROPOSED", "Agent 提出了一项受预算和授权范围约束的专业委派。", eventPayload); err != nil {
 		return AgentDelegation{}, err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID, "AGENT_DELEGATION_PROPOSED", eventPayload); err != nil {
+			return AgentDelegation{}, fmt.Errorf("publish delegation proposal to Agent Console: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return AgentDelegation{}, fmt.Errorf("commit Agent delegation proposal: %w", err)
@@ -407,6 +423,13 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	if parentTaskStatus != "RUNNING" || parentAgentStatus != "RUNNING" || runStatus != "RUNNING" {
 		return AgentDelegation{}, ErrAgentMessageUnavailable
 	}
+	var sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(source_control_turn_id::text, '')
+		FROM runtime_runs WHERE id=$1 AND project_id=$2
+	`, runtimeRunID, projectID).Scan(&sourceControlTurnID); err != nil {
+		return AgentDelegation{}, fmt.Errorf("load Manual Console Turn for delegation acceptance: %w", err)
+	}
 	var childProfileAvailable bool
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -498,10 +521,19 @@ func (r *PostgresRepository) AcceptAgentDelegation(ctx context.Context, projectI
 	if err != nil {
 		return AgentDelegation{}, fmt.Errorf("accept Agent delegation: %w", err)
 	}
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"child_task_id": childTaskID,
+		"child_role": childRole,
+	}
 	if err := appendRuntimeEvent(ctx, tx, projectID, engagementID, parentTaskID,
-		"AGENT_DELEGATION_ACCEPTED", "Agent 委派已通过校验并创建子 Task。",
-		map[string]any{"delegation_id": delegationID, "child_task_id": childTaskID, "child_role": childRole}); err != nil {
+		"AGENT_DELEGATION_ACCEPTED", "Agent 委派已通过校验并创建子 Task。", eventPayload); err != nil {
 		return AgentDelegation{}, err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID, "AGENT_DELEGATION_ACCEPTED", eventPayload); err != nil {
+			return AgentDelegation{}, fmt.Errorf("publish delegation acceptance to Agent Console: %w", err)
+		}
 	}
 	item, err := getAgentDelegationByIDTx(ctx, tx, projectID, runtimeRunID, delegationID)
 	if err != nil {
