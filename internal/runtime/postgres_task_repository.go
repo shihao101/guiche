@@ -996,21 +996,6 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE agent_delegations AS delegation
-			SET status='CANCELLED',
-			    result_summary=jsonb_build_object('status','CANCELLED',
-			        'summary','Parent Agent failed before accepting the proposed specialist work.',
-			        'evidence_ids','[]'::jsonb),
-			    error_code='PARENT_AGENT_FAILED',
-			    error_summary='Parent Agent failed before accepting the proposed specialist work.',
-			    completed_at=NOW(),reserved_budget='{}'::jsonb
-			WHERE delegation.project_id=$1 AND delegation.runtime_run_id=$2
-			  AND delegation.parent_agent_run_id IN (SELECT id FROM lineage)
-			  AND delegation.status='PROPOSED'
-		`, lease.ProjectID, lease.RuntimeRunID, lease.AgentRunID); err != nil {
-			return fmt.Errorf("cancel unaccepted child delegations after Agent failure: %w", err)
-		}
-		_, err = tx.Exec(ctx, `
-			UPDATE agent_delegations AS delegation
 			SET status='FAILED',
 			    result_summary=jsonb_build_object(
 			        'status','FAILED','error_code',$1::text,'summary',$2::text,
