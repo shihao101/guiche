@@ -925,9 +925,6 @@ func agentDecisionRoundLimit(limits map[string]int64) int {
 	if limit <= 0 {
 		limit = 1
 	}
-	if limit > 12 {
-		limit = 12
-	}
 	// Reserve one model call for Evidence Analysis and, when the budget permits,
 	// one additional call for the post-delegation AI review.
 	if modelCalls := limits["max_model_calls"]; modelCalls > 2 && limit > modelCalls-2 {
@@ -942,9 +939,6 @@ func agentToolCallLimit(limits map[string]int64) int {
 	limit := limits["max_tool_calls"]
 	if limit <= 0 {
 		return 1
-	}
-	if limit > 12 {
-		return 12
 	}
 	return int(limit)
 }
