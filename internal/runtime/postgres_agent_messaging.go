@@ -45,9 +45,10 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 		return existing, nil
 	}
 
-	var engagementID, taskID string
+	var engagementID, taskID, sourceControlTurnID string
 	err = tx.QueryRow(ctx, `
-		SELECT sender.engagement_id::text, sender.task_id::text
+		SELECT sender.engagement_id::text, sender.task_id::text,
+		       COALESCE(run.source_control_turn_id::text,'')
 		FROM agent_runs sender
 		JOIN agent_runs receiver
 		  ON receiver.id=$4 AND receiver.project_id=sender.project_id
@@ -59,7 +60,7 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 		  AND receiver.status NOT IN ('COMPLETED','FAILED','CANCELLED','QUARANTINED','TIMED_OUT')
 		  AND run.status NOT IN ('CANCELLED','FAILED','SUCCEEDED','BUDGET_EXHAUSTED')
 		FOR SHARE OF sender, receiver, run
-	`, input.SenderAgentRunID, input.ProjectID, input.RuntimeRunID, input.ReceiverAgentRunID).Scan(&engagementID, &taskID)
+	`, input.SenderAgentRunID, input.ProjectID, input.RuntimeRunID, input.ReceiverAgentRunID).Scan(&engagementID, &taskID, &sourceControlTurnID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentMessage{}, ErrAgentMessageUnavailable
 	}
@@ -144,6 +145,18 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 		map[string]any{"message_id": messageID, "sender_agent_run_id": input.SenderAgentRunID,
 			"receiver_agent_run_id": input.ReceiverAgentRunID, "message_type": input.MessageType}); err != nil {
 		return AgentMessage{}, err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"AGENT_MESSAGE_SENT", map[string]any{
+				"message_id": messageID,
+				"sender_agent_run_id": input.SenderAgentRunID,
+				"receiver_agent_run_id": input.ReceiverAgentRunID,
+				"message_type": input.MessageType,
+				"delegation_id": input.DelegationID,
+			}); err != nil {
+			return AgentMessage{}, fmt.Errorf("publish Agent collaboration message to Console: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return AgentMessage{}, fmt.Errorf("commit Agent message: %w", err)
