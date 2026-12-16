@@ -307,23 +307,3 @@ func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
 	return command, normalized, nil
 }
 
-func buildCommandWithProfile(toolKey, target, profile string) ([]string, string, error) {
-	if toolKey != "builtin.kali.nmap_tcp_fingerprint" {
-		return nil, "", ErrInvalidExecution
-	}
-	ip := net.ParseIP(target)
-	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {
-		return nil, "", ErrInvalidExecution
-	}
-	normalized := ip.To4().String()
-	ports, hostTimeout := "100", "25s"
-	switch profile {
-	case "tcp-top100":
-	case "tcp-top1000":
-		ports, hostTimeout = "1000", "60s"
-	default:
-		return nil, "", ErrInvalidExecution
-	}
-	command := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", ports, "--max-retries", "1", "--host-timeout", hostTimeout, "--reason", "-oX", "-", normalized}
-	return command, normalized, nil
-}
