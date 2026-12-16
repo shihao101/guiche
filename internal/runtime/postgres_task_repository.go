@@ -706,7 +706,7 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 			FROM agent_runs previous
 			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
 			WHERE previous.project_id=$1 AND previous.runtime_run_id=$2 AND parent_lineage.depth<8
-		)
+		),
 		delegation_tree(id,depth) AS (
 			SELECT id,0 FROM agent_delegations
 			WHERE project_id=$1 AND runtime_run_id=$2
