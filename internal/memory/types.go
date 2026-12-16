@@ -28,6 +28,7 @@ type Record struct {
 	Metadata        map[string]any `json:"metadata"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
+	ValidUntil      *time.Time     `json:"valid_until,omitempty"`
 }
 
 type Relationship struct {
@@ -120,6 +121,7 @@ type MemoryVersion struct {
 	ChangeReason    string    `json:"change_reason"`
 	ChangedByType   string    `json:"changed_by_type"`
 	CreatedAt       time.Time `json:"created_at"`
+	ValidUntil      *time.Time `json:"valid_until,omitempty"`
 }
 
 type managementRepository interface {
@@ -132,6 +134,7 @@ type lifecycleRepository interface {
 	managementRepository
 	ListMemoryVersions(ctx context.Context, projectID, memoryID string) ([]MemoryVersion, error)
 	UpdateMemoryStatus(ctx context.Context, userID, projectID, memoryID, status, reason string) error
+	SetMemoryExpiration(ctx context.Context, userID, projectID, memoryID string, validUntil *time.Time, reason string) error
 }
 
 type Service struct {
@@ -289,6 +292,16 @@ func (s *Service) UpdateStatus(ctx context.Context, userID, projectID, memoryID,
 		return ErrDependenciesRequired
 	}
 	return repository.UpdateMemoryStatus(ctx, userID, projectID, memoryID, status, reason)
+}
+
+// SetExpiration updates the validity boundary while preserving an immutable version.
+func (s *Service) SetExpiration(ctx context.Context, userID, projectID, memoryID string, validUntil *time.Time, reason string) error {
+	reason = normalize(reason, 2000)
+	if userID == "" || projectID == "" || memoryID == "" || reason == "" || (validUntil != nil && !validUntil.After(time.Now())) { return ErrInvalidInput }
+	if err := s.projects.CheckProjectPermission(ctx, userID, projectID, "assessment.manage", "project.manage"); err != nil { return ErrForbidden }
+	repository, ok := s.repository.(lifecycleRepository)
+	if !ok { return ErrDependenciesRequired }
+	return repository.SetMemoryExpiration(ctx, userID, projectID, memoryID, validUntil, reason)
 }
 
 func (s *Service) ListRelationships(ctx context.Context, userID, projectID, memoryID string) ([]Relationship, error) {

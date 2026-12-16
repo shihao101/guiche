@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/shihao101/guiche/internal/auth"
 	"github.com/shihao101/guiche/internal/memory"
@@ -39,6 +40,7 @@ func registerMemoryRoutes(
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/memory/candidates/{candidateID}/review", handler.reviewCandidate)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/memory/{memoryID}/versions", handler.listVersions)
 	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/memory/{memoryID}", handler.updateStatus)
+	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/memory/{memoryID}/expiration", handler.updateExpiration)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/memory/{memoryID}/relationships", handler.listRelationships)
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/memory/{memoryID}/relationships", handler.createRelationship)
 	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/memory/relationships/{relationshipID}", handler.setRelationshipStatus)
@@ -102,6 +104,27 @@ func (h *memoryRoutes) reviewCandidate(w http.ResponseWriter, r *http.Request) {
 type updateMemoryStatusRequest struct {
 	Status string `json:"status"`
 	Reason string `json:"reason"`
+}
+
+type updateMemoryExpirationRequest struct {
+	ValidUntil *time.Time `json:"valid_until"`
+	Reason string `json:"reason"`
+}
+
+func (h *memoryRoutes) updateExpiration(w http.ResponseWriter, r *http.Request) {
+	session, ok := h.common.session(w, r, true)
+	if !ok { return }
+	var input updateMemoryExpirationRequest
+	if !decodeAuthJSON(w, r, &input) { return }
+	if err := h.service.SetExpiration(r.Context(), session.UserID, r.PathValue("projectID"),
+		r.PathValue("memoryID"), input.ValidUntil, input.Reason); err != nil {
+		h.writeError(w, r, "update Project Memory expiration", err)
+		return
+	}
+	writeAPIJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{"memory_id": r.PathValue("memoryID"), "valid_until": input.ValidUntil},
+		"meta": requestMeta(r),
+	})
 }
 
 func (h *memoryRoutes) listVersions(w http.ResponseWriter, r *http.Request) {

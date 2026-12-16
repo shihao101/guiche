@@ -68,8 +68,8 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 60 {
-		t.Fatalf("applied migrations = %d, want 60", count)
+	if count != 61 {
+		t.Fatalf("applied migrations = %d, want 61", count)
 	}
 
 	var builtInProfilesWithBudgetCeilings int

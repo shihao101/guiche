@@ -29,7 +29,7 @@ func (r *PostgresRepository) Retrieve(ctx context.Context, input SearchInput) ([
 		       COALESCE(task_id::text, ''), COALESCE(runtime_turn_id::text, ''),
 		       memory_type, title, content, source_type, source_reference,
 		       confidence::float8, trust_level, status, version, metadata,
-		       created_at, updated_at
+		       created_at, updated_at, valid_until
 		FROM memory_records
 		WHERE status = 'ACTIVE'
 		  AND valid_from <= NOW()
@@ -70,7 +70,7 @@ func (r *PostgresRepository) Retrieve(ctx context.Context, input SearchInput) ([
 			&item.RuntimeRunID, &item.TaskID, &item.RuntimeTurnID,
 			&item.MemoryType, &item.Title, &item.Content, &item.SourceType, &item.SourceReference,
 			&item.Confidence, &item.TrustLevel, &item.Status, &item.Version, &metadata,
-			&item.CreatedAt, &item.UpdatedAt,
+			&item.CreatedAt, &item.UpdatedAt, &item.ValidUntil,
 		); err != nil {
 			return nil, fmt.Errorf("scan Memory record: %w", err)
 		}
@@ -264,7 +264,8 @@ func (r *PostgresRepository) ListMemoryVersions(ctx context.Context, projectID, 
 	rows, err := r.pool.Query(ctx, `
 		SELECT version.id::text, version.version, version.content,
 		       version.source_type, version.source_reference, version.confidence::float8,
-		       version.trust_level, version.change_reason, version.changed_by_type, version.created_at
+		       version.trust_level, version.change_reason, version.changed_by_type, version.created_at,
+		       version.valid_until
 		FROM memory_versions version
 		JOIN memory_records memory ON memory.id=version.memory_id
 		WHERE memory.project_id=$1 AND memory.id=$2
@@ -280,7 +281,7 @@ func (r *PostgresRepository) ListMemoryVersions(ctx context.Context, projectID, 
 		if err := rows.Scan(
 			&item.ID, &item.Version, &item.Content, &item.SourceType,
 			&item.SourceReference, &item.Confidence, &item.TrustLevel,
-			&item.ChangeReason, &item.ChangedByType, &item.CreatedAt,
+			&item.ChangeReason, &item.ChangedByType, &item.CreatedAt, &item.ValidUntil,
 		); err != nil {
 			return nil, fmt.Errorf("scan Project Memory version: %w", err)
 		}
@@ -360,6 +361,43 @@ func (r *PostgresRepository) UpdateMemoryStatus(ctx context.Context, userID, pro
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit Project Memory lifecycle transition: %w", err)
 	}
+	return nil
+}
+
+func (r *PostgresRepository) SetMemoryExpiration(ctx context.Context, userID, projectID, memoryID string, validUntil *time.Time, reason string) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil { return fmt.Errorf("begin Memory expiration update: %w", err) }
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var snapshot MemoryVersion
+	err = tx.QueryRow(ctx, `
+		SELECT version, content, source_type, source_reference, confidence::float8,
+		       trust_level, valid_until
+		FROM memory_records WHERE id=$1 AND project_id=$2 AND status='ACTIVE' FOR UPDATE
+	`, memoryID, projectID).Scan(&snapshot.Version, &snapshot.Content, &snapshot.SourceType,
+		&snapshot.SourceReference, &snapshot.Confidence, &snapshot.TrustLevel, &snapshot.ValidUntil)
+	if errors.Is(err, pgx.ErrNoRows) { return ErrNotFound }
+	if err != nil { return fmt.Errorf("lock active Memory for expiration update: %w", err) }
+	versionID, err := identity.NewUUID()
+	if err != nil { return err }
+	if _, err := tx.Exec(ctx, `
+		UPDATE memory_records SET valid_until=$3, version=version+1, updated_at=NOW()
+		WHERE id=$1 AND project_id=$2 AND status='ACTIVE'
+	`, memoryID, projectID, validUntil); err != nil { return fmt.Errorf("update Memory expiration: %w", err) }
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO memory_versions(id,memory_id,version,content,source_type,source_reference,
+			confidence,trust_level,change_reason,changed_by_type,valid_until)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'USER',$10)
+	`, versionID, memoryID, snapshot.Version+1, snapshot.Content, snapshot.SourceType,
+		snapshot.SourceReference, snapshot.Confidence, snapshot.TrustLevel, reason, validUntil); err != nil {
+		return fmt.Errorf("persist Memory expiration version: %w", err)
+	}
+	accessID, err := identity.NewUUID()
+	if err != nil { return err }
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO memory_access_logs(id,memory_id,actor_type,actor_id,action,project_id)
+		VALUES($1,$2,'USER',$3,'UPDATE',$4)
+	`, accessID, memoryID, userID, projectID); err != nil { return fmt.Errorf("persist Memory expiration audit: %w", err) }
+	if err := tx.Commit(ctx); err != nil { return fmt.Errorf("commit Memory expiration update: %w", err) }
 	return nil
 }
 
