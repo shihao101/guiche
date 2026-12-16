@@ -548,3 +548,11 @@
 - 移除 Runtime Run 详情中重复渲染的第二份 Agent 消息协作时间线，保留信息更完整的主区块（发送/接收 Agent、消息类型与状态、Correlation、委派关联、投递次数、ACK 时间、错误摘要、Schema、结构化内容及信任分类）。
 - 项目活动时间线与 Runtime 详情仍各自承担不同职责：前者提供跨 Run 项目事件流，后者展示单次 Run 的详细协作消息，不互相替代。
 - 当前仓库未发现独立 Web 组件测试文件；本次仅进行 GitHub 源码静态检查，未执行本地构建或测试。
+
+
+## 2026-12-16 Agent Console 列表查询分页边界修复
+
+- 修复 PostgreSQL Agent Console 的 Conversation、Message、Turn 列表方法接收 `limit` 却未应用到 SQL 的问题；三个查询现按最新记录排序后在数据库侧限制返回行数。
+- 增加 Repository 层列表限制归一化：非正数使用调用方默认值，过大值按对应列表 API 的最大值收敛，避免绕过 HTTP 参数解析直接调用 Repository 时无界读取。
+- Message 与 Turn 查询仍先取最新 N 条，再反转为前端所需的时间正序；不会因分页限制而返回最旧记录。
+- 新增 `normalizeAgentConsoleListLimit` 单元测试，覆盖默认值、负值、正常值、上限和异常参数组合。未执行本地构建或测试。
