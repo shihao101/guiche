@@ -428,7 +428,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	// Profile default unrelated to the scenario under test.
 	if _, err := pool.Exec(ctx, `
 		UPDATE task_budgets
-		SET max_model_calls=100,max_tool_calls=100,max_iterations=100
+		SET max_model_calls=1000,max_tool_calls=1000,max_iterations=1000
 		WHERE task_id=$1 AND project_id=$2
 	`, tasks[0].ID, createdProject.ID); err != nil {
 		t.Fatalf("configure explicit Agent execution test budget: %v", err)
@@ -438,7 +438,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	// a ceiling. Unconfigured resources are intentionally unlimited.
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
-		VALUES ($1, $2, 'MODEL_CALLS', 100)
+		VALUES ($1, $2, 'MODEL_CALLS', 1000000)
 		ON CONFLICT (runtime_run_id, resource_type)
 		DO UPDATE SET max_amount = EXCLUDED.max_amount, used_amount = 0, reserved_amount = 0
 	`, run.ID, createdProject.ID); err != nil {
@@ -456,7 +456,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := repository.CommitBudget(ctx, reservation.ID, 1); err != nil {
 		t.Fatalf("settle actual model call usage: %v", err)
 	}
-	if _, err := repository.ReserveBudget(ctx, run.ID, createdProject.ID, "MODEL_CALLS", 1000, "runtime-budget-overflow"); !errors.Is(err, ErrBudgetExhausted) {
+	if _, err := repository.ReserveBudget(ctx, run.ID, createdProject.ID, "MODEL_CALLS", 10000000, "runtime-budget-overflow"); !errors.Is(err, ErrBudgetExhausted) {
 		t.Fatalf("budget overflow error = %v, want ErrBudgetExhausted", err)
 	}
 
@@ -856,7 +856,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	// This integration scenario deliberately exercises four active generations,
 	// so expand only this fixture's global concurrency ceiling.
 	if _,err:=pool.Exec(ctx,`
-		UPDATE runtime_budget_counters SET max_amount=6,updated_at=NOW()
+		UPDATE runtime_budget_counters SET max_amount=1000,updated_at=NOW()
 		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='CONCURRENCY'
 	`,run.ID,createdProject.ID);err!=nil {
 		t.Fatalf("raise isolated Runtime concurrency fixture for peer test: %v",err)
