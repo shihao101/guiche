@@ -9,8 +9,7 @@ SET input_schema = '{"type":"object","additionalProperties":false}'::jsonb,
     output_schema = '{"type":"object","required":["status","target","profile","exit_code"]}'::jsonb,
     max_duration_seconds = 30,
     max_output_bytes = 262144,
-    resource_profile = '{"cpu_millis":1000,"memory_bytes":1073741824,"pids_limit":256,"concurrency":1,"profile":"tcp-top-100-service-fingerprint"}'::jsonb,
-    updated_at = NOW()
+    resource_profile = '{"cpu_millis":1000,"memory_bytes":1073741824,"pids_limit":256,"concurrency":1,"profile":"tcp-top-100-service-fingerprint"}'::jsonb
 FROM tools tool
 WHERE version.tool_id = tool.id
   AND tool.tool_key = 'builtin.kali.nmap_tcp_fingerprint';
