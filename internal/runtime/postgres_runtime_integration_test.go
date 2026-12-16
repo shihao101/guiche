@@ -2073,6 +2073,44 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if err != nil || activeCancelTaskLease == nil {
 		t.Fatalf("claim live Task for Run cancellation test: lease=%+v error=%v", activeCancelTaskLease, err)
 	}
+	// Link a live Console Dispatch to this Agent Run so Run cancellation must
+	// close the user-visible Dispatch lifecycle as well as the execution lease.
+	dispatchConversationID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	dispatchMessageID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	dispatchTurnID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	dispatchID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_conversations (id, owner_user_id, workspace_id, project_id, engagement_id, title)
+		VALUES ($1, $2, $3, $4, $5, 'Dispatch cancellation integration')
+	`, dispatchConversationID, admin.User.ID, admin.WorkspaceID, createdProject.ID, readyEngagement.ID); err != nil {
+		t.Fatalf("create Dispatch cancellation conversation: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_messages (id, conversation_id, role, sender_user_id, content)
+		VALUES ($1, $2, 'USER_MESSAGE', $3, 'Cancel the active Agent Dispatch')
+	`, dispatchMessageID, dispatchConversationID, admin.User.ID); err != nil {
+		t.Fatalf("create Dispatch cancellation source message: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_turns (
+			id, conversation_id, source_message_id, initiating_user_id,
+			source_type, project_id, engagement_id, status
+		) VALUES ($1, $2, $3, $4, 'HUMAN_MESSAGE', $5, $6, 'RUNNING')
+	`, dispatchTurnID, dispatchConversationID, dispatchMessageID, admin.User.ID, createdProject.ID, readyEngagement.ID); err != nil {
+		t.Fatalf("create Dispatch cancellation Control Turn: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO control_agent_dispatches (
+			id, conversation_id, command_turn_id, project_id,
+			agent_execution_id, agent_type, agent_name, assigned_objective, status, started_at
+		) VALUES ($1, $2, $3, $4, $5, 'GENERAL', 'integration-agent', 'cancel lifecycle fixture', 'RUNNING', NOW())
+	`, dispatchID, dispatchConversationID, dispatchTurnID, createdProject.ID, activeCancelTaskLease.AgentRunID); err != nil {
+		t.Fatalf("create active Control Agent Dispatch fixture: %v", err)
+	}
 	cancelledActiveRun, err := repository.CancelRun(ctx, admin.User.ID, createdProject.ID, activeCancelCandidate.ID,
 		"Integration test verifies cascading cancellation of live Task and Agent leases.")
 	if err != nil || cancelledActiveRun.Status != RunCancelled {
@@ -2090,6 +2128,13 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	}
 	if cancelledTaskStatus != "CANCELLED" || cancelledAgentStatus != "CANCELLED" {
 		t.Fatalf("Run cancellation left Task/Agent active: task=%s agent=%s", cancelledTaskStatus, cancelledAgentStatus)
+	}
+	var dispatchStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM control_agent_dispatches WHERE id=$1", dispatchID).Scan(&dispatchStatus); err != nil {
+		t.Fatalf("read cancelled Control Agent Dispatch: %v", err)
+	}
+	if dispatchStatus != "CANCELLED" {
+		t.Fatalf("Run cancellation left Console Dispatch status=%s, want CANCELLED", dispatchStatus)
 	}
 	var remainingTaskLeases int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_leases WHERE task_id=$1 AND project_id=$2", activeCancelTaskLease.TaskID, createdProject.ID).Scan(&remainingTaskLeases); err != nil {
