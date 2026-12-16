@@ -45,7 +45,7 @@ func TestParseSkillArchiveRejectsUnsafePathsAndLinks(t *testing.T){
 }
 
 func TestParseSkillArchiveUsesOperatorBudgetsAndZeroMeansUnlimited(t *testing.T){
- entries:=map[string][]byte{"sample-skill/SKILL.md":[]byte("---\nname: sample-skill\ndescription: Sample.\ndomain: WEB\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n")}
+ entries:=map[string][]byte{"sample-skill/SKILL.md":[]byte("---\nname: sample-skill\ndescription: Sample.\ndomain: WEB\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\nUse the references only when they help answer the authorized task. Preserve observations and their sources.\n")}
  for i:=0;i<12;i++{entries[fmt.Sprintf("sample-skill/references/ref-%02d.md",i)]=[]byte("ref")}
  archive:=makeSkillArchive(t,entries)
  if _,err:=ParseSkillArchive(archive,RegistryLimits{});err!=nil{t.Fatalf("zero budgets invented limits: %v",err)}
