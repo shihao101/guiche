@@ -548,6 +548,18 @@ func TestReviewMobilePackageParsesIOSPrivacyManifest(t *testing.T) {
 	}
 }
 
+func TestInspectIOSPrivacyManifestFlagsTrackingWithoutDeclaredDomains(t *testing.T) {
+	raw, err := plist.Marshal(map[string]interface{}{"NSPrivacyTracking": true}, plist.BinaryFormat)
+	if err != nil { t.Fatalf("marshal privacy manifest: %v", err) }
+	metadata, observations, ok := inspectIOSPrivacyManifest(raw)
+	if !ok || metadata["tracking_declared"] != true || metadata["tracking_domain_count"] != 0 {
+		t.Fatalf("tracking declaration was not parsed: %#v", metadata)
+	}
+	if len(observations) != 1 || observations[0]["code"] != "IOS_PRIVACY_TRACKING_WITHOUT_DOMAINS" {
+		t.Fatalf("expected tracking/domain consistency observation, got %#v", observations)
+	}
+}
+
 func TestReviewMobilePackageReadsAllMetadataEntries(t *testing.T) {
 	var buffer bytes.Buffer
 	writer:=zip.NewWriter(&buffer)
