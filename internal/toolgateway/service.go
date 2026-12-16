@@ -161,7 +161,7 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 		return Result{ToolRunID: runID, CapabilityKey: request.CapabilityKey}, fmt.Errorf("%w: %v", ErrBudgetExhausted, budgetErr)
 	}
 
-	maxDuration := definition.MaxDuration
+	maxDuration := int64(definition.MaxDuration)
 	maxOutput := definition.MaxOutput
 	if value, ok := s.executionBudgetDefaults["max_duration_seconds"]; ok {
 		maxDuration = value
