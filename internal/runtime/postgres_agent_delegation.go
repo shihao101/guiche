@@ -550,16 +550,63 @@ func (r *PostgresRepository) RejectAgentDelegation(ctx context.Context, projectI
 	if projectID == "" || runtimeRunID == "" || delegationID == "" || len(reason) == 0 || len(reason) > 1200 {
 		return ErrAgentCollaborationInvalid
 	}
-	command, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Agent delegation rejection: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	var engagementID, sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT engagement_id::text,COALESCE(source_control_turn_id::text,'')
+		FROM runtime_runs
+		WHERE id=$1 AND project_id=$2
+		FOR UPDATE
+	`, runtimeRunID, projectID).Scan(&engagementID, &sourceControlTurnID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTaskNotFound
+		}
+		return fmt.Errorf("load Runtime Run for delegation rejection: %w", err)
+	}
+
+	var parentTaskID, childRole string
+	command, err := tx.Exec(ctx, `
 		UPDATE agent_delegations
-		SET status='REJECTED',error_code='DELEGATION_REJECTED',error_summary=$4,completed_at=NOW()
+		SET status='REJECTED',error_code='DELEGATION_REJECTED',
+		    error_summary=$4,completed_at=NOW(),reserved_budget='{}'::jsonb
 		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND status='PROPOSED'
-	`, delegationID, projectID, runtimeRunID, reason)
+	`, delegationID, projectID, runtimeRunID, safeSummary(reason))
 	if err != nil {
 		return fmt.Errorf("reject Agent delegation: %w", err)
 	}
 	if command.RowsAffected() != 1 {
 		return ErrAgentMessageUnavailable
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT parent_task_id::text,child_role
+		FROM agent_delegations
+		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3
+	`, delegationID, projectID, runtimeRunID).Scan(&parentTaskID, &childRole); err != nil {
+		return fmt.Errorf("load rejected Agent delegation context: %w", err)
+	}
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"parent_task_id": parentTaskID,
+		"child_role": childRole,
+		"reason": safeSummary(reason),
+	}
+	if err := appendRuntimeEvent(ctx, tx, projectID, engagementID, parentTaskID,
+		"AGENT_DELEGATION_REJECTED", "父 Agent 或策略决策拒绝了该专家委派提案。", eventPayload); err != nil {
+		return err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID,
+			"AGENT_DELEGATION_REJECTED", eventPayload); err != nil {
+			return fmt.Errorf("publish delegation rejection to Agent Console: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Agent delegation rejection: %w", err)
 	}
 	return nil
 }
