@@ -1110,11 +1110,51 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err != nil {
 		return fmt.Errorf("mark Runtime Run failed: %w", err)
 	}
+	var cancelledWork map[string]int
+	if lease.ControlTurnID != "" {
+		var agentRuns, tasks, delegations, messages, toolRuns, approvals int
+		if err := tx.QueryRow(ctx, `
+			SELECT
+			 (SELECT COUNT(*) FROM agent_runs WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status NOT IN ('COMPLETED','FAILED','CANCELLED','QUARANTINED','TIMED_OUT')),
+			 (SELECT COUNT(*) FROM tasks WHERE runtime_run_id=$1 AND project_id=$2
+			  AND id<>$3 AND status NOT IN ('COMPLETED','FAILED','CANCELLED')),
+			 (SELECT COUNT(*) FROM agent_delegations WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')),
+			 (SELECT COUNT(*) FROM agent_messages WHERE runtime_run_id=$1 AND project_id=$2
+			  AND status IN ('PENDING','PROCESSING')),
+			 (SELECT COUNT(*) FROM tool_runs WHERE project_id=$2 AND task_id IN
+			  (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2 AND id<>$3)
+			  AND status IN ('REQUESTED','POLICY_CHECKING','WAITING_APPROVAL','QUEUED','RUNNING')),
+			 (SELECT COUNT(*) FROM approval_requests WHERE project_id=$2 AND status='PENDING'
+			  AND task_id IN (SELECT id FROM tasks WHERE runtime_run_id=$1 AND project_id=$2 AND id<>$3))
+		`, lease.RuntimeRunID, lease.ProjectID, lease.TaskID).Scan(
+			&agentRuns, &tasks, &delegations, &messages, &toolRuns, &approvals); err != nil {
+			return fmt.Errorf("count remaining Agent work before failure propagation: %w", err)
+		}
+		cancelledWork = map[string]int{
+			"agent_run_count": agentRuns, "task_count": tasks,
+			"delegation_count": delegations, "message_count": messages,
+			"tool_run_count": toolRuns, "approval_count": approvals,
+		}
+	}
 	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID,
 		"RUNTIME_RUN_ABORTED", "Another task failed; remaining Agent work was cancelled."); err != nil {
 		return err
 	}
 	if lease.ControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
+			"AGENT_WORK_CANCELLED", map[string]any{
+				"agent_run_count": cancelledWork["agent_run_count"],
+				"task_count": cancelledWork["task_count"],
+				"delegation_count": cancelledWork["delegation_count"],
+				"message_count": cancelledWork["message_count"],
+				"tool_run_count": cancelledWork["tool_run_count"],
+				"approval_count": cancelledWork["approval_count"],
+				"cause": "RUNTIME_RUN_ABORTED",
+			}); err != nil {
+			return err
+		}
 		if err := appendControlTurnEventInTx(ctx, tx, lease.ControlTurnID,
 			"AGENT_TASK_FAILED", map[string]any{
 				"task_id": lease.TaskID, "agent_run_id": lease.AgentRunID,
