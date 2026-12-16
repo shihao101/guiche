@@ -1668,6 +1668,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		ProposedBudget: map[string]int64{
 			"max_duration_seconds": 60, "max_iterations": 1, "max_tool_calls": 1,
 			"max_model_calls": 1, "max_retries": 0, "max_concurrency": 1, "max_output_bytes": 1024,
+			"max_cpu_millis": 10000, "max_memory_bytes": 16777216, "max_disk_bytes": 8388608,
 		},
 		CompletionCriteria: []string{"Return an evidence-linked specialist result."},
 	})
