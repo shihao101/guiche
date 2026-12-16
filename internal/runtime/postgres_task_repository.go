@@ -684,6 +684,26 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
 		return err
 	}
+	// Serialize completion with ProposeAgentDelegation, which locks these same
+	// parent rows before checking that the Task and Agent Run are still active.
+	var lockedAgentRunID string
+	err = tx.QueryRow(ctx, `
+		SELECT agent.id::text
+		FROM agent_runs agent
+		JOIN tasks task ON task.id=agent.task_id AND task.project_id=agent.project_id
+		JOIN runtime_runs run ON run.id=agent.runtime_run_id AND run.project_id=agent.project_id
+		WHERE agent.id=$1 AND agent.project_id=$2 AND agent.runtime_run_id=$3 AND task.id=$4
+		FOR UPDATE OF agent,task,run
+	`, lease.AgentRunID, lease.ProjectID, lease.RuntimeRunID, lease.TaskID).Scan(&lockedAgentRunID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrTaskLeaseLost
+	}
+	if err != nil {
+		return fmt.Errorf("lock Agent Task before completion: %w", err)
+	}
+	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
+		return err
+	}
 	var unresolvedDelegations int
 	err = tx.QueryRow(ctx, `
 		WITH RECURSIVE parent_lineage(id,resumes_agent_run_id,depth) AS (
