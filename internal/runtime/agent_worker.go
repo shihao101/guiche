@@ -406,7 +406,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		startDecisionRound = state.DecisionRound + 1
 		if state.DecisionRound >= maxIterations {
 			iterationLimitReached = true
-			postDelegationReviewRequired = hasAgentDelegationOutcome(toolResults)
+			postDelegationReviewRequired = hasAgentDelegationOutcome(toolResults) && agentHasPostDelegationReviewBudget(taskContext.ExecutionLimits, state.DecisionRound)
 		}
 	}
 
@@ -456,7 +456,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		}
 	}
 	if startDecisionRound > maxIterations && hasAgentDelegationOutcome(toolResults) {
-		postDelegationReviewRequired = true
+		postDelegationReviewRequired = agentHasPostDelegationReviewBudget(taskContext.ExecutionLimits, startDecisionRound-1)
 	}
 	if taskContext.ResumeCheckpoint != nil || len(pendingDelegationIDs) > 0 {
 		decisionRound := startDecisionRound - 1
@@ -711,7 +711,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				for _, id := range pendingDelegationIDs { if !containsString(delegationIDs, id) { pending = append(pending, id) } }
 				pendingDelegationIDs = pending
 				if decisionRound == maxIterations {
-					postDelegationReviewRequired = true
+					postDelegationReviewRequired = agentHasPostDelegationReviewBudget(taskContext.ExecutionLimits, decisionRound)
 				}
 			}
 			if err := w.loadDelegatedEvidence(ctx, taskContext.Run.ProjectID, toolResults, evidenceByID, &evidenceItems, &newEvidenceIDs, &blocked); err != nil {
@@ -1601,4 +1601,13 @@ func (w *AgentTaskWorker) loadDelegatedEvidence(
 		}
 	}
 	return nil
+}
+
+func agentHasPostDelegationReviewBudget(limits map[string]int64, completedDecisionRounds int) bool {
+	maxModelCalls := limits["max_model_calls"]
+	if maxModelCalls <= 0 || completedDecisionRounds < 0 {
+		return false
+	}
+	// Keep one configured model call available for final Evidence analysis.
+	return maxModelCalls > int64(completedDecisionRounds+1)
 }
