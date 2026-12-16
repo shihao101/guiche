@@ -97,9 +97,9 @@ function Dashboard() {
         <div className="sidebar-bottom">
           <div className="connection-state">
             <span className="state-dot state-dot-muted" />
-            <span>PostgreSQL 认证服务已连接</span>
+            <span>已登录 · 会话有效</span>
           </div>
-          <div className="sidebar-version">GUICHE V1.0 · DEVELOPMENT</div>
+          <div className="sidebar-version">GUICHE · DEVELOPMENT</div>
         </div>
       </aside>
 
@@ -114,7 +114,7 @@ function Dashboard() {
             </div>
           </div>
           <div className="topbar-actions">
-            <span className="environment-pill"><span className="state-dot" />认证已连接</span>
+            <span className="environment-pill"><span className="state-dot" />会话有效</span>
             <button
               className="icon-button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -143,7 +143,7 @@ function Dashboard() {
           ) : (
             <>
           <section className="welcome-block">
-            <div className="eyebrow"><span className="eyebrow-line" /> AI AUTONOMOUS SECURITY OPERATIONS</div>
+            <div className="eyebrow"><span className="eyebrow-line" /> AI 自主安全评估</div>
             <div className="welcome-heading-row">
               <div>
                 <h1>{activePage === "工作台" ? "AI 安全指挥中心" : activePage}</h1>
@@ -158,7 +158,7 @@ function Dashboard() {
           <section className="content-section">
             <div className="section-heading">
               <div>
-                <div className="section-kicker">PROJECT OPERATIONS</div>
+                <div className="section-kicker">项目运行</div>
                 <h2>{activePage === "工作台" ? "项目空间与安全评估" : activePage}</h2>
               </div>
               <span className="subtle-label">主目录 · 子项目</span>
@@ -169,8 +169,8 @@ function Dashboard() {
             </>
           )}
           <footer className="page-footer">
-            <span>鬼車 V1.0 · AI 主导决策 · Go 强制执行边界</span>
-            <span>开发初始化界面，不代表业务能力已验收</span>
+            <span>AI 主导决策 · Agent 执行 · LLM 证据判定</span>
+            <span>授权范围内的自主安全评估与证据管理</span>
           </footer>
         </div>
 
@@ -189,7 +189,7 @@ function Dashboard() {
       <aside className={`workspace-panel ${workspaceOpen ? "workspace-open" : ""}`}>
         <div className="workspace-panel-header">
           <div>
-            <div className="section-kicker">PROJECT WORKSPACE</div>
+            <div className="section-kicker">项目工作区</div>
             <h2>项目工作区快捷入口</h2>
           </div>
           <button className="icon-button workspace-close" onClick={() => setWorkspaceOpen(false)} aria-label="关闭项目工作区">×</button>
