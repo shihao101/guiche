@@ -35,6 +35,8 @@ function statusLabel(value: string): string {
     WAITING_FOR_USER: "等待你补充", COMPLETED: "已完成", FAILED: "失败",
     CANCELLED: "已取消", QUEUED: "排队中", INITIALIZING: "初始化",
     SUCCEEDED: "成功", TIMED_OUT: "超时", CREATED: "已创建",
+    PROPOSED: "已提出委派", ACCEPTED: "已接受委派", REJECTED: "委派已拒绝",
+    BLOCKED: "受策略阻止",
   };
   return labels[value] ?? value;
 }
@@ -440,11 +442,12 @@ export function AgentConsole() {
             {latestAgentByName.length === 0 ? (
               <div className="agent-console-hint">Agent 尚未分派。</div>
             ) : latestAgentByName.map((agent) => (
-              <div className="agent-console-agent-row" key={agent.id}>
+              <div className="agent-console-agent-row" key={agent.id} style={{ paddingLeft: agent.depth > 0 ? `${agent.depth * 14}px` : undefined }}>
                 <div className="agent-console-agent-avatar">✳</div>
                 <div className="agent-console-agent-copy">
                   <strong>{agent.agent_name}</strong>
                   <span>{agent.assigned_objective}</span>
+                  <small>{agent.depth > 0 ? `第 ${agent.depth} 层专家 · 父 Agent ${agent.parent_agent_execution_id ?? "待启动"}` : "主 Agent"}</small>
                 </div>
                 <span className="agent-console-agent-state">{statusLabel(agent.status)}</span>
               </div>
