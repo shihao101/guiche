@@ -7,26 +7,26 @@ import (
 )
 
 type CapabilityCatalogItem struct {
-	CapabilityKey string `json:"capability_key"`
-	Name string `json:"name"`
-	Description string `json:"description"`
-	Version string `json:"version"`
-	EffectClass string `json:"effect_class"`
-	RiskClass string `json:"risk_class"`
-	Enabled bool `json:"enabled"`
-	ToolKey string `json:"tool_key,omitempty"`
-	ToolName string `json:"tool_name,omitempty"`
-	ToolCategory string `json:"tool_category,omitempty"`
-	ToolVersion string `json:"tool_version,omitempty"`
-	HandlerAvailable bool `json:"handler_available"`
-	ExecutionMode string `json:"execution_mode"`
-	AgentGuidance string `json:"agent_guidance"`
+	CapabilityKey    string `json:"capability_key"`
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	Version          string `json:"version"`
+	EffectClass      string `json:"effect_class"`
+	RiskClass        string `json:"risk_class"`
+	Enabled          bool   `json:"enabled"`
+	ToolKey          string `json:"tool_key,omitempty"`
+	ToolName         string `json:"tool_name,omitempty"`
+	ToolCategory     string `json:"tool_category,omitempty"`
+	ToolVersion      string `json:"tool_version,omitempty"`
+	HandlerAvailable bool   `json:"handler_available"`
+	ExecutionMode    string `json:"execution_mode"`
+	AgentGuidance    string `json:"agent_guidance"`
 }
 
 // ListCapabilityCatalog returns the persisted capability-to-tool contract and
 // reports whether this API process has a matching executable handler registered.
-func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalogItem,error) {
-	rows,err:=s.pool.Query(ctx,`
+func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalogItem, error) {
+	rows, err := s.pool.Query(ctx, `
 		SELECT capability.capability_key,capability.name,capability.description,capability.version,
 		       capability.effect_class,capability.risk_class,capability.enabled,
 		       COALESCE(tool.tool_key,''),COALESCE(tool.name,''),COALESCE(tool.category,''),COALESCE(implementation.version,'')
@@ -43,23 +43,32 @@ func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalo
 		LEFT JOIN tools tool ON tool.id=implementation.tool_id
 		ORDER BY capability.name,capability.capability_key
 	`)
-	if err!=nil{return nil,fmt.Errorf("list capability catalog: %w",err)}
+	if err != nil {
+		return nil, fmt.Errorf("list capability catalog: %w", err)
+	}
 	defer rows.Close()
-	items:=make([]CapabilityCatalogItem,0)
-	for rows.Next(){
+
+	items := make([]CapabilityCatalogItem, 0)
+	for rows.Next() {
 		var item CapabilityCatalogItem
-		if err:=rows.Scan(&item.CapabilityKey,&item.Name,&item.Description,&item.Version,
-			&item.EffectClass,&item.RiskClass,&item.Enabled,&item.ToolKey,&item.ToolName,
-			&item.ToolCategory,&item.ToolVersion);err!=nil{
-			return nil,fmt.Errorf("scan capability catalog: %w",err)
+		if err := rows.Scan(
+			&item.CapabilityKey, &item.Name, &item.Description, &item.Version,
+			&item.EffectClass, &item.RiskClass, &item.Enabled, &item.ToolKey,
+			&item.ToolName, &item.ToolCategory, &item.ToolVersion,
+		); err != nil {
+			return nil, fmt.Errorf("scan capability catalog: %w", err)
 		}
-		if item.ToolKey!="" { _,item.HandlerAvailable=s.registry.Get(item.ToolKey) }
+		if item.ToolKey != "" {
+			_, item.HandlerAvailable = s.registry.Get(item.ToolKey)
+		}
 		item.ExecutionMode = capabilityExecutionMode(item.CapabilityKey)
 		item.AgentGuidance = buildAgentGuidance(item)
-		items=append(items,item)
+		items = append(items, item)
 	}
-	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate capability catalog: %w",err)}
-	return items,nil
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate capability catalog: %w", err)
+	}
+	return items, nil
 }
 
 // buildAgentGuidance exposes the registered capability as decision support for
@@ -90,7 +99,8 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 	}
 	parts = append(parts,
 		"Decision guidance: independently decide whether this capability is relevant to the current target and unanswered assessment questions. Do not follow a fixed scan sequence or invoke it merely because it is listed.",
-		"Before requesting execution, derive parameters from the current task, authorized target scope and available evidence. After execution, inspect the returned evidence and decide the next action; tool output alone is not a vulnerability verdict.")
+		"Before requesting execution, derive parameters from the current task, authorized target scope and available evidence. After execution, inspect the returned evidence and decide the next action; tool output alone is not a vulnerability verdict.",
+	)
 	return strings.Join(parts, " ")
 }
 
