@@ -134,7 +134,12 @@ function answer(system, user) {
     const toolResults = payload.tool_results ?? [];
     if (!toolResults.length) throw new Error("Evidence Analyst context lacks completed Tool Evidence");
     const completed = toolResults.find(item => item.status === "COMPLETED" && item.evidence_id);
-    if (!completed) throw new Error("Evidence Analyst has no completed Tool Evidence");
+    if (!completed) {
+      throw new Error("Evidence Analyst has no completed Tool Evidence: task=" +
+        JSON.stringify(payload.task) + "; tool_results=" +
+        JSON.stringify(toolResults.map(item => ({status:item.status,capability_key:item.capability_key,evidence_id:item.evidence_id,blocked_reason:item.blocked_reason}))) +
+        "; blocked_reasons=" + JSON.stringify(payload.blocked_reasons ?? []));
+    }
     const evidenceID = completed.evidence_id;
     return {
       status: "COMPLETED",
