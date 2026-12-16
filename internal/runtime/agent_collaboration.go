@@ -21,7 +21,6 @@ var (
 )
 
 const (
-	maxAgentDelegationDepth = 3
 	maxAgentMessageBytes = 64 * 1024
 	maxAgentTrustMetadataBytes = 16 * 1024
 	maxAgentCheckpointBytes = 1024 * 1024
