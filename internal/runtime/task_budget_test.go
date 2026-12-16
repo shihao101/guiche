@@ -58,3 +58,11 @@ func TestMergeAgentBudgetDefaultsUsesOperatorConfiguration(t *testing.T) {
 		t.Fatalf("merged budget defaults = %#v; configured values must override profile defaults", got)
 	}
 }
+
+func TestMergeRunBudgetsUsesOperatorConfiguration(t *testing.T) {
+	got := mergeRunBudgets(map[string]int64{"MODEL_CALLS": 100, "AGENT_DEPTH": 2},
+		map[string]int64{"MODEL_CALLS": 500, "AGENT_DEPTH": 6})
+	if got["MODEL_CALLS"] != 500 || got["AGENT_DEPTH"] != 6 {
+		t.Fatalf("merged Run budgets = %#v", got)
+	}
+}
