@@ -1890,6 +1890,36 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		t.Fatal("Activity Outbox rows were not durably marked PUBLISHED")
 	}
 
+	cancelCandidate, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
+		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID,
+		Objective: "Integration test: cancel a queued Runtime Run and preserve audit history.",
+	})
+	if err != nil {
+		t.Fatalf("start queued Runtime Run for cancellation test: %v", err)
+	}
+	cancelledRun, err := repository.CancelRun(ctx, admin.User.ID, createdProject.ID, cancelCandidate.ID,
+		"Integration test verifies operator cancellation.")
+	if err != nil {
+		t.Fatalf("cancel queued Runtime Run: %v", err)
+	}
+	if cancelledRun.Status != RunCancelled || cancelledRun.LastErrorCode != "USER_CANCELLED" {
+		t.Fatalf("cancelled Runtime Run=%+v, want CANCELLED with USER_CANCELLED reason", cancelledRun)
+	}
+	var cancellationAuditCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM system_audit_events
+		WHERE subject_type='RUNTIME_RUN' AND subject_id=$1
+		  AND action='RUNTIME_RUN_CANCELLED' AND actor_id=$2
+	`, cancelCandidate.ID, admin.User.ID).Scan(&cancellationAuditCount); err != nil {
+		t.Fatalf("read Runtime Run cancellation audit event: %v", err)
+	}
+	if cancellationAuditCount != 1 {
+		t.Fatalf("Runtime Run cancellation audit events=%d, want exactly one", cancellationAuditCount)
+	}
+	if _, err := repository.CancelRun(ctx, admin.User.ID, createdProject.ID, cancelCandidate.ID, "duplicate cancel"); !errors.Is(err, ErrRunNotActive) {
+		t.Fatalf("repeat cancellation error=%v, want ErrRunNotActive", err)
+	}
+
 }
 
 
