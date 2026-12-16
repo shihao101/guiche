@@ -283,6 +283,7 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
     };
     source.onopen = () => {
       setConnectionState("connected");
+      setError((current) => current === "实时事件回放失败，正在尝试重新连接。" ? null : current);
       // Reconcile the persisted snapshot after initial connect and every
       // automatic EventSource reconnect, including intervals with no events.
       void loadConversationData(conversationID).catch(() => undefined);
