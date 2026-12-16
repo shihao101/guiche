@@ -54,8 +54,12 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		return nil, ErrInvalidRequest
 	}
 
-	ports, ok := request.Parameters["ports"].(string)
+	rawPorts, ok := request.Parameters["ports"].(string)
 	if !ok {
+		return nil, ErrInvalidRequest
+	}
+	ports, err := dockerexec.NormalizeTCPPortExpression(rawPorts)
+	if err != nil {
 		return nil, ErrInvalidRequest
 	}
 	serviceDetection := false
