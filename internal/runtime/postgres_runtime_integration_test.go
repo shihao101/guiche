@@ -427,7 +427,7 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	// a ceiling. Unconfigured resources are intentionally unlimited.
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO runtime_budget_counters (runtime_run_id, project_id, resource_type, max_amount)
-		VALUES ($1, $2, 'MODEL_CALLS', 3)
+		VALUES ($1, $2, 'MODEL_CALLS', 100)
 		ON CONFLICT (runtime_run_id, resource_type)
 		DO UPDATE SET max_amount = EXCLUDED.max_amount, used_amount = 0, reserved_amount = 0
 	`, run.ID, createdProject.ID); err != nil {
