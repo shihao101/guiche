@@ -640,3 +640,11 @@
 - 本轮仅做源码静态检查并推送；未在本地构建或执行测试。
 
 - Agent Task 成功持久化 Evidence、LLM Finding Judge 结果和 Coverage 更新后，现在在同一事务向 Manual Console 追加 `AGENT_EVIDENCE_AND_FINDINGS_PERSISTED`，包含 Evidence 数、Finding 数、Coverage 更新数及 Agent 输出状态；避免人工控制台只看到 Agent 完成，却看不到证据与裁决数据已落库。
+
+
+## Agent Console AI Plan Revision 可见性
+
+- SavePlan 现在同时读取 Manual Console 的 source Control Turn，在 Runtime Plan Revision 提交事务中保存当前计划摘要（修订号、计划标题、目标、推理摘要、任务数、Coverage Goals、待澄清问题和完成条件）。
+- 同一事务向 Control Turn 事件流追加 `PLAN_REVISION_CREATED`，使初始规划和后续动态重规划都进入人工控制台的统一事件时间线。
+- Agent Console 实时工作区展示当前计划摘要、覆盖目标和待澄清问题；页面刷新后从持久化 Turn 恢复，不依赖前端临时状态。
+- 本轮仅进行源码静态检查；未在本地构建或运行测试。
