@@ -414,12 +414,19 @@ func TestAgentPlanPreservesAllDelegationOutcomesForDynamicReplanning(t *testing.
 	request, err := buildAgentPlanRequest(task, ModelReference{ProviderID: "provider-1", ModelID: "model-1"},
 		"request-replan", nil, nil, nil, 2, results)
 	if err != nil { t.Fatalf("buildAgentPlanRequest: %v", err) }
-	if !strings.Contains(request.Messages[0].Content, "Review delegation_outcomes for every specialist terminal status") ||
-		!strings.Contains(request.Messages[0].Content, "At most 8 specialist delegation requests") {
-		t.Fatal("Planner system prompt does not explain complete specialist outcomes and per-round fanout")
-	}
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(request.Messages[1].Content), &payload); err != nil { t.Fatal(err) }
+	constraints, ok := payload["constraints"].([]any)
+	if !ok { t.Fatalf("Planner constraints are missing: %#v", payload["constraints"]) }
+	constraintText := strings.Join(func() []string {
+		values := make([]string, 0, len(constraints))
+		for _, value := range constraints { if text, ok := value.(string); ok { values = append(values, text) } }
+		return values
+	}(), "\n")
+	if !strings.Contains(constraintText, "Review delegation_outcomes for every specialist terminal status") ||
+		!strings.Contains(constraintText, "At most 8 specialist delegation requests") {
+		t.Fatal("Planner constraints do not explain complete specialist outcomes and per-round fanout")
+	}
 	outcomes, ok := payload["delegation_outcomes"].([]any)
 	if !ok || len(outcomes) != 14 {
 		t.Fatalf("delegation outcome count = %d, want all 14 outcomes", len(outcomes))
