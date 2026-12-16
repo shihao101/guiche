@@ -86,6 +86,8 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
       return `${stringValue("agent_name") || "Agent"} · ${stringValue("domain")}`;
     case "AGENT_RUN_STARTED":
       return stringValue("agent_name") || "";
+    case "AGENT_MESSAGE_SENT":
+      return `${stringValue("message_type") || "协作消息"} · ${stringValue("sender_agent_run_id")} → ${stringValue("receiver_agent_run_id")}`;
     case "AGENT_RUN_COMPLETED":
       return `Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
     case "AGENT_DELEGATION_CANCELLED":
