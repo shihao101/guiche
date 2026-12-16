@@ -347,6 +347,9 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
 .handler-state { grid-column:3; grid-row:1 / span 2; font-size:10px; text-align:right; }
 .handler-state-ready { color:#16a36a; }
 .handler-state-unavailable { color:#c58b35; }
+.capability-agent-guidance { margin-top:12px; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--surface-muted,rgba(128,128,128,.05)); }
+.capability-agent-guidance summary { color:var(--accent); font-size:11px; cursor:pointer; }
+.capability-agent-guidance p { margin:9px 0 0; color:var(--faint); font-size:11px; line-height:1.7; overflow-wrap:anywhere; }
 @media (max-width:640px) {
   .capability-tool-binding { grid-template-columns:1fr; }
   .capability-tool-binding > span:first-child,.capability-tool-binding small,.handler-state { grid-column:1; grid-row:auto; text-align:left; }
