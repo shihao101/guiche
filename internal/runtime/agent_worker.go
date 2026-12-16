@@ -32,6 +32,8 @@ type AgentTaskWorker struct {
 	workerID      string
 	leaseSeconds  int
 	evidenceLimit int
+	knowledgeLimit int
+	memoryLimit int
 	pollInterval  time.Duration
 	logger        *slog.Logger
 }
@@ -40,6 +42,8 @@ type AgentTaskWorkerConfig struct {
 	WorkerID     string
 	LeaseSeconds int
 	EvidenceLimit int
+	KnowledgeLimit int
+	MemoryLimit int
 	PollInterval time.Duration
 	Logger       *slog.Logger
 }
@@ -128,8 +132,8 @@ func NewAgentTaskWorker(
 	if config.LeaseSeconds < 1 {
 		return nil, errors.New("Agent Task Worker lease must be positive")
 	}
-	if config.EvidenceLimit < 0 {
-		return nil, errors.New("Agent evidence list limit must be non-negative; zero means unlimited")
+	if config.EvidenceLimit < 0 || config.KnowledgeLimit < 0 || config.MemoryLimit < 0 {
+		return nil, errors.New("Agent Evidence, Knowledge and Memory limits must be non-negative; zero means unlimited")
 	}
 	if config.PollInterval <= 0 {
 		config.PollInterval = time.Second
@@ -318,7 +322,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			AgentRunID: lease.AgentRunID,
 			Domain: taskContext.Task.Domain,
 			Query: strings.Join([]string{taskContext.Run.Objective, taskContext.Task.Title, taskContext.Task.Description}, " "),
-			Limit: 5,
+			Limit: w.knowledgeLimit,
 		}
 		knowledgeItems, err = w.knowledge.Search(ctx, knowledgeInput)
 		if err != nil {
@@ -345,7 +349,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			TaskID: lease.TaskID,
 			RuntimeTurnID: taskContext.TurnID,
 			Query: strings.Join([]string{taskContext.Run.Objective, taskContext.Task.Title, taskContext.Task.Description}, " "),
-			Limit: 8,
+			Limit: w.memoryLimit,
 		})
 		if err != nil {
 			w.logger.WarnContext(ctx, "Agent Memory retrieval failed",
