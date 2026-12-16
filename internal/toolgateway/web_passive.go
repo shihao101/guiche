@@ -38,9 +38,22 @@ func (WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) (
 	if err != nil {
 		return nil, err
 	}
-	client, err := modelgateway.NewProviderHTTPClient(modelgateway.ProtocolOpenAICompatible, target)
+	factory := h.clientFactory
+	if factory == nil {
+		factory = func(target string) (*http.Client, error) {
+			return modelgateway.NewProviderHTTPClient(modelgateway.ProtocolOpenAICompatible, target)
+		}
+	}
+	client, err := factory(target)
 	if err != nil {
 		return nil, fmt.Errorf("target URL rejected by outbound network policy: %w", err)
+	}
+	if client == nil {
+		return nil, errors.New("passive metadata HTTP client is unavailable")
+	}
+	safeClient := *client
+	safeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
@@ -51,7 +64,7 @@ func (WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) (
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.8,*/*;q=0.1")
 	req.Header.Set("User-Agent", "Guiche-Security-Assessment/1.0")
 	req.Header.Set("Cache-Control", "no-cache")
-	response, err := client.Do(req)
+	response, err := safeClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("passive metadata request failed: %w", err)
 	}
@@ -96,9 +109,9 @@ func (WebPassiveMetadataHandler) Execute(ctx context.Context, request Request) (
 			"body_sha256":      hex.EncodeToString(hash[:]),
 			"body_bytes":       len(body),
 			"body_truncated":   truncated,
+			"raw_body_excerpt_returned": false,
 			"html_title":       title,
 			"meta_description": description,
-			"body_excerpt":     safeExcerpt(content, 2500),
 		},
 		"limitations": []string{
 			"Only one HTTPS GET request to the exact authorized origin was sent.",
