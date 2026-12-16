@@ -1313,7 +1313,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("create delegation cancellation Console Turn: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
-		UPDATE runtime_runs SET source_control_turn_id=$1
+		UPDATE runtime_runs
+		SET source_type='MANUAL_CONSOLE', source_command_id=NULL, source_control_turn_id=$1
 		WHERE id=$2 AND project_id=$3
 	`, delegationConsoleTurnID, run.ID, createdProject.ID); err != nil {
 		t.Fatalf("attach Console Turn to delegated Runtime Run: %v", err)
