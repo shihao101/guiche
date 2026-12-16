@@ -248,13 +248,14 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		}
 		var rowsAffected int64
 		if lease.ResumeFromAgentRunID != "" {
-			// child_agent_run_id is the immutable initial child identity. The
-			// current resumed execution is discovered through agent_runs.resume lineage.
+			// Advance the current child execution pointer only along the direct
+			// resumes_agent_run_id chain. The database trigger verifies that the
+			// new Agent Run belongs to this exact child Task and Runtime.
 			command, updateErr := tx.Exec(ctx, `
-				UPDATE agent_delegations SET status='RUNNING'
-				WHERE child_task_id=$1 AND child_agent_run_id=$2
-				  AND project_id=$3 AND runtime_run_id=$4 AND status='RUNNING'
-			`, lease.TaskID, lease.ResumeFromAgentRunID, lease.ProjectID, lease.RuntimeRunID)
+				UPDATE agent_delegations SET child_agent_run_id=$1,status='RUNNING'
+				WHERE child_task_id=$2 AND child_agent_run_id=$3
+				  AND project_id=$4 AND runtime_run_id=$5 AND status='RUNNING'
+			`, agentRunID, lease.TaskID, lease.ResumeFromAgentRunID, lease.ProjectID, lease.RuntimeRunID)
 			err = updateErr
 			if updateErr == nil { rowsAffected = command.RowsAffected() }
 		} else {
