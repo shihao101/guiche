@@ -40,8 +40,12 @@ func NewAPISafeEndpointProbeHandler() *APISafeEndpointProbeHandler {
 
 func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
 	if h == nil || request.Domain != "API" || request.CapabilityKey != "api.safe_endpoint_probe" ||
-		len(request.TargetRefs) != 1 || len(request.Parameters) != 0 {
+		len(request.TargetRefs) != 1 {
 		return nil, ErrInvalidRequest
+	}
+	method, err := apiProbeMethod(request.Parameters)
+	if err != nil {
+		return nil, err
 	}
 	target, err := apiEndpointURL(request.TargetRefs[0])
 	if err != nil {
@@ -60,19 +64,20 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	if client == nil {
 		return nil, errors.New("API endpoint probe HTTP client is unavailable")
 	}
-	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+	safeClient := *client
+	safeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(requestCtx, method, target, nil)
 	if err != nil {
 		return nil, errors.New("could not build exact API endpoint GET request")
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Guiche-Security-Assessment/1.0")
 	req.Header.Set("Cache-Control", "no-cache")
-	response, err := client.Do(req)
+	response, err := safeClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("single API endpoint GET failed: %w", err)
 	}
@@ -114,7 +119,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		"status": "API_ENDPOINT_OBSERVED",
 		"target_ref": request.TargetRefs[0],
 		"request": map[string]any{
-			"method": "GET", "redirects_followed": 0,
+			"method": method, "redirects_followed": 0,
 			"authentication_supplied": false, "query_parameters_supplied": false,
 			"request_body_supplied": false, "caller_supplied_headers": false,
 		},
@@ -263,4 +268,27 @@ func apiEndpointURL(reference string) (string, error) {
 		return "", errors.New("API endpoint must be an exact HTTPS URL without credentials, query parameters or fragments")
 	}
 	return parsed.String(), nil
+}
+
+func apiProbeMethod(parameters map[string]any) (string, error) {
+	if len(parameters) == 0 {
+		return http.MethodGet, nil
+	}
+	if len(parameters) != 1 {
+		return "", ErrInvalidRequest
+	}
+	value, ok := parameters["method"].(string)
+	if !ok {
+		return "", ErrInvalidRequest
+	}
+	switch strings.ToUpper(strings.TrimSpace(value)) {
+	case http.MethodGet:
+		return http.MethodGet, nil
+	case http.MethodHead:
+		return http.MethodHead, nil
+	case http.MethodOptions:
+		return http.MethodOptions, nil
+	default:
+		return "", ErrInvalidRequest
+	}
 }
