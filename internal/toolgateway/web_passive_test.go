@@ -160,8 +160,8 @@ func TestWebPassiveMetadataDoesNotFollowCrossTargetRedirect(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer destination.Close()
-	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Redirect(w, nil, destination.URL, http.StatusFound)
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		http.Redirect(w, request, destination.URL, http.StatusFound)
 	}))
 	defer source.Close()
 	handler := &WebPassiveMetadataHandler{
