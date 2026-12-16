@@ -164,7 +164,6 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	`, conversationID, admin.User.ID, admin.WorkspaceID, createdProject.ID, readyEngagement.ID); err != nil {
 		t.Fatalf("create event replay conversation: %v", err)
 	}
-	turnIDs := make([]string, 0, 2)
 	for index := 0; index < 2; index++ {
 		messageID, idErr := identity.NewUUID()
 		if idErr != nil { t.Fatal(idErr) }
@@ -184,7 +183,6 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		`, turnID, conversationID, messageID, admin.User.ID, createdProject.ID, readyEngagement.ID); err != nil {
 			t.Fatalf("create event replay Control Turn: %v", err)
 		}
-		turnIDs = append(turnIDs, turnID)
 		eventID, idErr := identity.NewUUID()
 		if idErr != nil { t.Fatal(idErr) }
 		if _, err := pool.Exec(ctx, `
