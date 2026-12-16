@@ -79,8 +79,18 @@ func TestAPISafeEndpointProbeRetainsMetadataOnlyAndDoesNotFollowRedirects(t *tes
 	if len(keys) != 2 || keys[0] != "access_token" || keys[1] != "account" {
 		t.Fatalf("unexpected JSON key inventory: %#v", keys)
 	}
-	if strings.Contains(string(output), "response-secret") || strings.Contains(string(output), "synthetic-secret") {
-		t.Fatal("API response values or cookie values must not be retained")
+	shape := response["json_shape"].([]any)
+	if response["json_shape_status"] != "COMPLETE" || len(shape) == 0 {
+		t.Fatalf("complete JSON response did not produce structural metadata: %#v", response)
+	}
+	shapeText := string(output)
+	for _, secret := range []string{"response-secret", "synthetic-secret", "demo"} {
+		if strings.Contains(shapeText, secret) {
+			t.Fatalf("API response or cookie value %q was retained", secret)
+		}
+	}
+	if !strings.Contains(shapeText, "$.account") || !strings.Contains(shapeText, "$.access_token") {
+		t.Fatalf("JSON field paths were not retained: %s", shapeText)
 	}
 }
 
@@ -210,5 +220,59 @@ func TestBuiltinRegistryRegistersAPISafeEndpointProbe(t *testing.T) {
 	handler, ok := registry.Get("builtin.api.safe_endpoint_probe")
 	if !ok || handler == nil {
 		t.Fatal("API safe endpoint probe handler is missing from the production builtin registry")
+	}
+}
+
+func TestAPIJSONShapeReportsTypesWithoutValuesAndBoundsTraversal(t *testing.T) {
+	body := []byte(`{"profile":{"email":"private@example.test","token":"supersecret"},"items":[{"id":1},{"id":2},{"id":3},{"id":4}]}`)
+	shape := apiJSONShape(body)
+	if len(shape) == 0 || len(shape) > maxAPIJSONShapeNodes {
+		t.Fatalf("unexpected JSON shape node count: %d", len(shape))
+	}
+	encoded, err := json.Marshal(shape)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapeText := string(encoded)
+	for _, secret := range []string{"private@example.test", "supersecret"} {
+		if strings.Contains(shapeText, secret) {
+			t.Fatalf("JSON value leaked into structural metadata: %q", secret)
+		}
+	}
+	if !strings.Contains(shapeText, "$.profile.email") || !strings.Contains(shapeText, `"type":"string"`) {
+		t.Fatalf("nested JSON paths and types are missing: %s", shapeText)
+	}
+	if !strings.Contains(shapeText, `"omitted_items":1`) {
+		t.Fatalf("array sampling limit was not reported: %s", shapeText)
+	}
+	if apiJSONShape([]byte(`{"incomplete":`)) != nil {
+		t.Fatal("invalid JSON must not produce structural metadata")
+	}
+}
+
+func TestAPIJSONShapeEnforcesDepthAndNodeBudgets(t *testing.T) {
+	var nested any = "leaf"
+	for i := 0; i < maxAPIJSONShapeDepth+4; i++ {
+		nested = map[string]any{"child": nested}
+	}
+	body, err := json.Marshal(nested)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shape := apiJSONShape(body)
+	if len(shape) > maxAPIJSONShapeDepth+1 {
+		t.Fatalf("JSON shape exceeded depth budget: %d nodes", len(shape))
+	}
+	wide := make(map[string]any, maxAPIJSONShapeNodes*2)
+	for i := 0; i < maxAPIJSONShapeNodes*2; i++ {
+		wide[fmt.Sprintf("key_%03d", i)] = "value"
+	}
+	body, err = json.Marshal(wide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shape = apiJSONShape(body)
+	if len(shape) > maxAPIJSONShapeNodes {
+		t.Fatalf("JSON shape exceeded node budget: %d nodes", len(shape))
 	}
 }

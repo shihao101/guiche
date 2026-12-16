@@ -17,7 +17,13 @@ import (
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
 
-const maxAPIProbeResponseBytes = 256 << 10
+const (
+	maxAPIProbeResponseBytes = 256 << 10
+	maxAPIJSONShapeNodes = 128
+	maxAPIJSONShapeDepth = 5
+	maxAPIJSONShapeKeys = 32
+	maxAPIJSONShapeArrayItems = 3
+)
 
 type APISafeEndpointProbeHandler struct {
 	clientFactory func(string) (*http.Client, error)
@@ -79,6 +85,15 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		body = body[:maxAPIProbeResponseBytes]
 	}
 	hash := sha256.Sum256(body)
+	jsonShape := make([]map[string]any, 0)
+	jsonShapeStatus := "UNAVAILABLE_TRUNCATED"
+	if !truncated {
+		jsonShapeStatus = "UNAVAILABLE_NON_JSON"
+		jsonShape = apiJSONShape(body)
+		if jsonShape != nil {
+			jsonShapeStatus = "COMPLETE"
+		}
+	}
 	topLevelKeys := make([]string, 0)
 	var object map[string]json.RawMessage
 	if json.Unmarshal(body, &object) == nil {
@@ -119,17 +134,91 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 			"body_truncated": truncated,
 			"body_hash_scope": map[bool]string{true: "captured_prefix", false: "complete_response"}[truncated],
 			"json_top_level_keys": topLevelKeys[:min(len(topLevelKeys), 100)],
+			"json_shape_status": jsonShapeStatus,
+			"json_shape": jsonShape,
 		},
 		"security_review": inspectWebResponse(response),
 		"limitations": []string{
 			"Exactly one HTTPS GET was sent to the exact API_ENDPOINT reference already included in the Task and active authorization scope.",
 			"No credentials, cookies, query parameters, request body, custom method, redirects, route discovery or state-changing requests were used.",
-			"Only response metadata, a bounded body hash and JSON top-level key names are retained; response values and raw body are not included.",
+			"Only response metadata, a bounded body hash, JSON key names and bounded JSON value-type structure are retained; response values and raw body are not included.",
 			"This observation does not establish authenticated authorization behavior or prove an exploitable vulnerability.",
 			"Current shared outbound transport permits public-routable HTTPS hosts only; private, loopback and link-local targets are rejected and require a future scope-aware isolated executor.",
 		},
 	}
 	return json.Marshal(result)
+}
+
+func apiJSONShape(body []byte) []map[string]any {
+	var root any
+	if len(body) == 0 || json.Unmarshal(body, &root) != nil {
+		return nil
+	}
+	nodes := make([]map[string]any, 0, maxAPIJSONShapeNodes)
+	var visit func(any, string, int)
+	visit = func(value any, path string, depth int) {
+		if len(nodes) >= maxAPIJSONShapeNodes {
+			return
+		}
+		entry := map[string]any{"path": path}
+		nodes = append(nodes, entry)
+		switch typed := value.(type) {
+		case nil:
+			entry["type"] = "null"
+		case bool:
+			entry["type"] = "boolean"
+		case string:
+			entry["type"] = "string"
+		case float64:
+			entry["type"] = "number"
+		case []any:
+			entry["type"] = "array"
+			entry["item_count"] = len(typed)
+			sampleCount := min(len(typed), maxAPIJSONShapeArrayItems)
+			entry["sampled_items"] = sampleCount
+			if len(typed) > sampleCount {
+				entry["omitted_items"] = len(typed) - sampleCount
+			}
+			if depth < maxAPIJSONShapeDepth {
+				for index := 0; index < sampleCount && len(nodes) < maxAPIJSONShapeNodes; index++ {
+					visit(typed[index], fmt.Sprintf("%s[%d]", path, index), depth+1)
+				}
+			} else if sampleCount > 0 {
+				entry["children_omitted_depth_limit"] = true
+			}
+		case map[string]any:
+			entry["type"] = "object"
+			keys := make([]string, 0, len(typed))
+			for key := range typed {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			sampleCount := min(len(keys), maxAPIJSONShapeKeys)
+			sampledKeys := make([]string, 0, sampleCount)
+			for _, key := range keys[:sampleCount] {
+				sampledKeys = append(sampledKeys, safeExcerpt(key, 127))
+			}
+			entry["keys"] = sampledKeys
+			if len(keys) > sampleCount {
+				entry["omitted_keys"] = len(keys) - sampleCount
+			}
+			if depth < maxAPIJSONShapeDepth {
+				for _, key := range keys[:sampleCount] {
+					escaped := strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
+					visit(typed[key], path+"."+escaped, depth+1)
+					if len(nodes) >= maxAPIJSONShapeNodes {
+						break
+					}
+				}
+			} else if sampleCount > 0 {
+				entry["children_omitted_depth_limit"] = true
+			}
+		default:
+			entry["type"] = "unknown"
+		}
+	}
+	visit(root, "$", 0)
+	return nodes
 }
 
 func apiEndpointURL(reference string) (string, error) {
