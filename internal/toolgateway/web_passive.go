@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,7 +22,6 @@ import (
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
 
-const maxPassiveResponseBytes = 256 << 10
 
 var htmlTitlePattern = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 var htmlDescriptionPattern = regexp.MustCompile(`(?is)<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']`)
@@ -83,13 +81,9 @@ func (h *WebPassiveMetadataHandler) Execute(ctx context.Context, request Request
 	}
 	defer response.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxPassiveResponseBytes+1))
+	body, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
 	if err != nil {
 		return nil, errors.New("could not read passive target response")
-	}
-	truncated := len(body) > maxPassiveResponseBytes
-	if truncated {
-		body = body[:maxPassiveResponseBytes]
 	}
 	hash := sha256.Sum256(body)
 	content := string(body)
