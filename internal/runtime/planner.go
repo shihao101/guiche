@@ -191,6 +191,8 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 		)
 	}
 	systemPrompt := strings.Join(systemPromptParts, "\n")
+	maxOutputTokens := planning.Run.BudgetPolicy["PLANNING_OUTPUT_TOKENS"]
+	if maxOutputTokens <= 0 { maxOutputTokens = 6000 } // compatibility for Runtime Runs created before this setting existed
 	return ModelRequest{
 		RequestID: requestID, ProjectID: planning.Run.ProjectID,
 		RunID: planning.Run.ID, TurnID: planning.TurnID,
@@ -199,7 +201,7 @@ func buildPlanningModelRequest(planning PlanningContext, model ModelReference, r
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: string(encoded)},
 		},
-		MaxOutputTokens:      int(planning.Run.BudgetPolicy["PLANNING_OUTPUT_TOKENS"]),
+		MaxOutputTokens:      int(maxOutputTokens),
 		RequiredCapabilities: []string{"TEXT_INPUT", "TEXT_OUTPUT"},
 	}, nil
 }
