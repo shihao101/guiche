@@ -16,8 +16,6 @@ import (
 
 const (
 	executeEndpoint = "/v1/execute"
-	maxRequestBytes = 16 << 10
-	maxResponseBytes = 5 << 20
 )
 
 type executeRequest struct {
@@ -101,7 +99,6 @@ func ServeUnixWithGroup(ctx context.Context, socketPath string, executor interfa
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		var request executeRequest
@@ -126,10 +123,6 @@ func ServeUnixWithGroup(ctx context.Context, socketPath string, executor interfa
 			http.Error(w, "failed to encode execution response", http.StatusInternalServerError)
 			return
 		}
-		if response.Len() > maxResponseBytes {
-			http.Error(w, "execution response exceeds the IPC size limit", http.StatusBadGateway)
-			return
-		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Length", fmt.Sprintf("%d", response.Len()))
 		_, _ = w.Write(response.Bytes())
@@ -146,7 +139,6 @@ func ServeUnixWithGroup(ctx context.Context, socketPath string, executor interfa
 		Handler:           mux,
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      16 * time.Minute,
 		IdleTimeout:       10 * time.Second,
 		MaxHeaderBytes:    8 << 10,
 	}
