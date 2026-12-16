@@ -1078,7 +1078,7 @@ func settleAgentInboxForTaskCompletionTx(ctx context.Context, tx pgx.Tx, lease T
 	// AcknowledgeAgentMessage, which fences both the lease owner and generation.
 	// A bulk completion-time ACK could consume a newer delivery this Agent never processed.
 	var pending int
-	err = tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 		WITH RECURSIVE lineage(id,resumes_agent_run_id,depth) AS (
 			SELECT id,resumes_agent_run_id,0 FROM agent_runs
 			WHERE id=$3 AND project_id=$1 AND runtime_run_id=$2
