@@ -182,17 +182,12 @@ export function AgentConsole() {
     if (!conversationID) return;
     const source = new EventSource(api.consoleEventsURL(conversationID, eventCursorRef.current));
     setConnectionState("connecting");
-    const eventNames = [
-      "HUMAN_MESSAGE_RECEIVED", "RUNTIME_RUN_CREATED", "MANUAL_CONSOLE_RUN_CREATED",
-      "AGENT_DISPATCH_QUEUED", "AGENT_RUN_STARTED", "AGENT_RUN_COMPLETED",
-      "AGENT_TASK_COMPLETED", "AGENT_TASK_FAILED", "TURN_COMPLETED", "TURN_FAILED", "TURN_CANCELLED",
-    ];
     const handleEvent = (event: MessageEvent<string>) => {
       try {
         const item = JSON.parse(event.data) as ConsoleTurnEvent;
         if (item.sequence <= eventCursorRef.current) return;
         eventCursorRef.current = item.sequence;
-        setEvents((current) => [...current, item].slice(-120));
+        setEvents((current) => [...current, item]);
         setConnectionState("connected");
         void loadConversationData(conversationID).catch(() => undefined);
       } catch {
@@ -201,9 +196,7 @@ export function AgentConsole() {
     };
     source.onopen = () => setConnectionState("connected");
     source.onerror = () => setConnectionState("reconnecting");
-    for (const name of eventNames) {
-      source.addEventListener(name, handleEvent as EventListener);
-    }
+    source.onmessage = handleEvent;
     return () => {
       source.close();
     };
@@ -459,7 +452,7 @@ export function AgentConsole() {
               <div className="agent-console-hint">等待第一条执行事件…</div>
             ) : (
               <div className="agent-console-event-list">
-                {events.slice(-24).map((item) => (
+                {events.map((item) => (
                   <div className="agent-console-event-row" key={item.id}>
                     <span className="agent-console-event-dot" />
                     <div>
