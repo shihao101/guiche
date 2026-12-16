@@ -147,7 +147,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		return AgentDelegation{}, ErrAgentDelegationCycle
 	}
 	depth := parentDepth + 1
-	if depth > int(r.defaultRunBudget["AGENT_DEPTH"]) {
+	if maxDepth := int(r.defaultRunBudget["AGENT_DEPTH"]); maxDepth > 0 && depth > maxDepth {
 		return AgentDelegation{}, ErrAgentDelegationDepth
 	}
 	if input.ParentDelegationID == "" && parentDelegationID != "" {
@@ -550,7 +550,7 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 			FROM agent_delegations child
 			JOIN descendants parent ON child.parent_delegation_id=parent.id
 			WHERE child.project_id=$2 AND child.runtime_run_id=$3
-			  AND parent.depth < $4
+			  AND ($4 <= 0 OR parent.depth < $4)
 		)
 		SELECT delegation.id::text,delegation.status,COALESCE(delegation.child_task_id::text,'')
 		FROM agent_delegations delegation
