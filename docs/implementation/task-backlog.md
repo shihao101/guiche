@@ -716,3 +716,13 @@
 - Agent Planner 系统指导明确要求结合 related Agent、inbox 消息、子 Agent 终态和部分 Evidence 做新一轮 AI 决策；委派完成本身不等于父 Task 完成。
 - 新增失败委派保留状态与部分 Evidence ID 的单元测试；消息 ACK 顺序、部分 inbox NACK、委派 checkpoint 状态和 Planner 指导已完成源码静态回读。
 - 本批没有本地构建或测试；等待本阶段最新 GitHub Actions 完整验证并按结果修复。
+
+## 2026-12-16 追加研发记录：未决委派恢复、父任务重试与取消扇出边界
+
+- [x] 修复父 Agent 恢复路径：等待已有子 Agent 结果失败时，不再继续进入 Planner/Analysis 并可能将仍有未决委派的父 Task 标记为 COMPLETED。
+- [x] 修复正常执行路径：新委派结果收集失败时，先保留未决 delegation IDs 与当前 Evidence/Tool 结果 checkpoint，再走现有有界 Task Retry Budget；重试耗尽时按既有失败语义终止，不伪装成完成。
+- [x] 将 `AGENT_DELEGATION_WAIT_FAILED` 纳入瞬时委派状态读取/收集失败的可重试错误码，并扩展 retryable failure code 单元测试；父 Agent 下一次执行会从前一 Agent Run 的 checkpoint 和权威委派状态恢复。
+- [x] 将父取消后的子委派取消操作改为整个扇出共享一个 5 秒独立 deadline，避免 N 个子 Agent 导致 N×5 秒的关停延迟。
+- [x] 对已进入终态/不可再取消的委派抑制预期性 `ErrAgentMessageUnavailable` 错误日志噪音。
+- [x] 完成变更源码静态回读，确认恢复失败与实时等待失败均在 checkpoint 后阻止父 Task 完成；未执行本地构建或测试（按研发要求）。
+- [ ] 最新代码提交 `12c65f9` 的 GitHub Actions 正在运行；待本阶段代码收敛后统一核验 Go、Python、PostgreSQL 18 与 Web/真实 API Browser E2E 全部 Job。
