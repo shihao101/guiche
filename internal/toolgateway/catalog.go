@@ -109,6 +109,10 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 // as live testing based on their domain label alone.
 func capabilityExecutionMode(capabilityKey string) string {
 	switch capabilityKey {
+	case "web.passive_surface_review":
+		return "PASSIVE_LIVE_READ_ONLY"
+	case "api.safe_endpoint_probe":
+		return "CONTROLLED_ACTIVE_READ_ONLY"
 	case "api.schema_review", "cloud.configuration_review", "mobile.app_structure_review",
 		"mini_program.surface_review", "llm.application_surface_review":
 		return "STATIC_EVIDENCE_REVIEW"
