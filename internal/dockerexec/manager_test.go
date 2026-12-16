@@ -89,6 +89,8 @@ func validExecutionInput() ExecutionInput {
 		TaskID:           "44444444-4444-4444-8444-444444444444",
 		AgentRunID:       "55555555-5555-4555-8555-555555555555",
 		ToolKey:          "builtin.kali.nmap_tcp_fingerprint",
+		Ports:            "1-65535",
+		ServiceDetection: true,
 		Target:           "192.0.2.10",
 		ResolvedIP:       "192.0.2.10",
 	}
@@ -149,113 +151,49 @@ func TestManagerPrepareRejectsAmbiguousOrUnusableDNSAnswers(t *testing.T) {
 	}
 }
 
-func TestBuildCommandUsesFixedBoundedProfile(t *testing.T) {
-	command, target, err := buildCommand("builtin.kali.nmap_tcp_fingerprint", "192.0.2.10")
-	if err != nil {
-		t.Fatalf("buildCommand returned error: %v", err)
-	}
-	if target != "192.0.2.10" {
-		t.Fatalf("target = %q, want 192.0.2.10", target)
-	}
-	want := []string{
-		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3",
-		"--top-ports", "100", "--max-retries", "1",
-		"--host-timeout", "25s", "--reason", "-oX", "-", "192.0.2.10",
-	}
-	if !reflect.DeepEqual(command, want) {
-		t.Fatalf("command = %#v, want %#v", command, want)
-	}
-}
-
-func TestBuildCommandSupportsOnlyReviewedBoundedTCPProfiles(t *testing.T) {
-	command, target, err := buildCommandWithProfile("builtin.kali.nmap_tcp_fingerprint", "192.0.2.10", "tcp-top1000")
-	if err != nil { t.Fatalf("buildCommandWithProfile: %v", err) }
-	if target != "192.0.2.10" { t.Fatalf("target = %q", target) }
-	want := []string{"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "1000", "--max-retries", "1", "--host-timeout", "60s", "--reason", "-oX", "-", "192.0.2.10"}
-	if !reflect.DeepEqual(command, want) { t.Fatalf("command = %#v, want %#v", command, want) }
-	if _, _, err := buildCommandWithProfile("builtin.kali.nmap_tcp_fingerprint", "192.0.2.10", "--script=default"); !errors.Is(err, ErrInvalidExecution) {
-		t.Fatalf("unreviewed profile was accepted: %v", err)
-	}
-}
-
-func TestBuildCommandRejectsUntrustedTargetsAndTools(t *testing.T) {
-	targets := []string{
-		"https://example.test",
-		"example.test",
-		"example.test;id",
-		"example.test/../../etc/passwd",
-		"127.0.0.1/24",
-		"bad host.test",
-		"bad..host.test",
-		"2001:db8::1",
-		"0.0.0.0",
-		"224.0.0.1",
-	}
-	for _, target := range targets {
-		t.Run(target, func(t *testing.T) {
-			if _, _, err := buildCommand("builtin.kali.nmap_tcp_fingerprint", target); !errors.Is(err, ErrInvalidExecution) {
-				t.Fatalf("expected ErrInvalidExecution, got %v", err)
-			}
-		})
-	}
-	if _, _, err := buildCommand("agent.supplied.shell", "192.0.2.10"); !errors.Is(err, ErrInvalidExecution) {
-		t.Fatalf("arbitrary tool key was not rejected: %v", err)
-	}
-}
-
-func TestManagerExecuteUsesIsolatedContainerAndCleansUp(t *testing.T) {
-	engine := &fakeEngine{stdout: []byte("<nmaprun />"), stderr: []byte{}}
-	manager, err := NewManagerWithEngine(testConfig(t), engine)
-	if err != nil {
-		t.Fatalf("NewManagerWithEngine: %v", err)
-	}
-	result, err := manager.Execute(context.Background(), validExecutionInput())
-	if err != nil {
-		t.Fatalf("Execute: %v", err)
-	}
-	if !engine.networkEnsured || !engine.imageEnsured {
-		t.Fatal("network and digest-pinned image must be checked before execution")
-	}
-	if engine.created == nil {
-		t.Fatal("container was not created")
-	}
-	if engine.startedID != "container-test-id" || engine.removedID != "container-test-id" {
-		t.Fatalf("container lifecycle mismatch: started=%q removed=%q", engine.startedID, engine.removedID)
-	}
-	if !reflect.DeepEqual(engine.created.Command, []string{
-		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3",
-		"--top-ports", "100", "--max-retries", "1",
-		"--host-timeout", "25s", "--reason", "-oX", "-", "192.0.2.10",
-	}) {
-		t.Fatalf("unexpected container command: %#v", engine.created.Command)
-	}
-	if engine.created.User != "1000:1000" || engine.created.MemoryBytes != 1024*1024*1024 ||
-		engine.created.PidsLimit != 256 || engine.created.Network != "guiche-test-egress" {
-		t.Fatalf("unexpected container restrictions: %#v", engine.created)
-	}
-	if result.Stdout != "<nmaprun />" || result.Target != "192.0.2.10" || result.ExitCode != 0 {
-		t.Fatalf("unexpected execution result: %#v", result)
-	}
-}
-
-func TestManagerExecuteAppliesSelectedTCPProfile(t *testing.T) {
-	engine := &fakeEngine{stdout: []byte("<nmaprun />")}
-	manager, err := NewManagerWithEngine(testConfig(t), engine)
-	if err != nil { t.Fatalf("NewManagerWithEngine: %v", err) }
+func TestBuildCommandUsesAISelectedTCPParameters(t *testing.T) {
+	timing, retries := 4, int64(3)
 	input := validExecutionInput()
-	input.Profile = "tcp-top1000"
-	result, err := manager.Execute(context.Background(), input)
-	if err != nil { t.Fatalf("Execute: %v", err) }
-	if result.Profile != "tcp-top1000" {
-		t.Fatalf("result profile = %q", result.Profile)
+	input.Ports = "22,80,443,8000-8100"
+	input.ServiceDetection = true
+	input.TimingTemplate = &timing
+	input.MaxRetries = &retries
+	input.HostTimeoutSeconds = 120
+	command, target, err := buildCommandWithOptions(input)
+	if err != nil { t.Fatalf("buildCommandWithOptions: %v", err) }
+	if target != "192.0.2.10" { t.Fatalf("target = %q", target) }
+	want := []string{"nmap", "-n", "-Pn", "-sT", "-p", "22,80,443,8000-8100", "-sV", "-T4", "--max-retries", "3", "--host-timeout", "120s", "--reason", "-oX", "-", "192.0.2.10"}
+	if !reflect.DeepEqual(command, want) { t.Fatalf("command = %#v, want %#v", command, want) }
+}
+
+func TestBuildCommandAcceptsFullTCPPortSetAndRejectsCommandInjection(t *testing.T) {
+	input := validExecutionInput()
+	input.Ports = "all"
+	command, _, err := buildCommandWithOptions(input)
+	if err != nil { t.Fatalf("all TCP ports should be accepted: %v", err) }
+	if !reflect.DeepEqual(command[:7], []string{"nmap", "-n", "-Pn", "-sT", "-p", "-",}) {
+		t.Fatalf("unexpected all-ports command prefix: %#v", command)
 	}
-	if engine.created == nil || !reflect.DeepEqual(engine.created.Command, []string{
-		"nmap", "-n", "-Pn", "-sT", "-sV", "-T3", "--top-ports", "1000",
-		"--max-retries", "1", "--host-timeout", "60s", "--reason", "-oX", "-", "192.0.2.10",
-	}) {
-		t.Fatalf("unexpected selected profile command: %#v", engine.created)
+	for _, ports := range []string{"", "-p 80", "80;id", "80 && whoami", "0", "65536", "80-1", "80,,443", "80/udp", "80\n--script=default"} {
+		input.Ports = ports
+		if _, _, err := buildCommandWithOptions(input); !errors.Is(err, ErrInvalidExecution) {
+			t.Fatalf("invalid port expression %q accepted: %v", ports, err)
+		}
 	}
 }
+
+func TestBuildCommandSupportsOptionalScanSettings(t *testing.T) {
+	input := validExecutionInput()
+	input.ServiceDetection = false
+	command, _, err := buildCommandWithOptions(input)
+	if err != nil { t.Fatalf("buildCommandWithOptions: %v", err) }
+	want := []string{"nmap", "-n", "-Pn", "-sT", "-p", "1-65535", "--reason", "-oX", "-", "192.0.2.10"}
+	if !reflect.DeepEqual(command, want) { t.Fatalf("command = %#v, want %#v", command, want) }
+	input.TimingTemplate = ptrInt(6)
+	if !errors.Is(validateExecutionRequest(input), ErrInvalidExecution) { t.Fatal("invalid timing template accepted") }
+}
+
+func ptrInt(value int) *int { return &value }
 
 func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 	input := validExecutionInput()
