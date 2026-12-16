@@ -735,10 +735,12 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 		t.Fatalf("delegated child Task lost its parent or specialist role: parent=%s role=%s", childParentTaskID, childSuggestedRole)
 	}
 	var childBudgetCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_budgets WHERE task_id=$1 AND project_id=$2 AND max_model_calls=8 AND max_tool_calls=12", acceptedDelegation.ChildTaskID, createdProject.ID).Scan(&childBudgetCount); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_budgets WHERE task_id=$1 AND project_id=$2 AND max_model_calls=1 AND max_tool_calls=1", acceptedDelegation.ChildTaskID, createdProject.ID).Scan(&childBudgetCount); err != nil {
 		t.Fatal(err)
 	}
-	if childBudgetCount != 1 { t.Fatal("delegated child Task did not inherit the full remaining Operator-configured budget") }
+	if childBudgetCount != 1 {
+		t.Fatal("delegated child Task did not persist the AI-selected resource allocation within the remaining Operator-configured budget")
+	}
 	childLease, err := repository.ClaimNextTask(ctx, "agent-worker-child", 30)
 	if err != nil || childLease == nil || childLease.TaskID != acceptedDelegation.ChildTaskID {
 		t.Fatalf("claim delegated child Task: lease=%+v error=%v", childLease, err)
