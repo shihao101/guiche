@@ -501,3 +501,10 @@
 - R3、未知风险等级及 effect/risk 不匹配仍不能进入 V1.0 可执行规划目录；拒绝服务、凭证攻击和破坏性/不可逆操作的既有拒绝规则不变。
 - 新增/更新规划能力分类与 Planner 提示词测试，覆盖 R2 可规划但必须经过策略审批的语义。
 - 本项完成代码静态自检并推送；未执行本地构建或测试，GitHub Actions 尚在运行，不能视为 CI 已通过。
+
+### Finding 去重归并与 Evidence 引用规范化
+
+- 修复同一 Engagement 内相同 Finding 指纹发生冲突时仅更新时间、不归并后续独立 LLM 裁决状态的问题。后续有效裁决现在可以将候选/待复核/已拒绝记录推进到新的裁决状态；既有 CONFIRMED、DUPLICATE、ACCEPTED_RISK 记录不会被未裁决候选覆盖或降级。
+- Finding Candidate 与 Finding Judge 的 Evidence ID 在持久化前统一去除首尾空白，并拒绝空值和规范化后的重复 ID；证据校验、判断引用和关系表写入使用同一规范 ID。
+- 增加 Evidence 引用规范化单元测试，覆盖空白、重复和空列表。
+- 已对 PostgreSQL upsert 的状态迁移 CASE、证据 ID 规范化顺序及关系写入引用进行静态检查；未执行本地构建或测试。GitHub Actions 尚未完成。
