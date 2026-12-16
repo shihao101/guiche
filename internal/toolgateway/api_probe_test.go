@@ -223,10 +223,10 @@ func TestBuiltinRegistryRegistersAPISafeEndpointProbe(t *testing.T) {
 	}
 }
 
-func TestAPIJSONShapeReportsTypesWithoutValuesAndBoundsTraversal(t *testing.T) {
+func TestAPIJSONShapeReportsAllTypesWithoutValues(t *testing.T) {
 	body := []byte(`{"profile":{"email":"private@example.test","token":"supersecret"},"items":[{"id":1},{"id":2},{"id":3},{"id":4}]}`)
 	shape := apiJSONShape(body)
-	if len(shape) == 0 || len(shape) > maxAPIJSONShapeNodes {
+	if len(shape) != 10 {
 		t.Fatalf("unexpected JSON shape node count: %d", len(shape))
 	}
 	encoded, err := json.Marshal(shape)
@@ -242,53 +242,44 @@ func TestAPIJSONShapeReportsTypesWithoutValuesAndBoundsTraversal(t *testing.T) {
 	if !strings.Contains(shapeText, "$.profile.email") || !strings.Contains(shapeText, `"type":"string"`) {
 		t.Fatalf("nested JSON paths and types are missing: %s", shapeText)
 	}
-	if !strings.Contains(shapeText, `"omitted_items":1`) {
-		t.Fatalf("array sampling limit was not reported: %s", shapeText)
+	if strings.Contains(shapeText, "omitted_items") {
+		t.Fatalf("all array items should be represented: %s", shapeText)
 	}
 	if apiJSONShape([]byte(`{"incomplete":`)) != nil {
 		t.Fatal("invalid JSON must not produce structural metadata")
 	}
 }
 
-func TestAPIJSONShapeEnforcesDepthAndNodeBudgets(t *testing.T) {
+func TestAPIJSONShapeDoesNotApplyFixedDepthOrNodeCeilings(t *testing.T) {
 	var nested any = "leaf"
-	for i := 0; i < maxAPIJSONShapeDepth+4; i++ {
+	for i := 0; i < 16; i++ {
 		nested = map[string]any{"child": nested}
 	}
 	body, err := json.Marshal(nested)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	shape := apiJSONShape(body)
-	if len(shape) > maxAPIJSONShapeDepth+1 {
-		t.Fatalf("JSON shape exceeded depth budget: %d nodes", len(shape))
-	}
-	wide := make(map[string]any, maxAPIJSONShapeNodes*2)
-	for i := 0; i < maxAPIJSONShapeNodes*2; i++ {
+	if len(shape) != 17 { t.Fatalf("nested shape nodes = %d, want 17", len(shape)) }
+
+	wide := make(map[string]any, 256)
+	for i := 0; i < 256; i++ {
 		wide[fmt.Sprintf("key_%03d", i)] = map[string]any{"a": 1, "b": 2, "c": 3, "d": 4}
 	}
 	body, err = json.Marshal(wide)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	shape = apiJSONShape(body)
-	if len(shape) > maxAPIJSONShapeNodes {
-		t.Fatalf("JSON shape exceeded node budget: %d nodes", len(shape))
-	}
+	if len(shape) <= 128 { t.Fatalf("wide shape unexpectedly lost object fields: %d nodes", len(shape)) }
 }
 
-func TestAPIJSONTopLevelKeysAreDeterministicAndBounded(t *testing.T) {
+func TestAPIJSONTopLevelKeysAreDeterministicWithoutCountCeiling(t *testing.T) {
 	object := make(map[string]any, 150)
 	for index := 0; index < 150; index++ {
 		object[fmt.Sprintf("key_%03d", index)] = index
 	}
 	body, err := json.Marshal(object)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	keys := apiJSONTopLevelKeys(body)
-	if len(keys) != 100 || keys[0] != "key_000" || keys[99] != "key_099" {
-		t.Fatalf("top-level key sample is not deterministic and bounded: count=%d first=%q last=%q", len(keys), keys[0], keys[len(keys)-1])
+	if len(keys) != 150 || keys[0] != "key_000" || keys[149] != "key_149" {
+		t.Fatalf("top-level keys truncated or nondeterministic: count=%d first=%q last=%q", len(keys), keys[0], keys[len(keys)-1])
 	}
 }
 
