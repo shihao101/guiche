@@ -239,7 +239,7 @@ func (r *PostgresRepository) ListForEngagement(ctx context.Context, projectID, e
 		  AND evidence.integrity_state = 'VALID'
 		  AND evidence.redaction_state IN ('NOT_REQUIRED', 'REDACTED')
 		ORDER BY evidence.created_at DESC, evidence.id
-		LIMIT $3
+		LIMIT NULLIF($3, 0)
 	`, projectID, engagementID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Engagement evidence: %w", err)
