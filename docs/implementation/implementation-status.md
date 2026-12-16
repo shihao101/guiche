@@ -694,3 +694,5 @@
 
 - 后续 Actions 暴露迁移集成测试仍将已应用迁移数量硬编码为 61；新增迁移后测试会误报失败。现改为通过 `Load(migrations.Files)` 获取当前嵌入迁移集，并断言数据库记录数与实际迁移集长度一致，保留重复执行幂等性与 `IsCurrent` 校验。
 - Web TypeScript 检查暴露 Agent Console 提交状态将 UUID key 过早宽化为普通 string；已将 pending submission key 类型收窄为 `Crypto.randomUUID()` 返回类型，保持 API 幂等键类型一致。
+
+- 根 Agent 不可重试失败触发 Runtime Run 整体中止时，现在也会在级联取消剩余 Agent/Task/Delegation/Message/Tool/Approval 前统计工作量，并向 Manual Console 写入 `AGENT_WORK_CANCELLED`，随后记录具体 `AGENT_TASK_FAILED` 与 `TURN_FAILED`；主动取消和失败传播两条终止路径的工作清理均可审计。
