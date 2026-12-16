@@ -52,7 +52,7 @@ func (c Config) Validate() error {
 	}
 	if c.MemoryBytes < 0 || c.NanoCPUs < 0 || c.PidsLimit < 0 ||
 		c.OutputLimit < 0 || c.ExecutionTimeout < 0 ||
-		c.StopTimeoutSeconds < 1 || c.StopTimeoutSeconds > 30 {
+		c.StopTimeoutSeconds < 1 {
 		return ErrInvalidConfig
 	}
 	for name, proxy := range map[string]string{
