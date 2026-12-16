@@ -209,7 +209,7 @@ func TestParseSkillRejectsUnsafeOrMalformedFrontMatter(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := parseSkill("test/SKILL.md", []byte(test.raw)); err == nil {
+			if _, err := parseSkill("test/SKILL.md", []byte(test.raw), 0); err == nil {
 				t.Fatal("invalid Skill document was accepted")
 			}
 		})
