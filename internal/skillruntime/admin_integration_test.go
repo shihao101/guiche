@@ -30,6 +30,18 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	cfg.ConnConfig.RuntimeParams["search_path"]=schema
 	pool,err:=pgxpool.NewWithConfig(ctx,cfg);if err!=nil{t.Fatal(err)};defer pool.Close()
 	if err:=migrate.Run(ctx,pool,migrations.Files);err!=nil{t.Fatalf("apply migrations: %v",err)}
+	const userID = "10000000-0000-4000-8000-000000000011"
+	const workspaceID = "20000000-0000-4000-8000-000000000011"
+	const projectID = "30000000-0000-4000-8000-000000000011"
+	_,err=pool.Exec(ctx,"INSERT INTO user_accounts(id,username,password_hash) VALUES($1,'skill-admin-integration','test-hash')",userID)
+	if err!=nil{t.Fatalf("insert Skill admin test user: %v",err)}
+	_,err=pool.Exec(ctx,"INSERT INTO workspaces(id,name) VALUES($1,'skill-admin-workspace')",workspaceID)
+	if err!=nil{t.Fatalf("insert Skill admin test workspace: %v",err)}
+	_,err=pool.Exec(ctx,"INSERT INTO projects(id,workspace_id,name,storage_key) VALUES($1,$2,'skill-admin-project','projects/skill-admin-integration')",projectID,workspaceID)
+	if err!=nil{t.Fatalf("insert Skill admin test project: %v",err)}
+	_,err=pool.Exec(ctx,"INSERT INTO workspace_members(id,workspace_id,user_id,role_id) VALUES($1,$2,$3,$4)",
+		"40000000-0000-4000-8000-000000000011",workspaceID,userID,"92000000-0000-4000-8000-000000000006")
+	if err!=nil{t.Fatalf("grant Skill admin workspace-owner permission: %v",err)}
 	admin,err:=NewAdmin(pool);if err!=nil{t.Fatal(err)}
 	document:=[]byte("---\nname: custom-web-review\ndescription: Review authorized web evidence and coverage gaps.\ndomain: WEB\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\n# Review\n\nUse only authorized evidence.\n")
 	item,err:=admin.Import(ctx,document);if err!=nil{t.Fatalf("import valid Skill: %v",err)}

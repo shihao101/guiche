@@ -61,7 +61,7 @@ async function mockBackend(page: Page, failFirstLogin = false, runtimeSnapshotFi
     }
     if (pathname === "/api/v1/admin/skills") {
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [
-        { id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", description: "Project-scoped review guidance.", source_type: "USER_GLOBAL", trust_level: "T3", status: "ACTIVE", version: "1.0.0", validator_status: "VALID", content_hash: "a".repeat(64) }
+        { id: "40000000-0000-4000-8000-000000000001", name: "custom-project-review", domain: "WEB", description: "Project-scoped review guidance.", source_type: "USER_GLOBAL", trust_level: "T3", status: "ACTIVE", version: "1.0.0", validator_status: "VALID", content_hash: "a".repeat(64) },
         ...(skillArchiveImported ? [{ id:"40000000-0000-4000-8000-000000000009", name:"custom-zip-review", domain:"WEB", description:"Imported from an inert Skill ZIP package.", source_type:"USER_GLOBAL", trust_level:"T3", status:"DISABLED", version:"1.0.0", validator_status:"VALID", content_hash:"c".repeat(64), resource_count:2 }] : [])
       ] } }) });
       return;
