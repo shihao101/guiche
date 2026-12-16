@@ -354,3 +354,12 @@ func TestAPIProbeMethodRejectsMutatingOrUnknownMethods(t *testing.T) {
 		t.Fatal("additional request parameters must be rejected")
 	}
 }
+
+func TestBuiltinRegistryRegistersWebSafeEndpointProbe(t *testing.T) {
+	registry, err := NewBuiltinRegistry(apiProbeEvidenceReader{}, &pgxpool.Pool{})
+	if err != nil { t.Fatalf("NewBuiltinRegistry: %v", err) }
+	handler, ok := registry.Get("builtin.web.safe_endpoint_probe")
+	if !ok || handler == nil {
+		t.Fatal("Web safe endpoint probe handler is missing from the production builtin registry")
+	}
+}
