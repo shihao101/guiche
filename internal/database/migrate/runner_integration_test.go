@@ -114,11 +114,48 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	assertFindingDeduplicationSchema(t, ctx, pool)
 	assertAPISafeEndpointProbeRegistration(t, ctx, pool)
 	assertWebWellKnownResourceRegistration(t, ctx, pool)
+	assertCloudPublicResourceRegistration(t, ctx, pool)
 	insertFixtureRows(t, ctx, pool)
 	assertWorkerInstanceLifecycleSchema(t, ctx, pool)
 	assertStorageKeyIsImmutable(t, ctx, pool)
 	assertCrossProjectAuthorizationScopeIsBlocked(t, ctx, pool)
 	assertTurnMustHaveHumanMessageSource(t, ctx, pool)
+}
+
+
+func assertCloudPublicResourceRegistration(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var capabilityEnabled, profileCapability, profileSkill, mappingEnabled, methodSchemaEnabled bool
+	if err := pool.QueryRow(ctx, `
+		SELECT enabled,
+		       input_schema->'properties'->'method'->'enum' @> '["HEAD","GET"]'::jsonb
+		FROM capabilities WHERE capability_key='cloud.public_resource_probe'
+	`).Scan(&capabilityEnabled, &methodSchemaEnabled); err != nil {
+		t.Fatalf("read Cloud public resource capability contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT requested_capabilities ? 'cloud.public_resource_probe',
+		       allowed_skills ? 'cloud-public-resource-probe'
+		FROM agent_profiles WHERE name='CLOUD_SECURITY_SPECIALIST' AND project_id IS NULL
+	`).Scan(&profileCapability, &profileSkill); err != nil {
+		t.Fatalf("read Cloud specialist probe contract: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM capability_tools mapping
+			JOIN capabilities capability ON capability.id=mapping.capability_id
+			JOIN tool_versions version ON version.id=mapping.tool_version_id AND version.status='ACTIVE'
+			JOIN tools tool ON tool.id=version.tool_id AND tool.enabled=TRUE
+			WHERE capability.capability_key='cloud.public_resource_probe'
+			  AND tool.tool_key='builtin.cloud.public_resource_probe'
+		)
+	`).Scan(&mappingEnabled); err != nil {
+		t.Fatalf("read Cloud public resource tool mapping: %v", err)
+	}
+	if !capabilityEnabled || !methodSchemaEnabled || !profileCapability || !profileSkill || !mappingEnabled {
+		t.Fatalf("Cloud public resource registration incomplete: capability=%v methods=%v profile_capability=%v profile_skill=%v mapping=%v",
+			capabilityEnabled, methodSchemaEnabled, profileCapability, profileSkill, mappingEnabled)
+	}
 }
 
 func insertFixtureRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
