@@ -212,6 +212,14 @@ func (r *PostgresRepository) ClaimNextTask(ctx context.Context, workerID string,
 		if err != nil {
 			return nil, fmt.Errorf("mark previous Agent Run timed out: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE control_agent_dispatches
+			SET status = 'FAILED', completed_at = COALESCE(completed_at, NOW())
+			WHERE agent_execution_id = $1 AND project_id = $2
+			  AND status IN ('CREATED', 'QUEUED', 'RUNNING')
+		`, previousAgentRunID, lease.ProjectID); err != nil {
+			return nil, fmt.Errorf("close expired Agent Console Dispatch: %w", err)
+		}
 	}
 
 	err = tx.QueryRow(ctx, `
