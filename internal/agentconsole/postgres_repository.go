@@ -384,7 +384,7 @@ func (r *PostgresRepository) ListTurns(
 		WHERE turn.conversation_id = $1
 		  AND conversation.owner_user_id = $2
 		ORDER BY turn.created_at DESC, turn.id DESC
-	`, conversationID, ownerUserID, limit)
+	`, conversationID, ownerUserID)
 	if err != nil {
 		return nil, fmt.Errorf("list Control Turns: %w", err)
 	}
