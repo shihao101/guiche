@@ -256,6 +256,8 @@ func defaultRunBudgets() map[string]int64 {
 		"RETRY_COUNT":           5,
 		"CONCURRENCY":           3,
 		"OUTPUT_BYTES":          52428800,
+		"PLANNING_MODEL_TOKENS_PER_CALL": 16000,
+		"PLANNING_OUTPUT_TOKENS": 6000,
 	}
 }
 
