@@ -169,6 +169,19 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		t.Fatalf("unexpected human message / Control Turn / Runtime result: %+v", created)
 	}
 
+	// A late error returned while reading an already-committed Runtime Run must
+	// not overwrite the Control Turn's active lifecycle with FAILED.
+	if err := conversationRepository.MarkTurnFailed(ctx, admin.User.ID, created.Turn.ID, "simulated post-commit read error"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("MarkTurnFailed after Runtime commit error = %v, want ErrNotFound/no-op", err)
+	}
+	var persistedTurnStatus string
+	if err := pool.QueryRow(ctx, "SELECT status FROM control_turns WHERE id = $1", created.Turn.ID).Scan(&persistedTurnStatus); err != nil {
+		t.Fatal(err)
+	}
+	if persistedTurnStatus != "PLANNING" {
+		t.Fatalf("committed Runtime Run Turn status = %s, want PLANNING", persistedTurnStatus)
+	}
+
 	// A transport retry with the same key and payload must recover the original
 	// message, Control Turn and Runtime Run instead of creating a second Turn.
 	retried, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
