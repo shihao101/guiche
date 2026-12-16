@@ -14,9 +14,9 @@ func TestPlannerBudgetGuidanceMatchesDynamicAgentValidation(t *testing.T) {
 	system := request.Messages[0].Content
 
 	for _, want := range []string{
-		"operator-configurable resource ceilings",
+		"operator-configurable resource budgets using canonical budget keys",
 		"zero means no configured ceiling",
-		"Do not infer budget ceilings from the base profile defaults",
+		"Base profile defaults are not hard ceilings",
 		"parent Agent's remaining budget",
 		"Positive operator-configured budget values are authoritative ceilings",
 	} {
