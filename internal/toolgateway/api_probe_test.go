@@ -202,7 +202,7 @@ func TestAPISafeEndpointProbeUsesConfiguredResponseBudgetAndCompleteJSONMetadata
 	if err := json.Unmarshal(smallOutput, &result); err != nil { t.Fatal(err) }
 	response = result["response"].(map[string]any)
 	keys := response["json_top_level_keys"].([]any)
-	if len(keys) != 1 || utf8.RuneCountInString(keys[0].(string)) != 150 {
+	if len(keys) != 1 || utf8.RuneCountInString(keys[0].(string)) != 300 {
 		t.Fatalf("JSON key metadata was truncated: %#v", keys)
 	}
 }
