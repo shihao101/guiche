@@ -1920,6 +1920,53 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 		t.Fatalf("repeat cancellation error=%v, want ErrRunNotActive", err)
 	}
 
+	activeCancelCandidate, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
+		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID,
+		Objective: "Integration test: cancel a Run with a live Task and Agent lease.",
+	})
+	if err != nil {
+		t.Fatalf("start active Runtime Run cancellation test: %v", err)
+	}
+	activeCancelRunLease, err := repository.ClaimNextRun(ctx, "cancel-run-planner", 30)
+	if err != nil || activeCancelRunLease == nil || activeCancelRunLease.Run.ID != activeCancelCandidate.ID {
+		t.Fatalf("claim Run for active cancellation test: lease=%+v error=%v", activeCancelRunLease, err)
+	}
+	if _, _, err := planner.Plan(ctx, *activeCancelRunLease); err != nil {
+		t.Fatalf("persist plan for active cancellation test: %v", err)
+	}
+	activeCancelTaskLease, err := repository.ClaimNextTask(ctx, "cancel-run-agent", 30)
+	if err != nil || activeCancelTaskLease == nil {
+		t.Fatalf("claim live Task for Run cancellation test: lease=%+v error=%v", activeCancelTaskLease, err)
+	}
+	cancelledActiveRun, err := repository.CancelRun(ctx, admin.User.ID, createdProject.ID, activeCancelCandidate.ID,
+		"Integration test verifies cascading cancellation of live Task and Agent leases.")
+	if err != nil || cancelledActiveRun.Status != RunCancelled {
+		t.Fatalf("cancel active Runtime Run: run=%+v error=%v", cancelledActiveRun, err)
+	}
+	var cancelledTaskStatus, cancelledAgentStatus string
+	if err := pool.QueryRow(ctx, `
+		SELECT task.status,agent.status
+		FROM tasks task
+		JOIN agent_runs agent ON agent.task_id=task.id AND agent.project_id=task.project_id
+		WHERE task.id=$1 AND task.project_id=$2
+		ORDER BY agent.created_at DESC LIMIT 1
+	`, activeCancelTaskLease.TaskID, createdProject.ID).Scan(&cancelledTaskStatus, &cancelledAgentStatus); err != nil {
+		t.Fatalf("read cancelled Task and Agent state: %v", err)
+	}
+	if cancelledTaskStatus != "CANCELLED" || cancelledAgentStatus != "CANCELLED" {
+		t.Fatalf("Run cancellation left Task/Agent active: task=%s agent=%s", cancelledTaskStatus, cancelledAgentStatus)
+	}
+	var remainingTaskLeases int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM task_leases WHERE task_id=$1 AND project_id=$2", activeCancelTaskLease.TaskID, createdProject.ID).Scan(&remainingTaskLeases); err != nil {
+		t.Fatalf("count leases after Run cancellation: %v", err)
+	}
+	if remainingTaskLeases != 0 {
+		t.Fatalf("Run cancellation retained %d Task leases, want none", remainingTaskLeases)
+	}
+	if _, err := repository.HeartbeatTask(ctx, *activeCancelTaskLease, 30); err == nil {
+		t.Fatal("cancelled Task lease unexpectedly remained valid")
+	}
+
 }
 
 
