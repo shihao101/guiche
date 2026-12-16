@@ -130,6 +130,30 @@ func TestValidateDynamicAgentProposalAllowsBudgetOverridesFromOperatorConfigurat
 	}
 }
 
+
+func TestValidateDynamicAgentProposalAllowsCanonicalBudgetsAbsentFromBaseProfile(t *testing.T) {
+	t.Parallel()
+	planning, task := validDynamicAgentFixture()
+	planning.AvailableAgentProfiles[0].BudgetDefaults = nil
+	task.DynamicAgent.BudgetDefaults = map[string]int64{
+		"max_model_calls": 0,
+		"max_tool_calls": 75,
+		"max_cpu_millis": 900000,
+		"max_memory_bytes": 2147483648,
+		"max_disk_bytes": 4294967296,
+		"max_model_tokens_per_call": 64000,
+		"max_plan_output_tokens": 24000,
+		"max_analysis_output_tokens": 32000,
+	}
+	if err := validateAgentCreationProposal(planning, task); err != nil {
+		t.Fatalf("canonical operator-configurable budgets absent from base profile were rejected: %v", err)
+	}
+	task.DynamicAgent.BudgetDefaults["hidden_budget"] = 1
+	if err := validateAgentCreationProposal(planning, task); err == nil {
+		t.Fatal("unknown resource budget key was accepted")
+	}
+}
+
 func TestValidateDynamicAgentProposalRejectsDynamicBaseDefinition(t *testing.T) {
 	t.Parallel()
 	planning, task := validDynamicAgentFixture()
