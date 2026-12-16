@@ -89,8 +89,11 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 		parts = append(parts, "Implementation: no active tool version is mapped.")
 	}
 	parts = append(parts, fmt.Sprintf("Effect class: %s; risk class: %s.", item.EffectClass, item.RiskClass))
+	if item.ExecutionMode != "" && item.ExecutionMode != "UNSPECIFIED" {
+		parts = append(parts, "Execution mode: "+item.ExecutionMode+".")
+	}
 	if item.ExecutionMode == "STATIC_EVIDENCE_REVIEW" {
-		parts = append(parts, "Execution mode: static review of evidence already attached to this project. This capability does not contact a live target, cloud control plane, mobile device, mini-program runtime or LLM endpoint; do not report runtime testing as performed.")
+		parts = append(parts, "This capability reviews evidence already attached to this project. It does not contact a live target, cloud control plane, mobile device, mini-program runtime or LLM endpoint; do not report runtime testing as performed.")
 	}
 	if !item.Enabled {
 		parts = append(parts, "Availability: capability is disabled; do not request execution.")
@@ -113,8 +116,10 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 // as live testing based on their domain label alone.
 func capabilityExecutionMode(capabilityKey string) string {
 	switch capabilityKey {
-	case "web.passive_surface_review":
+	case "web.passive_surface_review", "web.well_known_resource_review":
 		return "PASSIVE_LIVE_READ_ONLY"
+	case "web.tcp_service_fingerprint":
+		return "CONTROLLED_ACTIVE_READ_ONLY"
 	case "api.safe_endpoint_probe":
 		return "CONTROLLED_ACTIVE_READ_ONLY"
 	case "api.schema_review", "cloud.configuration_review", "mobile.app_structure_review",
