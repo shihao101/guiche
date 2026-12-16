@@ -596,12 +596,26 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 	}
 	if len(activeDelegationIDs)>0 {
 		if _,err:=tx.Exec(ctx,`
-			UPDATE agent_delegations SET status='CANCELLED',
-			    result_summary=jsonb_build_object('status','CANCELLED','summary',$4::text),
+			UPDATE agent_delegations AS delegation
+			SET status='CANCELLED',
+			    result_summary=jsonb_build_object(
+			        'status','CANCELLED','summary',$4::text,
+			        'evidence_ids',COALESCE((
+			            SELECT jsonb_agg(child_evidence.id)
+			            FROM (
+			                SELECT evidence_record.id::text AS id
+			                FROM evidence evidence_record
+			                WHERE evidence_record.project_id=delegation.project_id
+			                  AND evidence_record.task_id=delegation.child_task_id
+			                ORDER BY evidence_record.collected_at,evidence_record.id
+			                LIMIT 100
+			            ) child_evidence
+			        ),'[]'::jsonb)
+			    ),
 			    error_code='DELEGATION_CANCELLED',error_summary=$4,
 			    completed_at=NOW(),reserved_budget='{}'::jsonb
-			WHERE id=ANY($1::uuid[]) AND project_id=$2 AND runtime_run_id=$3
-			  AND status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
+			WHERE delegation.id=ANY($1::uuid[]) AND delegation.project_id=$2 AND delegation.runtime_run_id=$3
+			  AND delegation.status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
 		`,activeDelegationIDs,projectID,runtimeRunID,reason);err!=nil {
 			return fmt.Errorf("persist descendant Agent delegation cancellations: %w",err)
 		}
@@ -624,11 +638,25 @@ func (r *PostgresRepository) CompleteAgentDelegation(ctx context.Context, projec
 	}
 	next := status
 	command, err := r.pool.Exec(ctx, `
-		UPDATE agent_delegations
-		SET status=$1,result_summary=jsonb_build_object('status',$2,'summary',$3),
+		UPDATE agent_delegations AS delegation
+		SET status=$1,
+		    result_summary=jsonb_build_object(
+		        'status',$2,'summary',$3,
+		        'evidence_ids',COALESCE((
+		            SELECT jsonb_agg(child_evidence.id)
+		            FROM (
+		                SELECT evidence_record.id::text AS id
+		                FROM evidence evidence_record
+		                WHERE evidence_record.project_id=delegation.project_id
+		                  AND evidence_record.task_id=delegation.child_task_id
+		                ORDER BY evidence_record.collected_at,evidence_record.id
+		                LIMIT 100
+		            ) child_evidence
+		        ),'[]'::jsonb)
+		    ),
 		    completed_at=NOW(),reserved_budget='{}'::jsonb
-		WHERE project_id=$4 AND runtime_run_id=$5 AND child_task_id=$6
-		  AND status IN ('ACCEPTED','QUEUED','RUNNING')
+		WHERE delegation.project_id=$4 AND delegation.runtime_run_id=$5 AND delegation.child_task_id=$6
+		  AND delegation.status IN ('ACCEPTED','QUEUED','RUNNING')
 	`, next, status, summary, projectID, runtimeRunID, childTaskID)
 	if err != nil {
 		return fmt.Errorf("complete Agent delegation: %w", err)

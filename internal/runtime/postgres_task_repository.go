@@ -917,11 +917,25 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	}
 	if lease.TaskType == "AGENT_DELEGATION" {
 		_, err = tx.Exec(ctx, `
-			UPDATE agent_delegations
-			SET status='FAILED',result_summary=jsonb_build_object('status','FAILED','error_code',$1::text,'summary',$2::text),
+			UPDATE agent_delegations AS delegation
+			SET status='FAILED',
+			    result_summary=jsonb_build_object(
+			        'status','FAILED','error_code',$1::text,'summary',$2::text,
+			        'evidence_ids',COALESCE((
+			            SELECT jsonb_agg(child_evidence.id)
+			            FROM (
+			                SELECT evidence_record.id::text AS id
+			                FROM evidence evidence_record
+			                WHERE evidence_record.project_id=delegation.project_id
+			                  AND evidence_record.task_id=delegation.child_task_id
+			                ORDER BY evidence_record.collected_at,evidence_record.id
+			                LIMIT 100
+			            ) child_evidence
+			        ),'[]'::jsonb)
+			    ),
 			    error_code=$1,error_summary=$2,completed_at=NOW(),reserved_budget='{}'::jsonb
-			WHERE child_task_id=$3 AND project_id=$4 AND runtime_run_id=$5
-			  AND status IN ('ACCEPTED','QUEUED','RUNNING')
+			WHERE delegation.child_task_id=$3 AND delegation.project_id=$4 AND delegation.runtime_run_id=$5
+			  AND delegation.status IN ('ACCEPTED','QUEUED','RUNNING')
 		`, errorCode, errorSummary, lease.TaskID, lease.ProjectID, lease.RuntimeRunID)
 		if err != nil { return fmt.Errorf("fail parent Agent delegation: %w", err) }
 		if err := releaseAgentConcurrencyInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.AgentRunID); err != nil { return err }

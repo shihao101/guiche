@@ -1069,6 +1069,18 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	cancelNoticeInput.Content = json.RawMessage(`{"summary":"pending message must expire when its sender subtree is cancelled","evidence_refs":[]}`)
 	cancelNotice, err := repository.SendAgentMessage(ctx, cancelNoticeInput)
 	if err != nil { t.Fatalf("create pending message for cancellation test: %v",err) }
+	partialEvidenceID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO evidence (
+			id,project_id,engagement_id,task_id,source_type,source_ref,title,summary,
+			file_key,content_hash,content_type,size_bytes,redaction_state,integrity_state,collected_at
+		) VALUES ($1,$2,NULL,$3,'AGENT_TOOL','integration-partial','Partial specialist evidence',
+		          'Evidence persisted before specialist cancellation.','integration/partial-evidence',
+		          repeat('a',64),'application/json',32,'NOT_REQUIRED','VALID',NOW())
+	`, partialEvidenceID, createdProject.ID, childLease.TaskID); err != nil {
+		t.Fatalf("persist partial child Evidence before cancellation: %v", err)
+	}
 	if err := repository.CancelAgentDelegation(ctx, createdProject.ID, run.ID, delegation.ID,
 		"Integration test verifies cascading cancellation and concurrency release."); err != nil {
 		t.Fatalf("cancel parent delegation and all active descendants: %v", err)
@@ -1082,6 +1094,16 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT status FROM agent_delegations WHERE id=$1", grandchildDelegation.ID).Scan(&cancelledGrandchildDelegation); err != nil { t.Fatal(err) }
 	if cancelledParentDelegation != "CANCELLED" || cancelledGrandchildDelegation != "CANCELLED" {
 		t.Fatalf("cascading delegation statuses parent=%s grandchild=%s; want both CANCELLED", cancelledParentDelegation, cancelledGrandchildDelegation)
+	}
+	var partialEvidencePreserved bool
+	if err := pool.QueryRow(ctx, `
+		SELECT COALESCE(result_summary->'evidence_ids','[]'::jsonb) @> jsonb_build_array($2::text)
+		FROM agent_delegations WHERE id=$1
+	`, delegation.ID, partialEvidenceID).Scan(&partialEvidencePreserved); err != nil {
+		t.Fatalf("read cancelled delegation partial Evidence references: %v", err)
+	}
+	if !partialEvidencePreserved {
+		t.Fatal("cancelled child delegation did not preserve its already-persisted partial Evidence ID")
 	}
 	for _, raceDelegationID := range raceAcceptedIDs {
 		var raceStatus string
