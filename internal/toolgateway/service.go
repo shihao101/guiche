@@ -169,12 +169,12 @@ func (s *Service) Execute(ctx context.Context, request Request) (Result, error) 
 	if value, ok := s.executionBudgetDefaults["max_output_bytes"]; ok {
 		maxOutput = value
 	}
-	request.MaxDuration = time.Duration(maxDuration) * time.Second
+	request.MaxDuration = durationFromSeconds(maxDuration)
 	request.MaxOutputBytes = maxOutput
 	runCtx := ctx
 	cancel := func() {}
-	if maxDuration > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, time.Duration(maxDuration)*time.Second)
+	if request.MaxDuration > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, request.MaxDuration)
 	}
 	defer cancel()
 	started := time.Now()
@@ -804,4 +804,15 @@ func mustJSON(value any) []byte {
 		return []byte("{}")
 	}
 	return raw
+}
+
+func durationFromSeconds(seconds int64) time.Duration {
+	if seconds <= 0 {
+		return 0
+	}
+	maxSeconds := int64((1<<63 - 1) / int64(time.Second))
+	if seconds > maxSeconds {
+		return time.Duration(1<<63 - 1)
+	}
+	return time.Duration(seconds) * time.Second
 }
