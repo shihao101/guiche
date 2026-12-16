@@ -703,3 +703,5 @@
 - StartManualConsoleRun 在并发请求中可能同时观察到尚无 Runtime Run；其中一个请求锁定 Control Turn 并完成 QUEUED Run 创建，另一个请求随后发现 Turn 已不再是 RECEIVED。此前后者会误报授权状态丢失，即使原请求已成功提交。
 - 现在遇到该状态变化时会重新按 `source_control_turn_id` 查询并锁定已提交 Runtime Run，返回原 Run；仅当重查仍无 Run 时才返回授权错误。
 - PostgreSQL 集成回归并发启动同一 HUMAN_MESSAGE Control Turn 两次，验证两次返回相同 Runtime Run ID，且数据库中该 Turn 只关联一条 Runtime Run。
+
+- CompleteTask 的未完成委派屏障不再用 Runtime 默认 `AGENT_DEPTH` 对递归查询截断；委派深度已在提议/接受时依据当前策略验证并写入关系，父 Agent 完成前必须检查整棵实际持久化子委派树。递归 CTE 增加 path 环检测，防止异常关系形成循环。
