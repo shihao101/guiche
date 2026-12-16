@@ -800,32 +800,85 @@ func (r *PostgresRepository) CompleteAgentDelegation(ctx context.Context, projec
 		len(summary) > 4000 {
 		return ErrAgentCollaborationInvalid
 	}
-	next := status
-	command, err := r.pool.Exec(ctx, `
-		UPDATE agent_delegations AS delegation
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin Agent delegation completion: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	var engagementID, sourceControlTurnID string
+	if err := tx.QueryRow(ctx, `
+		SELECT engagement_id::text,COALESCE(source_control_turn_id::text,'')
+		FROM runtime_runs
+		WHERE id=$1 AND project_id=$2
+		FOR UPDATE
+	`, runtimeRunID, projectID).Scan(&engagementID, &sourceControlTurnID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTaskNotFound
+		}
+		return fmt.Errorf("load Runtime Run for delegation completion: %w", err)
+	}
+
+	var delegationID, parentTaskID, childRole, currentStatus string
+	err = tx.QueryRow(ctx, `
+		SELECT id::text,parent_task_id::text,child_role,status
+		FROM agent_delegations
+		WHERE project_id=$1 AND runtime_run_id=$2 AND child_task_id=$3
+		FOR UPDATE
+	`, projectID, runtimeRunID, childTaskID).Scan(&delegationID, &parentTaskID, &childRole, &currentStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrAgentMessageUnavailable
+	}
+	if err != nil {
+		return fmt.Errorf("lock Agent delegation completion: %w", err)
+	}
+	if currentStatus == status {
+		return tx.Commit(ctx)
+	}
+	if currentStatus != "ACCEPTED" && currentStatus != "QUEUED" && currentStatus != "RUNNING" {
+		return ErrAgentMessageUnavailable
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE agent_delegations
 		SET status=$1,
 		    result_summary=jsonb_build_object(
-		        'status',$2,'summary',$3,
+		        'status',$1::text,'summary',$2::text,
 		        'evidence_ids',COALESCE((
 		            SELECT jsonb_agg(child_evidence.id)
 		            FROM (
 		                SELECT evidence_record.id::text AS id
 		                FROM evidence evidence_record
-		                WHERE evidence_record.project_id=delegation.project_id
-		                  AND evidence_record.task_id=delegation.child_task_id
+		                WHERE evidence_record.project_id=$3
+		                  AND evidence_record.task_id=$4
 		                ORDER BY evidence_record.collected_at,evidence_record.id
 		            ) child_evidence
 		        ),'[]'::jsonb)
 		    ),
 		    completed_at=NOW(),reserved_budget='{}'::jsonb
-		WHERE delegation.project_id=$4 AND delegation.runtime_run_id=$5 AND delegation.child_task_id=$6
-		  AND delegation.status IN ('ACCEPTED','QUEUED','RUNNING')
-	`, next, status, summary, projectID, runtimeRunID, childTaskID)
-	if err != nil {
-		return fmt.Errorf("complete Agent delegation: %w", err)
+		WHERE id=$5 AND project_id=$3 AND runtime_run_id=$6
+	`, status, safeSummary(summary), projectID, childTaskID, delegationID, runtimeRunID); err != nil {
+		return fmt.Errorf("persist Agent delegation completion: %w", err)
 	}
-	if command.RowsAffected() > 1 {
-		return errors.New("multiple Agent delegations reference the same child Task")
+	eventType := "AGENT_DELEGATION_" + status
+	eventPayload := map[string]any{
+		"delegation_id": delegationID,
+		"child_task_id": childTaskID,
+		"parent_task_id": parentTaskID,
+		"child_role": childRole,
+		"status": status,
+		"summary": safeSummary(summary),
+	}
+	if err := appendRuntimeEvent(ctx, tx, projectID, engagementID, parentTaskID,
+		eventType, "专家 Agent 委派已结束："+safeSummary(summary), eventPayload); err != nil {
+		return err
+	}
+	if sourceControlTurnID != "" {
+		if err := appendControlTurnEventInTx(ctx, tx, sourceControlTurnID, eventType, eventPayload); err != nil {
+			return fmt.Errorf("publish Agent delegation completion to Console: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit Agent delegation completion: %w", err)
 	}
 	return nil
 }
