@@ -54,9 +54,9 @@ func run() error {
 		return errors.New("GQ_DATABASE_URL is invalid")
 	}
 	dbMaxConns, err := envInt("GQ_WORKER_DB_MAX_CONNS", 16)
-	if err != nil || dbMaxConns < 1 { return errors.New("GQ_WORKER_DB_MAX_CONNS must be a positive integer") }
+	if err != nil || dbMaxConns < 1 || int64(int32(dbMaxConns)) != int64(dbMaxConns) { return errors.New("GQ_WORKER_DB_MAX_CONNS must be a positive integer supported by the PostgreSQL pool") }
 	dbMinConns, err := envInt("GQ_WORKER_DB_MIN_CONNS", 1)
-	if err != nil || dbMinConns < 0 || dbMinConns > dbMaxConns { return errors.New("GQ_WORKER_DB_MIN_CONNS must be non-negative and no greater than GQ_WORKER_DB_MAX_CONNS") }
+	if err != nil || dbMinConns < 0 || dbMinConns > dbMaxConns || int64(int32(dbMinConns)) != int64(dbMinConns) { return errors.New("GQ_WORKER_DB_MIN_CONNS must be non-negative and no greater than GQ_WORKER_DB_MAX_CONNS") }
 	dbMaxLifetime, err := envDuration("GQ_WORKER_DB_MAX_CONN_LIFETIME", 30*time.Minute)
 	if err != nil { return err }
 	dbMaxIdle, err := envDuration("GQ_WORKER_DB_MAX_CONN_IDLE_TIME", 5*time.Minute)
@@ -80,7 +80,7 @@ func run() error {
 	if err != nil || reportPoll <= 0 { return errors.New("GQ_REPORT_POLL_INTERVAL must be positive") }
 	outboxPoll, err := envDuration("GQ_ACTIVITY_OUTBOX_POLL_INTERVAL", time.Second)
 	if err != nil || outboxPoll <= 0 { return errors.New("GQ_ACTIVITY_OUTBOX_POLL_INTERVAL must be positive") }
-	heartbeatInterval, err := envDuration("GQ_WORKER_HEARTBEAT_INTERVAL", 10*time.Second)
+	heartbeatInterval, err := envDuration("GQ_WORKER_HEARTBEAT_INTERVAL", runtime.WorkerLeaseHeartbeatInterval(supervisorLease))
 	if err != nil || heartbeatInterval <= 0 { return errors.New("GQ_WORKER_HEARTBEAT_INTERVAL must be positive") }
 	restartMin, err := envDuration("GQ_WORKER_RESTART_MIN_DELAY", time.Second)
 	if err != nil || restartMin <= 0 { return errors.New("GQ_WORKER_RESTART_MIN_DELAY must be positive") }
