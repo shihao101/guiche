@@ -1292,25 +1292,22 @@ func retainFirstAgentCapabilityCall(plan *agentPlan) int {
 
 func decodeAgentPlan(raw string) (agentPlan, error) {
 	var plan agentPlan
-	if err := decodeStrictJSON(raw, &plan, 1<<20); err != nil {
+	if err := decodeStrictJSON(raw, &plan, 0); err != nil {
 		return agentPlan{}, err
-	}
-	if len(plan.BlockedReasons) > 40 {
-		return agentPlan{}, errors.New("Agent plan contains too many blocker explanations")
 	}
 	return plan, nil
 }
 
 func decodeTaskExecutionOutput(raw string) (TaskExecutionOutput, error) {
 	var output TaskExecutionOutput
-	if err := decodeStrictJSON(raw, &output, 1<<20); err != nil {
+	if err := decodeStrictJSON(raw, &output, 0); err != nil {
 		return TaskExecutionOutput{}, err
 	}
 	return output, nil
 }
 
 func decodeStrictJSON(raw string, destination any, limit int) error {
-	if strings.TrimSpace(raw) == "" || len(raw) > limit {
+	if strings.TrimSpace(raw) == "" || (limit > 0 && len(raw) > limit) {
 		return errors.New("Agent model response is empty or too large")
 	}
 	decoder := json.NewDecoder(bytes.NewBufferString(raw))
@@ -1357,7 +1354,6 @@ func validateAgentPlan(task AgentTaskContext, evidenceItems []evidence.Record, p
 		if err := validateAgentDelegationProposal(proposal); err != nil { return err }
 	}
 
-	if len(plan.MessagesToSend) > 8 { return ErrAgentCollaborationInvalid }
 	for _, message := range plan.MessagesToSend {
 		recipientAllowed := false
 		for _, related := range task.RelatedAgentRuns { if related.AgentRunID == message.ReceiverAgentRunID { recipientAllowed = true; break } }
@@ -1391,16 +1387,10 @@ func validateAgentPlan(task AgentTaskContext, evidenceItems []evidence.Record, p
 		if len(call.TargetRefs) == 0 || !targetsStillInTask(call.TargetRefs, task.Task.TargetRefs) {
 			return ErrTargetNotAuthorized
 		}
-		if len(call.EvidenceIDs) > 40 {
-			return errors.New("Agent selected too many Evidence records")
-		}
 		for _, id := range call.EvidenceIDs {
 			if _, ok := allowedEvidence[id]; !ok {
 				return fmt.Errorf("Agent selected Evidence %s outside its supplied context", id)
 			}
-		}
-		if len(call.Parameters) > 40 {
-			return errors.New("Agent tool parameters exceed the maximum field count")
 		}
 	}
 	return nil
@@ -1412,14 +1402,11 @@ func validateAgentOutput(task AgentTaskContext, evidenceIDs map[string]struct{},
 	default:
 		return errors.New("Agent output status is invalid")
 	}
-	if strings.TrimSpace(output.Summary) == "" || len(output.Summary) > 6000 ||
-		len(output.Facts) > 80 || len(output.Hypotheses) > 80 ||
-		len(output.Candidates) > 40 || len(output.Coverage) > 60 ||
-		len(output.Limitations) > 60 || len(output.Recommendations) > 60 {
-		return errors.New("Agent output fields exceed allowed limits")
+	if strings.TrimSpace(output.Summary) == "" {
+		return errors.New("Agent output summary is required")
 	}
 	checkEvidence := func(ids []string) error {
-		if len(ids) == 0 || len(ids) > 20 {
+		if len(ids) == 0 {
 			return errors.New("Agent fact or finding must cite at least one Evidence ID")
 		}
 		for _, id := range ids {
@@ -1430,7 +1417,7 @@ func validateAgentOutput(task AgentTaskContext, evidenceIDs map[string]struct{},
 		return nil
 	}
 	for _, fact := range append(append([]AgentFact(nil), output.Facts...), output.Hypotheses...) {
-		if strings.TrimSpace(fact.Statement) == "" || len(fact.Statement) > 2000 ||
+		if strings.TrimSpace(fact.Statement) == "" ||
 			(fact.Confidence != "HIGH" && fact.Confidence != "MEDIUM" && fact.Confidence != "LOW") {
 			return errors.New("Agent fact/hypothesis fields are invalid")
 		}
@@ -1442,7 +1429,7 @@ func validateAgentOutput(task AgentTaskContext, evidenceIDs map[string]struct{},
 		if candidate.JudgeResult != nil {
 			return errors.New("Agent cannot supply an independent Finding Judge result")
 		}
-		if strings.TrimSpace(candidate.Title) == "" || len(candidate.Title) > 240 ||
+		if strings.TrimSpace(candidate.Title) == "" ||
 			(candidate.Severity != "CRITICAL" && candidate.Severity != "HIGH" && candidate.Severity != "MEDIUM" &&
 				candidate.Severity != "LOW" && candidate.Severity != "INFO") ||
 			(candidate.Confidence != "HIGH" && candidate.Confidence != "MEDIUM" && candidate.Confidence != "LOW") {
