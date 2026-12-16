@@ -495,6 +495,24 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if firstAgentLease.TaskID != tasks[0].ID || firstAgentLease.Generation != 1 || firstAgentLease.AgentRunID == "" {
 		t.Fatalf("unexpected first Agent Task lease: %+v", firstAgentLease)
 	}
+	var agentCountCeiling, concurrencyCeiling int64
+	if err := pool.QueryRow(ctx, `
+		SELECT max_amount FROM runtime_budget_counters
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='AGENT_COUNT'
+	`, run.ID, createdProject.ID).Scan(&agentCountCeiling); err != nil {
+		t.Fatalf("read default Agent count ceiling: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT max_amount FROM runtime_budget_counters
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='CONCURRENCY'
+	`, run.ID, createdProject.ID).Scan(&concurrencyCeiling); err != nil {
+		t.Fatalf("read default Agent concurrency ceiling: %v", err)
+	}
+	if agentCountCeiling != 0 || concurrencyCeiling != 0 {
+		t.Fatalf("unconfigured Agent budgets have hidden ceilings: AgentCount=%d Concurrency=%d; want zero/unlimited",
+			agentCountCeiling, concurrencyCeiling)
+	}
+
 	checkpointState, err := json.Marshal(map[string]any{"decision_round":0,"tool_results":[]any{},"tool_run_ids":[]string{},"evidence_ids":[]string{seedEvidence.ID},"pending_delegation_ids":[]string{}})
 	if err != nil { t.Fatalf("marshal prior Agent checkpoint state: %v", err) }
 	priorCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInput{
