@@ -13,6 +13,11 @@ import (
 	"github.com/shihao101/guiche/internal/identity"
 )
 
+type agentDelegationCancellationRepository interface {
+	CancelAgentDelegation(context.Context, string, string, string, string) error
+	ListAgentDelegationsForParent(context.Context, string, string, string) ([]AgentDelegation, error)
+}
+
 type agentDelegationRuntimeRepository interface {
 	ProposeAgentDelegation(context.Context, AgentDelegationProposal) (AgentDelegation, error)
 	AcceptAgentDelegation(context.Context, string, string, string) (AgentDelegation, error)
@@ -153,7 +158,7 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 }
 
 func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
-	repository agentDelegationRuntimeRepository,
+	repository agentDelegationCancellationRepository,
 	task AgentTaskContext,
 	delegationIDs []string,
 ) {

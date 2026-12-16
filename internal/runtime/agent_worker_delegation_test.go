@@ -61,10 +61,20 @@ func (r *recordingAgentDelegationCanceller) CancelAgentDelegation(ctx context.Co
 	return nil
 }
 
+func (r *recordingAgentDelegationCanceller) ListAgentDelegationsForParent(ctx context.Context, projectID, runtimeRunID, parentAgentRunID string) ([]AgentDelegation, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return nil, context.DeadlineExceeded
+	}
+	if projectID != "project" || runtimeRunID != "run" || parentAgentRunID != "parent-agent-run" {
+		return nil, ErrAgentCollaborationInvalid
+	}
+	return nil, nil
+}
+
 func TestCancelDelegatedAgentsAfterParentCancellationUsesBoundedCleanup(t *testing.T) {
 	repository := &recordingAgentDelegationCanceller{}
 	worker := &AgentTaskWorker{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	task := AgentTaskContext{Run: RuntimeRun{ProjectID: "project", ID: "run"}}
+	task := AgentTaskContext{AgentRunID: "parent-agent-run", Run: RuntimeRun{ProjectID: "project", ID: "run"}}
 	worker.cancelDelegatedAgentsAfterParentCancellation(repository, task, []string{"delegation-1", "delegation-2"})
 	want := []string{"delegation-1", "delegation-2"}
 	if !reflect.DeepEqual(repository.ids, want) {
