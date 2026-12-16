@@ -2,7 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
-	"errors"
+	"errors"\n\t"fmt"
 	"strings"
 	"testing"
 )
@@ -107,5 +107,18 @@ func TestValidateAgentDelegationProposalAllowsConfiguredBudgetsAboveLegacyCeilin
 	proposal.ProposedBudget["max_model_calls"] = 32
 	if err := validateAgentDelegationProposal(proposal); err != nil {
 		t.Fatalf("configurable budget values were rejected by a hard-coded ceiling: %v", err)
+	}
+}
+
+func TestValidateAgentDelegationProposalDoesNotImposeFixedListCountBudgets(t *testing.T) {
+	proposal := validDelegationProposal()
+	for i := 0; i < 24; i++ {
+		proposal.RequiredCapabilities = append(proposal.RequiredCapabilities, fmt.Sprintf("capability.extension_%02d", i))
+		proposal.TargetRefs = append(proposal.TargetRefs, fmt.Sprintf("API_ENDPOINT:https://api-%02d.example.test/openapi.json", i))
+		proposal.CompletionCriteria = append(proposal.CompletionCriteria, fmt.Sprintf("Return evidence observation %02d.", i))
+		proposal.ContextReferences = append(proposal.ContextReferences, map[string]any{"type": "EVIDENCE", "id": fmt.Sprintf("evidence-%02d", i)})
+	}
+	if err := validateAgentDelegationProposal(proposal); err != nil {
+		t.Fatalf("valid delegation proposal was rejected by a fixed list-count ceiling: %v", err)
 	}
 }
