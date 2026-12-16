@@ -115,9 +115,10 @@ function answer(system, user) {
       if (completed || blockedResult) {
         const parent = (payload.related_agent_runs ?? []).find(item => item.agent_run_id);
         if (!parent) throw new Error("Delegated API reviewer cannot discover its related parent Agent");
+        const blockedSummary = String(blockedResult?.blocked_reason ?? blockedResult?.error_code ?? "The previous Capability call was blocked.");
         const summary = completed
           ? "Independent API schema review completed."
-          : "The independent API schema Tool call was blocked; the reviewer examined the supplied existing Evidence and returned the blocker for parent replanning.";
+          : "The independent API schema Tool call was blocked (" + blockedSummary + "); the reviewer examined supplied existing Evidence and returned the blocker for parent replanning.";
         return {
           reasoning_summary: completed
             ? "The independent schema review is complete; send its Evidence reference to the parent for correlation."
@@ -129,8 +130,7 @@ function answer(system, user) {
             content_schema: "agent_message_v1",
             content: {
               summary,
-              evidence_refs: completed ? [completedResult.evidence_id] : (payload.existing_evidence ?? []).map(item => item.evidence_id).filter(Boolean),
-              blocked_reason: blockedResult?.blocked_reason ?? blockedResult?.error_code ?? ""
+              evidence_refs: completed ? [completedResult.evidence_id] : (payload.existing_evidence ?? []).map(item => item.evidence_id).filter(Boolean)
             },
             trust_classification: { claims: "UNVERIFIED", evidence_references: "REFERENCE_ONLY" },
             idempotency_key: "e2e-api-review-result-" + payload.task.id,
