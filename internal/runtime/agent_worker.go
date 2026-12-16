@@ -1083,11 +1083,13 @@ func buildAgentPlanRequest(
 	if len(skillGuidance) > 1 && json.Valid([]byte(skillGuidance[1])) {
 		capabilityCatalog = json.RawMessage(skillGuidance[1])
 	}
+	decisionRoundLimit := agentDecisionRoundLimit(task.ExecutionLimits)
+	postDelegationReview := decisionRoundLimit > 0 && decisionRound > decisionRoundLimit
 	payload := map[string]any{
 		"objective": task.Run.Objective,
 		"decision_round": decisionRound,
-		"decision_round_limit": agentDecisionRoundLimit(task.ExecutionLimits),
-		"post_delegation_review": decisionRound > agentDecisionRoundLimit(task.ExecutionLimits),
+		"decision_round_limit": decisionRoundLimit,
+		"post_delegation_review": postDelegationReview,
 		"prior_tool_results": compactAgentToolResults(priorToolResults, task.ExecutionLimits),
 		"delegation_outcomes": compactAgentDelegationResults(priorToolResults, task.ExecutionLimits),
 		"agent_profile": task.AgentProfileSnapshot,
