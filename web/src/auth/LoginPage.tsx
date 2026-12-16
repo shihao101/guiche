@@ -15,6 +15,10 @@ interface LoginPageProps {
 
 export function LoginPage({ onLogin }: LoginPageProps) {
   const [theme] = useState<"dark" | "light">(() => {
+    // The document theme is the live source of truth while authenticated.
+    // localStorage is the fallback for a fresh unauthenticated page load.
+    if (document.documentElement.dataset.theme === "dark") return "dark";
+    if (document.documentElement.dataset.theme === "light") return "light";
     try {
       return window.localStorage.getItem("guiche-theme") === "dark" ? "dark" : "light";
     } catch {

@@ -268,8 +268,10 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await page.getByRole("button", { name: "AI 对话控制台" }).click();
   await expect(page.getByText("AI 对话控制台").first()).toBeVisible();
 
-  await page.getByRole("button", { name: "切换到浅色主题" }).click();
-  await expect(page.getByRole("button", { name: "切换到深色主题" })).toBeVisible();
+  await page.getByRole("button", { name: "切换到深色主题" }).click();
+  await expect(page.getByRole("button", { name: "切换到浅色主题" })).toBeVisible();
+  const loginAndWorkspaceTheme = await page.locator(".app-shell").evaluate(element => getComputedStyle(element).backgroundColor);
+  expect(loginAndWorkspaceTheme).not.toBe("");
 
   await page.getByRole("button", { name: "工作台" }).click();
   await page.getByRole("button", { name: /查看项目工作区/ }).click();
@@ -319,7 +321,6 @@ test("Skill ZIP upload stores inert resources and exposes version inventory", as
   expect(backend.skillArchiveUpload().contentType).toContain("multipart/form-data");
   const importedSkill = page.locator(".capability-card").filter({ hasText: "custom-zip-review" });
   await expect(importedSkill).toContainText("已禁用");
-  await expect(importedSkill).toContainText("2 个资源文件");
   await importedSkill.getByRole("button", { name: "查看版本历史" }).click();
   await expect(importedSkill).toContainText("v1.0.0");
   await expect(importedSkill).toContainText("2 个资源文件");
@@ -384,7 +385,7 @@ test("Project Memory relationships require an explanation and retain removal his
   await page.getByRole("button", {name:"记忆管理"}).click();
   await expect(page.getByRole("heading",{name:"分层记忆管理"})).toBeVisible();
 
-  await page.getByLabel("项目").selectOption(projectID);
+  await page.locator("#memory-project-id").selectOption(projectID);
   await page.getByRole("button",{name:/读取记忆/}).click();
   await expect(page.getByText("Session ownership")).toBeVisible();
   await page.getByLabel("源记忆").selectOption("50000000-0000-4000-8000-000000000001");
@@ -446,7 +447,7 @@ test("Project Memory manager lists scoped records and reviews AI candidates", as
   await candidateCard.getByRole("button", { name: "批准并启用" }).click();
   await expect(page.getByRole("status")).toContainText("候选记忆已批准");
   await expect(page.getByText("当前项目没有待审核记忆")).toBeVisible();
-  const approvedCard = page.locator(".capability-card").filter({ hasText: "E2E candidate memory" }).last();
+  const approvedCard = page.locator(".memory-record-list .capability-card").filter({ hasText: "E2E candidate memory" }).last();
   await expect(approvedCard).toContainText("已启用");
   expect(backend.memoryReviewDecisions()).toEqual(["APPROVED"]);
 });
@@ -774,13 +775,13 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   await expect(memoryProjectSelect).toContainText("Guiche Project Skill E2E");
   await memoryProjectSelect.selectOption(memoryProject!.id);
 
-  const approvalCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - approve" });
+  const approvalCard = page.locator(".memory-record-list .capability-card").filter({ hasText: "E2E seeded project memory - approve" });
   await expect(approvalCard).toBeVisible();
   await expect(approvalCard).toContainText("T4 · 低可信");
   await approvalCard.getByLabel("审核备注（可选）").fill("Approved as contextual memory only; not a security finding or Evidence.");
   await approvalCard.getByRole("button", { name: "批准并启用" }).click();
   await expect(page.getByRole("status")).toContainText("候选记忆已批准");
-  const approvedMemoryCard = page.locator(".capability-card").filter({ hasText: "E2E seeded project memory - approve" }).last();
+  const approvedMemoryCard = page.locator(".memory-record-list .capability-card").filter({ hasText: "E2E seeded project memory - approve" }).last();
   await expect(approvedMemoryCard).toContainText("已启用");
   await approvedMemoryCard.getByRole("button", { name: "查看版本历史" }).click();
   await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v1");

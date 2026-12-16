@@ -135,7 +135,7 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if err!=nil { t.Fatalf("load built-in Skills for Profile allowlist: %v",err) }
 	eligibleNames:=make(map[string]struct{})
 	for _,name:=range builtinRegistry.Names() { eligibleNames[name]=struct{}{} }
-	managedSkills,err:=admin.List()
+	managedSkills,err:=admin.List(ctx)
 	if err!=nil { t.Fatalf("list managed Skills for Profile allowlist: %v",err) }
 	for _,skill:=range managedSkills {
 		if skill.Status=="ACTIVE" && skill.ValidatorStatus=="VALID" { eligibleNames[skill.Name]=struct{}{} }
