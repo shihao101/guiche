@@ -529,6 +529,46 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
             )}
           </section>
 
+          {currentTurn && Object.keys(currentTurn.plan_summary ?? {}).length > 0 && (
+            <section className="agent-console-execution-card">
+              <div className="agent-console-card-title">AI 当前计划</div>
+              <strong>{String(currentTurn.plan_summary.plan_title ?? "执行计划")}</strong>
+              {typeof currentTurn.plan_summary.objective === "string" && (
+                <p>{currentTurn.plan_summary.objective}</p>
+              )}
+              {typeof currentTurn.plan_summary.reasoning_summary === "string" && (
+                <small>{currentTurn.plan_summary.reasoning_summary}</small>
+              )}
+              <small>
+                修订 #{String(currentTurn.plan_summary.revision_number ?? "—")}
+                {" · "}
+                {String(currentTurn.plan_summary.task_count ?? 0)} 个任务
+              </small>
+              {Array.isArray(currentTurn.plan_summary.coverage_goals) &&
+                currentTurn.plan_summary.coverage_goals.some((goal) => typeof goal === "string") && (
+                  <div>
+                    <small>计划覆盖目标</small>
+                    <ul>
+                      {currentTurn.plan_summary.coverage_goals
+                        .filter((goal): goal is string => typeof goal === "string")
+                        .map((goal, index) => <li key={`${index}-${goal}`}>{goal}</li>)}
+                    </ul>
+                  </div>
+                )}
+              {Array.isArray(currentTurn.plan_summary.blocked_questions) &&
+                currentTurn.plan_summary.blocked_questions.some((question) => typeof question === "string") && (
+                  <div>
+                    <small>待澄清问题</small>
+                    <ul>
+                      {currentTurn.plan_summary.blocked_questions
+                        .filter((question): question is string => typeof question === "string")
+                        .map((question, index) => <li key={`${index}-${question}`}>{question}</li>)}
+                    </ul>
+                  </div>
+                )}
+            </section>
+          )}
+
           <section className="agent-console-agent-section">
             <div className="agent-console-card-title">Agent Dispatch</div>
             {latestAgentByName.length === 0 ? (
