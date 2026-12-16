@@ -72,6 +72,26 @@ function eventLabel(value: string): string {
   return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
 }
 
+function eventDetail(item: ConsoleTurnEvent): string | null {
+  const payload = item.payload ?? {};
+  const stringValue = (key: string) => typeof payload[key] === "string" ? String(payload[key]) : "";
+  const countValue = (key: string) => typeof payload[key] === "number" ? String(payload[key]) : "0";
+  switch (item.event_type) {
+    case "PLAN_REVISION_CREATED":
+      return `修订 #${stringValue("revision_number") || "—"} · ${countValue("task_count")} 个任务`;
+    case "AGENT_EVIDENCE_AND_FINDINGS_PERSISTED":
+      return `Evidence ${countValue("evidence_count")} · Finding ${countValue("candidate_finding_count")} · Coverage 更新 ${countValue("coverage_update_count")}`;
+    case "AGENT_TASK_RETRY_SCHEDULED":
+      return `第 ${countValue("attempt_count")} 次尝试 · ${stringValue("error_code") || "可重试错误"}`;
+    case "AGENT_ATTEMPT_RESUMED":
+      return `恢复自 Agent ${stringValue("previous_agent_run_id") || "未知 Attempt"}`;
+    case "AGENT_DELEGATION_FAILED":
+      return `${stringValue("error_code") || "执行失败"} · ${stringValue("summary")}`;
+    default:
+      return null;
+  }
+}
+
 interface AgentConsoleProps {
   initialDraft: string;
   onInitialDraftConsumed: () => void;
@@ -611,6 +631,7 @@ export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentCons
                     <div>
                       <strong>{eventLabel(item.event_type)}</strong>
                       <small>{formatTime(item.occurred_at)} · #{item.sequence}</small>
+                      {eventDetail(item) && <small>{eventDetail(item)}</small>}
                     </div>
                   </div>
                 ))}
