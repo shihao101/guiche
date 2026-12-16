@@ -134,6 +134,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	toolService.SetExecutionBudgetDefaults(cfg.ToolBudgetDefaults)
 	projectStorage, err := project.NewStorageManager(cfg.ProjectStorageRoots)
 	if err != nil {
 		return fmt.Errorf("initialize Project storage for Agent context: %w", err)
