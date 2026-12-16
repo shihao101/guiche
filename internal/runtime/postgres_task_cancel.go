@@ -20,7 +20,7 @@ func cancelRuntimeAgentTasksInTx(
 	if err := tx.QueryRow(ctx, `
 		SELECT id::text FROM runtime_runs WHERE id = $1 AND project_id = $2 FOR UPDATE
 	`, runID, projectID).Scan(&lockedRunID); err != nil {
-		return fmt.Errorf("lock failed Runtime Run before cancelling Agents: %w", err)
+		return fmt.Errorf("lock Runtime Run before cancelling Agents: %w", err)
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT lease.agent_run_id::text
@@ -65,7 +65,11 @@ func cancelRuntimeAgentTasksInTx(
 		                 'CANCEL_REQUESTED')
 	`, runID, projectID, causeCode, causeSummary)
 	if err != nil {
-		return fmt.Errorf("cancel Agent Runs after Runtime failure: %w", err)
+		return fmt.Errorf("cancel Agent Runs during Runtime cancellation: %w", err)
+	}
+	var failedTaskFilter any
+	if failedTaskID != "" {
+		failedTaskFilter = failedTaskID
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE tasks
@@ -76,11 +80,11 @@ func cancelRuntimeAgentTasksInTx(
 		    ),
 		    completed_at = NOW(), updated_at = NOW()
 		WHERE runtime_run_id = $1 AND project_id = $2
-		  AND id <> $3
+		  AND ($3::uuid IS NULL OR id <> $3::uuid)
 		  AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
-	`, runID, projectID, failedTaskID, causeCode, causeSummary)
+	`, runID, projectID, failedTaskFilter, causeCode, causeSummary)
 	if err != nil {
-		return fmt.Errorf("cancel remaining Runtime Tasks: %w", err)
+		return fmt.Errorf("cancel unfinished Runtime Tasks: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE agent_delegations AS delegation
@@ -106,7 +110,7 @@ func cancelRuntimeAgentTasksInTx(
 		WHERE delegation.runtime_run_id=$1 AND delegation.project_id=$2
 		  AND delegation.status IN ('PROPOSED','ACCEPTED','QUEUED','RUNNING')
 	`, runID, projectID, causeCode, causeSummary); err != nil {
-		return fmt.Errorf("cancel active Agent delegations after Runtime failure: %w", err)
+		return fmt.Errorf("cancel active Agent delegations during Runtime cancellation: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE agent_messages
@@ -115,7 +119,7 @@ func cancelRuntimeAgentTasksInTx(
 		    last_error_summary=$4
 		WHERE runtime_run_id=$1 AND project_id=$2 AND status IN ('PENDING','PROCESSING')
 	`, runID, projectID, causeCode, causeSummary); err != nil {
-		return fmt.Errorf("expire Agent messages after Runtime failure: %w", err)
+		return fmt.Errorf("expire Agent messages during Runtime cancellation: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM task_leases
@@ -123,7 +127,7 @@ func cancelRuntimeAgentTasksInTx(
 			SELECT id FROM tasks WHERE runtime_run_id = $1 AND project_id = $2
 		)
 	`, runID, projectID); err != nil {
-		return fmt.Errorf("remove Runtime Task leases after failure: %w", err)
+		return fmt.Errorf("remove Runtime Task leases during cancellation: %w", err)
 	}
 	reservedRows, err := tx.Query(ctx, `
 		SELECT resource_type, SUM(reserved_amount)::bigint
@@ -172,7 +176,7 @@ func cancelRuntimeAgentTasksInTx(
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM runtime_run_leases WHERE runtime_run_id = $1 AND project_id = $2
 	`, runID, projectID); err != nil {
-		return fmt.Errorf("remove Runtime Run lease after terminal failure: %w", err)
+		return fmt.Errorf("remove Runtime Run lease during cancellation: %w", err)
 	}
 	return nil
 }
