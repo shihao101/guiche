@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：1e64ae26eb1109744398d195aa60231a5aa04c95
-最近一次 Actions 状态：Run #2268 对应上述 HEAD，当前为 pending；Run #2259 的 E2E 日志确认 Tool Gateway 曾把零值工具预算误判为 BUDGET_EXHAUSTED，已修复 Task 与 Run 两层预留/提交 SQL，并扩展 PostgreSQL 集成场景显式验证零值 TOOL_CALLS 不限。历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。
+最近一次状态记录前分支 HEAD：b40a2a905f7adb78da9c4fea12ffb2bc11dacaf1
+最近一次 Actions 状态：Run #2271 对应上述 HEAD，当前为 in_progress；Run #2259 的 E2E 日志确认 Tool Gateway 曾把零值工具预算误判为 BUDGET_EXHAUSTED，现已修复 Task/Run 零值语义，并在首次调用时物化零值不限的 TOOL_CALLS 计数器；PostgreSQL 集成测试验证首次预留、提交后 used=1/reserved=0/max=0。历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
