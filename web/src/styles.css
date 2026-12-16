@@ -273,11 +273,14 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
 }
 /* Improve information density and readability for day-to-day enterprise use. */
 .app-shell .brand-name { font-size: 18px; letter-spacing: .02em; }
-.app-shell .brand-subtitle { font: 10px/1.4 inherit; letter-spacing: .04em; }
+.app-shell .brand-subtitle { font-family: inherit; font-size: 10px; line-height: 1.4; letter-spacing: .04em; }
 .app-shell .nav-heading,
 .app-shell .section-kicker,
 .app-shell .eyebrow {
-  font: 600 11px/1.45 inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
   letter-spacing: .02em;
   text-transform: none;
 }
