@@ -15,7 +15,7 @@ func TestSupportedPlanningCapability(t *testing.T) {
 		{name: "state change R2", effect: "STATE_CHANGE", risk: "R2", want: true},
 		{name: "destructive R3", effect: "DESTRUCTIVE", risk: "R3", want: false},
 		{name: "read only mislabeled R1", effect: "READ_ONLY", risk: "R1", want: false},
-		{name: "controlled active mislabeled R2", effect: "CONTROLLED_ACTIVE", risk: "R2", want: false},,
+		{name: "controlled active mislabeled R2", effect: "CONTROLLED_ACTIVE", risk: "R2", want: false},
 		{name: "active mislabeled R0", effect: "CONTROLLED_ACTIVE", risk: "R0", want: false},
 		{name: "unknown", effect: "UNKNOWN", risk: "UNKNOWN", want: false},
 	}
