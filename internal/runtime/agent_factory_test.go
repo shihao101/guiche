@@ -64,6 +64,25 @@ func TestValidateDynamicAgentProposalAcceptsBoundedSpecialization(t *testing.T) 
 	}
 }
 
+
+func TestValidateDynamicAgentProposalAllowsUnlimitedBaseAndChildBudgets(t *testing.T) {
+	t.Parallel()
+	planning, task := validDynamicAgentFixture()
+	for key := range planning.AvailableAgentProfiles[0].BudgetDefaults {
+		planning.AvailableAgentProfiles[0].BudgetDefaults[key] = 0
+	}
+	for key := range task.DynamicAgent.BudgetDefaults {
+		task.DynamicAgent.BudgetDefaults[key] = 0
+	}
+	if err := validateAgentCreationProposal(planning, task); err != nil {
+		t.Fatalf("unlimited base and child Agent budgets were rejected: %v", err)
+	}
+	task.DynamicAgent.BudgetDefaults["max_tool_calls"] = 75
+	if err := validateAgentCreationProposal(planning, task); err != nil {
+		t.Fatalf("finite child budget under unlimited base was rejected: %v", err)
+	}
+}
+
 func TestValidateDynamicAgentProposalRejectsCapabilityEscalation(t *testing.T) {
 	t.Parallel()
 	planning, task := validDynamicAgentFixture()
