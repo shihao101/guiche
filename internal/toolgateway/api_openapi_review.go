@@ -208,7 +208,7 @@ func summarizeOpenAPIDocument(body []byte) (map[string]any, error) {
 		"method_counts": methodCounts,
 		"operations": routeMethods,
 		"security_scheme_count": len(securitySchemes),
-		"security_scheme_names": schemeNames[:min(len(schemeNames), 100)],
+		"security_scheme_names": schemeNames,
 		"anonymous_operations": anonymousOperations,
 		"secured_operations": securedOperations,
 		"security_unspecified_operations": unspecifiedOperations,
