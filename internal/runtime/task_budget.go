@@ -27,7 +27,7 @@ func executionBudgetFromProfile(defaults map[string]int64) AgentExecutionBudget 
 	if defaults == nil {
 		return budget
 	}
-	if value := defaults["max_duration_seconds"]; value > 0 && value <= 3600 {
+	if value := defaults["max_duration_seconds"]; value > 0 {
 		budget.MaxDurationSeconds = int(value)
 	}
 	if value, ok := defaults["max_iterations"]; ok && value >= 0 {
