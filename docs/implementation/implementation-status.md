@@ -611,3 +611,11 @@
 - 仅进行源码静态检查；未在本地构建或运行测试。
 
 - PostgreSQL 18 集成场景新增反向不一致回归：人为将 Control Turn 标记为 FAILED、保持关联 Runtime Run 为 QUEUED，验证读取仍显示 DISPATCHING，且第二条人工指令仍被 ErrTurnActive 拒绝；随后恢复合成 Turn 状态。
+
+
+## 2026-12-16 Agent Console 过期 Agent Attempt Dispatch 终态修复
+
+- Task 租约过期并创建新的 Agent Run 恢复尝试时，同一事务将旧 Agent Run 对应的 Console Dispatch 从活动状态关闭为 FAILED，避免旧尝试永久显示 RUNNING。
+- Dispatch 列表读取兼容历史不一致记录：若关联 Agent Run 的权威状态为 TIMED_OUT，则 API 状态投影为 TIMED_OUT，即使旧 Dispatch 行尚未同步；前端已有“超时”状态标签。
+- PostgreSQL 18 集成回归构造 Agent Run=TIMED_OUT、Dispatch=RUNNING 的旧数据组合，验证列表返回 TIMED_OUT，同时保留父 Agent、Delegation ID 与深度关系。
+- 本轮仅做源码静态检查并推送；未在本地构建或执行测试。
