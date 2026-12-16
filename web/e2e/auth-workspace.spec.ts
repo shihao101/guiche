@@ -339,7 +339,7 @@ test("Skill ZIP upload stores inert resources and exposes version inventory", as
 
 test("Project Memory relationships require an explanation and retain removal history", async ({ page }) => {
   await mockBackend(page);
-  const projectID = "30000000-0000-4000-8000-000000000001";
+  const projectID = "50000000-0000-4000-8000-000000000002";
   const relationshipRows: Array<Record<string, unknown>> = [];
   await page.route("**/api/v1/projects/*/memory**", async route => {
     const request = route.request();
