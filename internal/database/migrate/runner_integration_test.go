@@ -406,7 +406,7 @@ func assertWebSafeEndpointProbeRegistration(t *testing.T, ctx context.Context, p
 	if err := pool.QueryRow(ctx, `
 		SELECT capability.enabled,
 		       capability.input_schema->'properties' ? 'ports',
-		       capability.output_schema ? 'ports',
+		       capability.output_schema->'required' ? 'ports',
 		       version.max_duration_seconds,
 		       version.max_output_bytes,
 		       EXISTS (
