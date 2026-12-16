@@ -16,7 +16,7 @@ func validDelegationProposal() AgentDelegationProposal {
 		TargetRefs: []string{"API_ENDPOINT:https://api.example.test/openapi.json"},
 		ContextReferences: []map[string]any{{"type": "EVIDENCE", "id": "evidence-1"}},
 		ExpectedOutput: map[string]any{"schema": "agent_result_v1"},
-		ProposedBudget: map[string]int64{"max_duration_seconds": 120, "max_iterations": 2, "max_tool_calls": 2, "max_model_calls": 2, "max_retries": 1, "max_concurrency": 1, "max_output_bytes": 65536},
+		ProposedBudget: map[string]int64{"max_duration_seconds": 120, "max_iterations": 2, "max_tool_calls": 2, "max_model_calls": 2, "max_retries": 1, "max_concurrency": 1, "max_output_bytes": 65536, "max_cpu_millis": 10000, "max_memory_bytes": 16777216, "max_disk_bytes": 8388608},
 		CompletionCriteria: []string{"Return evidence-linked observations."},
 	}
 }
