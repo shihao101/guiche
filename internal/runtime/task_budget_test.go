@@ -2,7 +2,7 @@ package runtime
 
 import "testing"
 
-func TestExecutionBudgetFromProfileAppliesDefaultsAndCaps(t *testing.T) {
+func TestExecutionBudgetFromProfileAppliesConfiguredValues(t *testing.T) {
 	t.Parallel()
 	got := executionBudgetFromProfile(map[string]int64{
 		"max_duration_seconds": 180,
@@ -19,7 +19,7 @@ func TestExecutionBudgetFromProfileAppliesDefaultsAndCaps(t *testing.T) {
 	}
 }
 
-func TestExecutionBudgetFromProfileRejectsUnsafeOutOfRangeValues(t *testing.T) {
+func TestExecutionBudgetFromProfileDoesNotApplyCodeDefinedUpperCaps(t *testing.T) {
 	t.Parallel()
 	got := executionBudgetFromProfile(map[string]int64{
 		"max_duration_seconds": 999999,
@@ -29,9 +29,9 @@ func TestExecutionBudgetFromProfileRejectsUnsafeOutOfRangeValues(t *testing.T) {
 		"max_concurrency": 99,
 		"max_output_bytes": 1 << 40,
 	})
-	if got.MaxDurationSeconds != 900 || got.MaxIterations != 4 ||
-		got.MaxToolCalls != 12 || got.MaxModelCalls != 8 ||
-		got.MaxConcurrency != 1 || got.MaxOutputBytes != 8<<20 {
-		t.Fatalf("out-of-range values were not bounded by defaults: %+v", got)
+	if got.MaxDurationSeconds != 999999 || got.MaxIterations != 999 ||
+		got.MaxToolCalls != 999 || got.MaxModelCalls != 999 ||
+		got.MaxConcurrency != 99 || got.MaxOutputBytes != 1<<40 {
+		t.Fatalf("configured values were unexpectedly capped in code: %+v", got)
 	}
 }
