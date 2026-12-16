@@ -101,6 +101,20 @@ function confidenceLabel(value: number): string {
   return Number.isFinite(value) ? (value * 100).toFixed(0) + "%" : "—";
 }
 
+function memoryRelationshipCSRFToken():string {
+  const match=document.cookie.split("; ").find(value=>value.startsWith("gq_csrf="));
+  return match?decodeURIComponent(match.slice("gq_csrf=".length)):"";
+}
+async function memoryRelationshipRequest(path:string,init:RequestInit={}):Promise<Response> {
+  const headers=new Headers(init.headers);
+  headers.set("Accept","application/json");
+  if(init.body!==undefined){
+    headers.set("Content-Type","application/json");
+    headers.set("X-CSRF-Token",memoryRelationshipCSRFToken());
+  }
+  return fetch(path,{...init,headers,credentials:"same-origin",cache:"no-store"});
+}
+
 export function MemoryManager() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectID, setProjectID] = useState("");
@@ -271,7 +285,7 @@ export function MemoryManager() {
     if(!projectID||!sourceID){setRelationships([]);return;}
     setRelationshipsLoading(true);
     try{
-      const response=await apiRequest("/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/"+encodeURIComponent(sourceID)+"/relationships");
+      const response=await memoryRelationshipRequest("/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/"+encodeURIComponent(sourceID)+"/relationships");
       const payload=await response.json() as {data?:{items?:MemoryRelationship[]};error?:{message?:string}};
       if(!response.ok)throw new Error(payload.error?.message??"读取记忆关联失败");
       setRelationships(payload.data?.items??[]);
@@ -287,7 +301,7 @@ export function MemoryManager() {
     }
     setRelationshipSaving(true);setError(null);setNotice(null);
     try{
-      const response=await apiRequest(
+      const response=await memoryRelationshipRequest(
         "/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/"+encodeURIComponent(relationshipSourceID)+"/relationships",
         {method:"POST",body:JSON.stringify({
           target_memory_id:relationshipTargetID,
@@ -312,7 +326,7 @@ export function MemoryManager() {
     }
     setRelationshipSaving(true);setError(null);setNotice(null);
     try{
-      const response=await apiRequest(
+      const response=await memoryRelationshipRequest(
         "/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/relationships/"+encodeURIComponent(item.id),
         {method:"PATCH",body:JSON.stringify({status:"REMOVED",reason:relationshipRemovalReason.trim()})}
       );
