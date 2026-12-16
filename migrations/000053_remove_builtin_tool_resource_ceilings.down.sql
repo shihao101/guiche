@@ -23,7 +23,7 @@ resource_profile = COALESCE(version.resource_profile, '{}'::jsonb) ||
     END
 FROM tools tool
 WHERE tool.id = version.tool_id
-  AND tool.source_type = 'BUILTIN'
+  AND tool.tool_key LIKE 'builtin.%'
   AND version.max_duration_seconds = 0
   AND version.max_output_bytes = 0;
 
