@@ -27,8 +27,6 @@ var (
 	ErrEvidenceIntegrity  = errors.New("evidence file failed integrity verification")
 )
 
-const MaxEvidenceBytes = 16 << 20
-
 var evidenceFilePattern = regexp.MustCompile(`^evidence/[0-9a-f-]{36}\.blob$`)
 
 type PostgresRepository struct {
@@ -46,8 +44,7 @@ func (r *PostgresRepository) Save(ctx context.Context, input SaveInput) (Record,
 	input.Title = strings.TrimSpace(input.Title)
 	input.Summary = strings.TrimSpace(input.Summary)
 	input.SourceType = strings.ToUpper(strings.TrimSpace(input.SourceType))
-	if input.ProjectID == "" || input.Title == "" || len(input.Title) > 240 ||
-		len(input.Summary) > 5000 || len(input.Content) == 0 || len(input.Content) > MaxEvidenceBytes {
+	if input.ProjectID == "" || input.Title == "" || len(input.Content) == 0 {
 		return Record{}, ErrInvalidEvidence
 	}
 	if input.SourceType == "" {
