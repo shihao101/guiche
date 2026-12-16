@@ -100,6 +100,8 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
       return `第 ${countValue("attempt_count")} 次尝试 · ${stringValue("error_code") || "可重试错误"}`;
     case "AGENT_ATTEMPT_RESUMED":
       return `恢复自 Agent ${stringValue("previous_agent_run_id") || "未知 Attempt"}`;
+    case "AGENT_CHECKPOINT_SAVED":
+      return `检查点 #${countValue("checkpoint_number")} · ${stringValue("checkpoint_type") || "恢复点"} · Agent ${stringValue("agent_run_id")}`;
     case "AGENT_DELEGATION_FAILED":
     case "AGENT_TASK_FAILED":
       return `${stringValue("error_code") || "执行失败"} · ${stringValue("summary")}`;
