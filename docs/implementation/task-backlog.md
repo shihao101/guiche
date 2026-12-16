@@ -898,7 +898,9 @@
 - [x] 真实浏览器 E2E 已加入 PostgreSQL Seed Candidate，覆盖审批、拒绝、归档、版本历史与 CSRF 绕过拒绝。
 - [x] 项目级 Memory relationship edges、关系原因/操作者/状态审计、同项目复合外键、关系 UI 与读取/写入审计已接入；最新 SHA Actions 待验证。
 - [x] Skill ZIP 资源包导入、不可变资源文件存储、清单、项目绑定/Agent Profile allowlist 和 Planner 按需读取已接入；导入脚本不自动执行。
-- [ ] 后续补 Memory summaries、冲突/重复记忆合并、TTL/失效和完整的历史版本管理。
+- [x] 项目 Memory 有效期设置/清除：`PATCH /api/v1/projects/{projectID}/memory/{memoryID}/expiration`，要求管理权限与原因；更新 Memory、不可变版本快照和 UPDATE 审计在同一事务提交。
+- [x] Agent 项目 Memory 检索过滤 `valid_until <= NOW()` 的记录；管理界面显示、设置和清除有效期。
+- [ ] 后续补到期状态物化/清理、Memory summaries、冲突/重复记忆合并、全局 Memory 和完整的历史版本管理。
 - [ ] Skill 资源安全审核、脚本隔离执行和引用内容来源可视化仍待完成。
 
 
@@ -908,5 +910,5 @@
 - [x] 同项目双端复合外键、权限校验、端点行锁和读写审计。
 - [x] 管理 UI、浏览器 E2E、PostgreSQL 18 schema isolation 集成覆盖。
 - [ ] 增加关系冲突提示和候选关系人工审核；不能由 LLM 推断直接覆盖用户已确认的关系。
-- [ ] 补齐 Memory 自动过期/衰减、重复候选检测、合并建议与完整图查询/检索策略。
+- [ ] 补齐 Memory 到期状态物化/衰减、重复候选检测、合并建议与完整图查询/检索策略。
 - [ ] 运行并修复最新 HEAD 的 GitHub Actions，之后继续其它前后端主链路开发。
