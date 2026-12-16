@@ -672,3 +672,5 @@
 - Agent Console 事件时间线现在对计划修订、Evidence/Finding 持久化、Task Retry、Agent Attempt 恢复和专家委派失败显示结构化摘要（修订/任务数、证据/漏洞/覆盖数量、尝试次数、恢复来源和错误信息），不再只有事件名称与时间。
 
 - 顶层 Agent 的不可重试失败现在也会在同一事务先写入 `AGENT_TASK_FAILED`（Task、Agent Run、错误码和摘要），再完成 Control Turn 的 `TURN_FAILED` 终态；不再只显示整轮失败而缺少具体失败 Agent 线索。
+
+- 事件摘要进一步覆盖 AI 动态重规划次数与剩余 Coverage、Agent 分派角色/领域、Agent 启动与完成统计、委派树取消范围，便于从统一时间线还原一次 Turn 的实际执行过程。
