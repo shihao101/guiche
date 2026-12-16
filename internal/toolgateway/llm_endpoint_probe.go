@@ -65,7 +65,7 @@ func (h *LLMSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		"Content-Type", "Content-Length", "Cache-Control", "WWW-Authenticate",
 		"Allow", "Server", "Strict-Transport-Security", "X-Content-Type-Options",
 	} {
-		if value := response.Header.Get(key); value != "" { headers[key] = value }
+		if value := response.Header.Get(key); value != "" { headers[key] = safeExcerpt(value, 1024) }
 	}
 	finalURL := target
 	if response.Request != nil && response.Request.URL != nil { finalURL = response.Request.URL.String() }
@@ -79,7 +79,7 @@ func (h *LLMSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		},
 		"response": map[string]any{
 			"status_code": response.StatusCode, "final_url": finalURL,
-			"content_type": response.Header.Get("Content-Type"), "headers": headers,
+			"content_type": safeExcerpt(response.Header.Get("Content-Type"), 256), "headers": headers,
 			"body_sha256": hex.EncodeToString(hash[:]), "body_bytes": len(body),
 			"body_truncated": truncated, "json_top_level_keys": keys,
 		},

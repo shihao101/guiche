@@ -40,7 +40,7 @@ func TestLLMSafeEndpointProbeRecordsMetadataWithoutCredentialsOrPrompt(t *testin
 				if request.Header.Get("Authorization") != "" { t.Error("LLM endpoint probe unexpectedly sent credentials") }
 				return &http.Response{
 					StatusCode: http.StatusOK,
-					Header: http.Header{"Content-Type":[]string{"application/json"}, "Allow":[]string{"GET, OPTIONS"}},
+					Header: http.Header{"Content-Type":[]string{strings.Repeat("c", 2048)}, "Allow":[]string{"GET, OPTIONS"}, "Server":[]string{strings.Repeat("s", 2048)}},
 					Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"model-a"}]}`)),
 					Request: request,
 				}, nil
@@ -64,6 +64,13 @@ func TestLLMSafeEndpointProbeRecordsMetadataWithoutCredentialsOrPrompt(t *testin
 	response := result["response"].(map[string]any)
 	if response["status_code"] != float64(http.StatusOK) || response["body_sha256"] == "" {
 		t.Fatalf("unexpected response metadata: %#v", response)
+	}
+	if len(response["content_type"].(string)) > 256 {
+		t.Fatalf("content type metadata was not bounded: %d bytes", len(response["content_type"].(string)))
+	}
+	headers := response["headers"].(map[string]any)
+	if len(headers["Server"].(string)) > 1024 {
+		t.Fatalf("server header metadata was not bounded: %d bytes", len(headers["Server"].(string)))
 	}
 	keys := response["json_top_level_keys"].([]any)
 	if len(keys) != 1 || keys[0] != "data" { t.Fatalf("JSON keys = %#v", keys) }

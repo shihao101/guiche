@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：9bfd356f15cd3f9806bcb7426db76ad6faa5accc
-最近一次 Actions 状态：Run #2274 对应上述 HEAD，当前为 in_progress；Run #2259 的 E2E 日志确认 Tool Gateway 曾把零值工具预算误判为 BUDGET_EXHAUSTED，现已修复 Task/Run 零值语义，并在首次调用时物化零值不限的 TOOL_CALLS 计数器；PostgreSQL 集成测试验证首次预留、提交后 used=1/reserved=0/max=0。历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。
+当前核对 HEAD：9f6c71aba0c41b26a37057a00c2b5d8631acb40e。
+最近一次 Actions 状态：Run #49758588149 对应当前核对 HEAD，Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web checks and real API browser E2E 四个 Job 全部成功。此结果仅证明该 SHA 对应自动化检查通过，不代表真实 Docker/Kali、六领域实战、外部模型或生产部署已验收。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
@@ -23,7 +23,7 @@
 | P10 | Policy Engine | PARTIAL | 拒绝优先 R0/R1/R2/R3 决策、R1 门禁及 Executor 数据库最后授权核验已接入；全工具面绕过测试仍待完成 |
 | P11 | Scheduler / Tool Gateway | PARTIAL | Orchestrator 与 Agent Worker 轮询调度、租约、预算和 Gateway 已接入；项目级 Runtime Run 列表 API 复用项目读取权限并由 PG18 集成测试覆盖；大规模并发、故障恢复和全量 Capability 映射待压力测试 |
 | P12 | Docker / Kali / Executor | PARTIAL | 独立 Go Executor、Unix Socket、只读 DB 授权复核、DNS 固定 IPv4 和单一固定 Nmap Profile 已实现；真实 Docker/Kali 部署 E2E 未完成 |
-| P13 | 六大领域能力 | PARTIAL | Web 被动元数据和一个受控主动 TCP 指纹能力；API/Cloud/APP/小程序/LLM 以静态制品审查为主，不代表六领域完整实战 |
+| P13 | 六大领域能力 | PARTIAL | Web/API/Cloud/LLM 已有若干精确授权、无凭据、单请求动态观察能力；APP/小程序仍以静态制品审查为主，六领域完整实战与端到端覆盖均未验收 |
 | P14 | Evidence / Finding / Coverage / Report | PARTIAL | Evidence 完整性、候选 Finding、独立 LLM Judge、稳定跨计划 Coverage Key 已接入；报告仅支持 Markdown/HTML；快照、Worker、Artifact 持久化、哈希和受控下载通过 PG18 集成测试；取消/重试和浏览器 E2E 未完成 |
 | P15 | 中文 Web 工作台与实时事件 | PARTIAL | React/TypeScript 工作台已将资产、测试运行、Agent 活动、漏洞证据、覆盖和报告入口连接到项目业务模块；测试运行支持指令提交、项目级运行列表及基于活动 SSE 的刷新；右侧面板已替换为功能快捷入口；浏览器全流程 E2E、SSE 断线续传和窄屏实机验收未完成 |
 
@@ -422,3 +422,11 @@
 - E2E Mock 对阻断结果采用有界响应：子 Agent 将阻断原因和已有 Evidence 引用回传父 Agent，不重复执行同一阻断调用；Evidence Analyst 可在无新 Tool Evidence 时审查已有 Evidence，但不会凭空生成 Evidence 引用。结构化消息保持 `agent_message_v1` 契约。
 
 - Tool Gateway 预算语义已同步：`task_budgets.max_tool_calls=0`、`runtime_budget_counters.TOOL_CALLS.max_amount=0` 均表示不限；预留与提交阶段都允许零值不限，显式正数上限仍由数据库原子条件执行。PostgreSQL Runtime 集成场景现在将 Tool Calls 与 Agent Concurrency 同时恢复为零值不限，并要求 `api.schema_review` Tool Run 成功完成。
+
+
+## 2026-12-16 LLM Endpoint Probe response metadata bounds
+
+- LLM Endpoint Probe 的响应头与 Content-Type 原先直接写入 Evidence 输出，未统一使用响应元数据长度限制。
+- 现对允许输出的响应头值应用 `safeExcerpt(..., 1024)`，并对独立 `content_type` 字段应用 256 字节上限；响应体仍只保留哈希、大小和 JSON 顶层键名，不保存原始响应值。
+- 扩展合成回归测试，使用超长 Server 与 Content-Type 响应头，断言输出字段保持在各自上限内。
+- 本轮只进行源码静态检查并通过 GitHub API 推送；未在本地构建或运行测试。该提交的 Actions 结果须在阶段统一验证时确认。
