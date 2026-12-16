@@ -207,7 +207,7 @@ export interface RuntimeRun {
   engagement_id: string;
   owner_user_id: string;
   source_type: "USER_COMMAND" | "MANUAL_CONSOLE";
-  status: "QUEUED" | "INITIALIZING" | "PLANNING" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_USER" | "PAUSED" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "BUDGET_EXHAUSTED";
+  status: "CREATED" | "QUEUED" | "INITIALIZING" | "PLANNING" | "RUNNING" | "WAITING_APPROVAL" | "WAITING_USER" | "PAUSED" | "CANCELLING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "BUDGET_EXHAUSTED";
   objective: string;
   current_plan_revision_id?: string;
   budget_policy?: Record<string, number>;
@@ -236,6 +236,13 @@ export function startRuntimeRun(projectID: string, engagementID: string, objecti
 export function getRuntimeRun(projectID: string, runID: string): Promise<RuntimeRun> {
   return request<RuntimeRun>(
     "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" + encodeURIComponent(runID),
+  );
+}
+
+export function cancelRuntimeRun(projectID: string, runID: string, reason: string): Promise<RuntimeRun> {
+  return request<RuntimeRun>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/runs/" + encodeURIComponent(runID) + "/cancel",
+    { method: "POST", body: JSON.stringify({ reason }) },
   );
 }
 
