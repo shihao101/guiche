@@ -2117,8 +2117,20 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	if cancellationAuditCount != 1 {
 		t.Fatalf("Runtime Run cancellation audit events=%d, want exactly one", cancellationAuditCount)
 	}
-	if _, err := repository.CancelRun(ctx, admin.User.ID, createdProject.ID, cancelCandidate.ID, "duplicate cancel"); !errors.Is(err, ErrRunNotActive) {
-		t.Fatalf("repeat cancellation error=%v, want ErrRunNotActive", err)
+	replayedCancellation, err := repository.CancelRun(ctx, admin.User.ID, createdProject.ID, cancelCandidate.ID, "duplicate cancel")
+	if err != nil || replayedCancellation.Status != RunCancelled ||
+		replayedCancellation.LastErrorCode != "USER_CANCELLED" {
+		t.Fatalf("repeat cancellation result=%+v error=%v, want the original CANCELLED outcome", replayedCancellation, err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM system_audit_events
+		WHERE subject_type='RUNTIME_RUN' AND subject_id=$1
+		  AND action='RUNTIME_RUN_CANCELLED' AND actor_id=$2
+	`, cancelCandidate.ID, admin.User.ID).Scan(&cancellationAuditCount); err != nil {
+		t.Fatalf("recount Runtime Run cancellation audit events after replay: %v", err)
+	}
+	if cancellationAuditCount != 1 {
+		t.Fatalf("replayed cancellation created %d audit events, want exactly one", cancellationAuditCount)
 	}
 
 	activeCancelCandidate, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
