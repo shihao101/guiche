@@ -71,3 +71,33 @@ func TestCancelDelegatedAgentsAfterParentCancellationUsesBoundedCleanup(t *testi
 		t.Fatalf("cancelled delegation IDs = %#v, want %#v", repository.ids, want)
 	}
 }
+
+
+func TestAppendDelegationResultPreservesFailureStateAndPartialEvidence(t *testing.T) {
+	results := make([]agentToolResult, 0)
+	blocked := make([]string, 0)
+	item := AgentDelegation{
+		ID: "delegation-failed",
+		ChildRole: "web-specialist",
+		Status: "FAILED",
+		TargetRefs: []string{"target-1"},
+		ResultSummary: map[string]any{
+			"summary": "The specialist stopped after collecting partial evidence.",
+			"evidence_ids": []any{"evidence-partial-1", "evidence-partial-2", "evidence-partial-1"},
+		},
+	}
+	appendDelegationResult(&results, &blocked, item)
+	if len(results) != 1 {
+		t.Fatalf("delegation result count = %d, want 1", len(results))
+	}
+	if results[0].Status != "FAILED" {
+		t.Fatalf("delegation status = %q, want FAILED", results[0].Status)
+	}
+	wantEvidence := []string{"evidence-partial-1", "evidence-partial-2"}
+	if !reflect.DeepEqual(results[0].EvidenceIDs, wantEvidence) {
+		t.Fatalf("delegation Evidence IDs = %#v, want %#v", results[0].EvidenceIDs, wantEvidence)
+	}
+	if len(blocked) != 1 {
+		t.Fatalf("blocked reason count = %d, want 1", len(blocked))
+	}
+}

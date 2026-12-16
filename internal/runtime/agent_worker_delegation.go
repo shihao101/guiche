@@ -354,7 +354,8 @@ func appendDelegationResult(toolResults *[]agentToolResult, blocked *[]string, i
 	*blocked = appendUnique(*blocked, reason)
 	*toolResults = append(*toolResults, agentToolResult{
 		CapabilityKey: "AGENT_DELEGATION", DelegationID: item.ID,
-		TargetRefs: item.TargetRefs, Status: "BLOCKED", BlockedReason: reason, Output: output,
+		TargetRefs: item.TargetRefs, Status: item.Status, BlockedReason: reason, Output: output,
+		EvidenceIDs: delegationResultEvidenceIDs(item.ResultSummary),
 	})
 }
 
