@@ -897,24 +897,34 @@ func (w *AgentTaskWorker) reserveModelBudget(ctx context.Context, lease TaskLeas
 	if err != nil {
 		return modelBudgetReservation{}, err
 	}
-	token, err := w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_TOKENS", tokens,
-		"agent:"+lease.AgentRunID+":"+phase+":tokens")
-	if err != nil {
-		_ = w.repository.ReleaseBudget(ctx, call.ID)
-		return modelBudgetReservation{}, err
+	var token BudgetReservation
+	if tokens > 0 {
+		token, err = w.repository.ReserveBudget(ctx, lease.RuntimeRunID, lease.ProjectID, "MODEL_TOKENS", tokens,
+			"agent:"+lease.AgentRunID+":"+phase+":tokens")
+		if err != nil {
+			_ = w.repository.ReleaseBudget(ctx, call.ID)
+			return modelBudgetReservation{}, err
+		}
 	}
 	return modelBudgetReservation{CallID: call.ID, TokenID: token.ID, MaxTokens: tokens}, nil
 }
 
 func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation modelBudgetReservation, response ModelResponse) error {
 	if err := w.repository.CommitBudget(ctx, reservation.CallID, 1); err != nil {
-		_ = w.repository.ReleaseBudget(ctx, reservation.TokenID)
+		if reservation.TokenID != "" {
+			_ = w.repository.ReleaseBudget(ctx, reservation.TokenID)
+		}
 		return fmt.Errorf("settle Agent model call budget: %w", err)
 	}
 	actual := response.InputTokens + response.OutputTokens
-	if actual < 0 || actual > reservation.MaxTokens {
-		_ = w.repository.ReleaseBudget(ctx, reservation.TokenID)
+	if actual < 0 || (reservation.MaxTokens > 0 && actual > reservation.MaxTokens) {
+		if reservation.TokenID != "" {
+			_ = w.repository.ReleaseBudget(ctx, reservation.TokenID)
+		}
 		return ErrBudgetExhausted
+	}
+	if reservation.TokenID == "" {
+		return nil
 	}
 	return w.repository.CommitBudget(ctx, reservation.TokenID, actual)
 }
