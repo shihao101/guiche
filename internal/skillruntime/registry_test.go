@@ -41,7 +41,7 @@ func TestWebWellKnownResourceSkillIsBoundToItsCapability(t *testing.T) {
 		[]string{"web.well_known_resource_review"},
 	)
 	if err!=nil{t.Fatalf("LoadForAgent: %v",err)}
-	for _,phrase:=range []string{"security.txt","robots.txt","sitemap.xml","one HTTPS GET","No redirects","raw resource content"}{
+	for _,phrase:=range []string{"security.txt","robots.txt","sitemap.xml","one unauthenticated HTTPS GET","No redirects","raw resource content"}{
 		if !strings.Contains(strings.ToLower(guidance),strings.ToLower(phrase)){
 			t.Errorf("well-known resource Skill missing %q",phrase)
 		}
