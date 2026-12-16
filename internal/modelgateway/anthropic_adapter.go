@@ -62,8 +62,8 @@ func (a AnthropicAdapter) Generate(ctx context.Context, provider Provider, apiKe
 		return GenerateResponse{}, errors.New("Anthropic requires a user or assistant message")
 	}
 	maxTokens := request.MaxOutputTokens
-	if maxTokens == 0 {
-		maxTokens = 4096
+	if maxTokens <= 0 {
+		return GenerateResponse{}, errors.New("Anthropic requires an explicit output-token budget or a configured model max_output_tokens capability")
 	}
 	body := map[string]any{"model": model, "messages": messages, "max_tokens": maxTokens}
 	if len(system) > 0 {
