@@ -490,7 +490,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				leasedInboxMessages = nil
 			} else {
 				taskContext.InboxMessages = inbox
-				leasedInboxMessages = append(leasedInboxMessages[:0], inbox...)
+				leasedInboxMessages = append(leasedInboxMessages, inbox...)
 				stopMessageLeaseRenewal()
 				stopMessageLeaseRenewal = w.startAgentMessageLeaseRenewal(ctx, lease, taskContext, inbox)
 			}
