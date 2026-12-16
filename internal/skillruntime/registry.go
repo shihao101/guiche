@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"strconv"
 	"regexp"
 	"sort"
 	"strings"
@@ -17,12 +19,6 @@ import (
 
 //go:embed all:builtin
 var builtinFiles embed.FS
-
-const (
-	maxSkillFileBytes = 20 * 1024
-	maxSkillContextBytes = 30 * 1024
-	maxSkillsPerAgent = 8
-)
 
 var (
 	skillNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
@@ -39,12 +35,19 @@ type Skill struct {
 	SourcePath  string
 }
 
+type RegistryLimits struct {
+	MaxSkillFileBytes int64
+	MaxSkillContextBytes int64
+	MaxSkillsPerAgent int
+}
+
 type Registry struct {
 	mu sync.RWMutex
 	skills map[string]Skill
 	managedNames map[string]struct{}
 	disabledNames map[string]struct{}
 	pool *pgxpool.Pool
+	limits RegistryLimits
 }
 
 func NewBuiltinRegistry() (*Registry, error) {
@@ -52,10 +55,39 @@ func NewBuiltinRegistry() (*Registry, error) {
 }
 
 func NewRegistry(source fs.FS) (*Registry, error) {
+	limits, err := RegistryLimitsFromEnvironment()
+	if err != nil { return nil, err }
+	return NewRegistryWithLimits(source, limits)
+}
+
+func RegistryLimitsFromEnvironment() (RegistryLimits, error) {
+	var limits RegistryLimits
+	for key, target := range map[string]*int64{
+		"GQ_SKILL_MAX_FILE_BYTES": &limits.MaxSkillFileBytes,
+		"GQ_SKILL_MAX_CONTEXT_BYTES": &limits.MaxSkillContextBytes,
+	} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" { continue }
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value < 0 { return RegistryLimits{}, fmt.Errorf("%s must be a non-negative integer (zero disables this budget)", key) }
+		*target = value
+	}
+	if raw := strings.TrimSpace(os.Getenv("GQ_SKILL_MAX_PER_AGENT")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 { return RegistryLimits{}, errors.New("GQ_SKILL_MAX_PER_AGENT must be a non-negative integer (zero disables this budget)") }
+		limits.MaxSkillsPerAgent = value
+	}
+	return limits, nil
+}
+
+func NewRegistryWithLimits(source fs.FS, limits RegistryLimits) (*Registry, error) {
 	if source == nil {
 		return nil, errors.New("Skill filesystem is required")
 	}
-	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{}), disabledNames: make(map[string]struct{})}
+	if limits.MaxSkillFileBytes < 0 || limits.MaxSkillContextBytes < 0 || limits.MaxSkillsPerAgent < 0 {
+		return nil, errors.New("Skill Registry limits must be non-negative")
+	}
+	registry := &Registry{skills: make(map[string]Skill), managedNames: make(map[string]struct{}), disabledNames: make(map[string]struct{}), limits: limits}
 	err := fs.WalkDir(source, "builtin", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -67,7 +99,7 @@ func NewRegistry(source fs.FS) (*Registry, error) {
 		if err != nil {
 			return fmt.Errorf("read built-in Skill %s: %w", path, err)
 		}
-		skill, err := parseSkill(path, raw)
+		skill, err := parseSkill(path, raw, registry.limits.MaxSkillFileBytes)
 		if err != nil {
 			return fmt.Errorf("validate built-in Skill %s: %w", path, err)
 		}
@@ -93,7 +125,7 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 		return "", errors.New("Skill Registry is unavailable")
 	}
 	domain = strings.ToUpper(strings.TrimSpace(domain))
-	if domain == "" || len(allowedNames) > maxSkillsPerAgent {
+	if domain == "" || (r.limits.MaxSkillsPerAgent > 0 && len(allowedNames) > r.limits.MaxSkillsPerAgent) {
 		return "", errors.New("Agent Skill domain or allowlist is invalid")
 	}
 	allowedCapabilities := make(map[string]struct{}, len(requiredCapabilities))
@@ -141,7 +173,7 @@ func (r *Registry) LoadForAgent(allowedNames []string, domain string, requiredCa
 		builder.WriteString("\n")
 		builder.WriteString(skill.Content)
 		builder.WriteString("\n")
-		if builder.Len() > maxSkillContextBytes {
+		if r.limits.MaxSkillContextBytes > 0 && int64(builder.Len()) > r.limits.MaxSkillContextBytes {
 			return "", errors.New("combined Agent Skill guidance exceeds the context limit")
 		}
 	}
@@ -162,8 +194,8 @@ func (r *Registry) Names() []string {
 	return names
 }
 
-func parseSkill(path string, raw []byte) (Skill, error) {
-	if len(raw) == 0 || len(raw) > maxSkillFileBytes || !utf8.Valid(raw) {
+func parseSkill(path string, raw []byte, maxFileBytes int64) (Skill, error) {
+	if len(raw) == 0 || (maxFileBytes > 0 && int64(len(raw)) > maxFileBytes) || !utf8.Valid(raw) {
 		return Skill{}, errors.New("Skill document is empty, too large, or not valid UTF-8")
 	}
 	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
@@ -220,7 +252,7 @@ func parseSkill(path string, raw []byte) (Skill, error) {
 	if !capabilityPattern.MatchString(skill.Capability) || len(skill.Content) == 0 {
 		return Skill{}, errors.New("Skill Capability or instruction body is invalid")
 	}
-	if len(skill.Content) > maxSkillFileBytes || len(skill.Content) > 0 && !utf8.ValidString(skill.Content) {
+	if maxFileBytes > 0 && int64(len(skill.Content)) > maxFileBytes || len(skill.Content) > 0 && !utf8.ValidString(skill.Content) {
 		return Skill{}, errors.New("Skill instruction body exceeds limits")
 	}
 	return skill, nil
@@ -267,7 +299,7 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 		var name,status string
 		var raw []byte
 		if err:=rows.Scan(&name,&status,&raw);err!=nil{return fmt.Errorf("scan managed Skill content: %w",err)}
-		skill,err:=parseSkill("postgres://managed-skill/"+name,raw)
+		skill,err:=parseSkill("postgres://managed-skill/"+name,raw,r.limits.MaxSkillFileBytes)
 		if err!=nil{return fmt.Errorf("validate active managed Skill %q: %w",name,err)}
 		if skill.Name!=name{return fmt.Errorf("managed Skill identity mismatch: registry=%q document=%q",name,skill.Name)}
 		if status=="ACTIVE"{loaded[name]=skill}else{disabled[name]=struct{}{}}
@@ -342,7 +374,7 @@ func (r *Registry) LoadForProjectAgent(ctx context.Context, projectID string, al
 			rows.Close()
 			return "", fmt.Errorf("scan Project Skill binding: %w", err)
 		}
-		skill, err := parseSkill("postgres://project-skill/"+name, content)
+		skill, err := parseSkill("postgres://project-skill/"+name, content,r.limits.MaxSkillFileBytes)
 		if err != nil {
 			rows.Close()
 			return "", fmt.Errorf("validate pinned Project Skill %q: %w", name, err)
