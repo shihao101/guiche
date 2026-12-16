@@ -629,7 +629,7 @@ export async function listConsoleMessages(conversationID: string): Promise<Conso
   return data.items;
 }
 
-export function sendConsoleMessage(conversationID: string, content: string): Promise<{
+export function sendConsoleMessage(conversationID: string, content: string, idempotencyKey = globalThis.crypto.randomUUID()): Promise<{
   message: ConsoleMessage;
   turn: ConsoleTurn;
   runtime_run_id: string;
@@ -637,7 +637,7 @@ export function sendConsoleMessage(conversationID: string, content: string): Pro
 }> {
   return request("/api/v1/agent-console/conversations/" + encodeURIComponent(conversationID) + "/messages", {
     method: "POST",
-    headers: { "Idempotency-Key": globalThis.crypto.randomUUID() },
+    headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify({ content }),
   });
 }
