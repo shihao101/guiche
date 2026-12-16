@@ -267,6 +267,10 @@ test("login, AI command-center navigation, workspace drawer, theme and logout", 
   await expect(page.getByRole("heading", { name: "AI 安全指挥中心" })).toBeVisible();
   await page.getByRole("button", { name: "AI 对话控制台" }).click();
   await expect(page.getByText("AI 对话控制台").first()).toBeVisible();
+  await page.getByRole("button", { name: "工作台" }).click();
+  await page.getByLabel("工作台 AI 指令").fill("请分析当前项目中尚未覆盖的 API 身份认证边界。");
+  await page.getByRole("button", { name: "进入对话控制台" }).click();
+  await expect(page.getByLabel("人工指令输入框")).toHaveValue("请分析当前项目中尚未覆盖的 API 身份认证边界。");
 
   await page.getByRole("button", { name: "切换到深色主题" }).click();
   await expect(page.getByRole("button", { name: "切换到浅色主题" })).toBeVisible();

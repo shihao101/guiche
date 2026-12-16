@@ -63,7 +63,12 @@ function eventLabel(value: string): string {
   return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
 }
 
-export function AgentConsole() {
+interface AgentConsoleProps {
+  initialDraft: string;
+  onInitialDraftConsumed: () => void;
+}
+
+export function AgentConsole({ initialDraft, onInitialDraftConsumed }: AgentConsoleProps) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceID, setWorkspaceID] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -89,6 +94,12 @@ export function AgentConsole() {
   const conversationLoadRef = useRef(0);
   const selectedConversationRef = useRef("");
   selectedConversationRef.current = conversationID;
+
+  useEffect(() => {
+    if (!initialDraft.trim()) return;
+    setDraft(initialDraft);
+    onInitialDraftConsumed();
+  }, [initialDraft, onInitialDraftConsumed]);
 
   const selectedProject = projects.find((item) => item.id === projectID) ?? null;
   const selectedEngagement = engagements.find((item) => item.id === engagementID) ?? null;

@@ -499,3 +499,44 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Keep the main work area calm by collapsing the shortcut rail until requested. */
+.app-shell.workspace-collapsed {
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+.app-shell.workspace-collapsed .workspace-panel {
+  display: none;
+}
+.app-shell.workspace-visible {
+  grid-template-columns: 248px minmax(0, 1fr) 328px;
+}
+.command-dock-entry textarea {
+  min-height: 58px;
+  max-height: 140px;
+  color: var(--text);
+  background: var(--bg);
+  font-size: 12px;
+}
+.command-dock-entry textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.command-dock-entry .send-button {
+  min-height: 36px;
+  padding: 8px 13px;
+  font-size: 11px;
+}
+@media (max-width: 1250px) {
+  .app-shell.workspace-collapsed { grid-template-columns: 225px minmax(0, 1fr); }
+  .app-shell.workspace-visible { grid-template-columns: 225px minmax(0, 1fr) 290px; }
+}
+@media (max-width: 1020px) {
+  .app-shell.workspace-collapsed,
+  .app-shell.workspace-visible { grid-template-columns: 220px minmax(0, 1fr); }
+  .app-shell.workspace-visible .workspace-panel { display: flex; }
+}
+@media (max-width: 720px) {
+  .app-shell.workspace-collapsed,
+  .app-shell.workspace-visible { display: block; }
+}

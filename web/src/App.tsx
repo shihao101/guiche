@@ -72,10 +72,11 @@ function Dashboard() {
   }, [theme]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [commandDraft, setCommandDraft] = useState("");
   const [activePage, setActivePage] = useState("工作台");
 
   return (
-    <div className={`app-shell theme-${theme}`}>
+    <div className={`app-shell theme-${theme} ${workspaceOpen ? "workspace-visible" : "workspace-collapsed"}`}>
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">鬼</div>
@@ -147,7 +148,7 @@ function Dashboard() {
           {activePage === "模型配置" ? (
             <ModelProviderSettings />
           ) : activePage === "AI 对话控制台" ? (
-            <AgentConsole />
+            <AgentConsole initialDraft={commandDraft} onInitialDraftConsumed={() => setCommandDraft("")} />
           ) : activePage === "技能管理" ? (
             <SkillManager />
           ) : activePage === "记忆管理" ? (
@@ -191,14 +192,27 @@ function Dashboard() {
         </div>
 
         {activePage !== "AI 对话控制台" && (
-          <div className="command-dock command-dock-entry">
+          <form className="command-dock command-dock-entry" onSubmit={(event) => {
+            event.preventDefault();
+            if (commandDraft.trim()) setActivePage("AI 对话控制台");
+          }}>
             <div className="command-dock-header">
               <span className="command-ai-mark">✳</span>
-              <strong>需要指挥 AI Agent？</strong>
-              <span>人工指令驱动 · 不会自动创建独立测试任务</span>
+              <strong>AI 指令</strong>
+              <span>人工消息驱动 · 不会自动创建独立测试任务</span>
             </div>
-            <button className="send-button" type="button" onClick={() => setActivePage("AI 对话控制台")}>打开 Agent 对话控制台 <span>↗</span></button>
-          </div>
+            <textarea
+              aria-label="工作台 AI 指令"
+              rows={2}
+              value={commandDraft}
+              onChange={(event) => setCommandDraft(event.target.value)}
+              placeholder="描述你希望 AI 调查的问题、目标或下一步工作…"
+            />
+            <div className="command-dock-footer">
+              <span>提交后进入对话控制台，由 AI 理解指令并决定是否开展工作。</span>
+              <button className="send-button" type="submit" disabled={!commandDraft.trim()}>进入对话控制台 <span>↗</span></button>
+            </div>
+          </form>
         )}
       </main>
 
