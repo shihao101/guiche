@@ -401,4 +401,33 @@ func assertWebSafeEndpointProbeRegistration(t *testing.T, ctx context.Context, p
 		t.Fatalf("Web endpoint probe registration incomplete: capability=%v methods=%v cors_options=%v profile_capability=%v profile_skill=%v mapping=%v",
 			capabilityEnabled, methodsEnabled, corsOptionsEnabled, profileCapability, profileSkill, mappingEnabled)
 	}
+	var tcpCapabilityEnabled, portsParameterEnabled, outputContractEnabled, tcpMappingEnabled bool
+	var tcpMaxDuration, tcpMaxOutput int64
+	if err := pool.QueryRow(ctx, `
+		SELECT capability.enabled,
+		       capability.input_schema->'properties' ? 'ports',
+		       capability.output_schema ? 'ports',
+		       version.max_duration_seconds,
+		       version.max_output_bytes,
+		       EXISTS (
+		         SELECT 1 FROM capability_tools mapping
+		         WHERE mapping.capability_id=capability.id
+		           AND mapping.tool_version_id=version.id
+		       )
+		FROM capabilities capability
+		JOIN tools tool ON tool.tool_key='builtin.kali.nmap_tcp_fingerprint'
+		JOIN tool_versions version ON version.tool_id=tool.id AND version.status='ACTIVE'
+		WHERE capability.capability_key='web.tcp_service_fingerprint'
+		ORDER BY version.created_at DESC
+		LIMIT 1
+	`).Scan(&tcpCapabilityEnabled, &portsParameterEnabled, &outputContractEnabled,
+		&tcpMaxDuration, &tcpMaxOutput, &tcpMappingEnabled); err != nil {
+		t.Fatalf("read AI-directed TCP assessment contract: %v", err)
+	}
+	if !tcpCapabilityEnabled || !portsParameterEnabled || !outputContractEnabled ||
+		tcpMaxDuration != 0 || tcpMaxOutput != 0 || !tcpMappingEnabled {
+		t.Fatalf("AI-directed TCP contract incomplete: enabled=%v ports=%v output=%v duration=%d output_bytes=%d mapping=%v",
+			tcpCapabilityEnabled, portsParameterEnabled, outputContractEnabled, tcpMaxDuration, tcpMaxOutput, tcpMappingEnabled)
+	}
+
 }
