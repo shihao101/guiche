@@ -43,7 +43,7 @@ func registerMemoryRoutes(
 	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/memory/{memoryID}/expiration", handler.updateExpiration)
 	mux.HandleFunc("GET /api/v1/projects/{projectID}/memory/{memoryID}/relationships", handler.listRelationships)
 	mux.HandleFunc("POST /api/v1/projects/{projectID}/memory/{memoryID}/relationships", handler.createRelationship)
-	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/memory/relationships/{relationshipID}", handler.setRelationshipStatus)
+	mux.HandleFunc("PATCH /api/v1/projects/{projectID}/memory/relationships/{relationshipID}/status", handler.setRelationshipStatus)
 }
 
 // list returns only this Project's Memory records and pending review candidates.

@@ -349,7 +349,7 @@ test("Project Memory relationships require an explanation and retain removal his
     }
     const relationshipRead = path === "/api/v1/projects/" + projectID + "/memory/50000000-0000-4000-8000-000000000001/relationships";
     const relationshipCreate = path === "/api/v1/projects/" + projectID + "/memory/50000000-0000-4000-8000-000000000001/relationships" && request.method() === "POST";
-    const statusUpdate = path === "/api/v1/projects/" + projectID + "/memory/relationships/60000000-0000-4000-8000-000000000001" && request.method() === "PATCH";
+    const statusUpdate = path === "/api/v1/projects/" + projectID + "/memory/relationships/60000000-0000-4000-8000-000000000001/status" && request.method() === "PATCH";
     if (relationshipCreate) {
       const body = request.postDataJSON() as Record<string,string>;
       relationshipRows.push({

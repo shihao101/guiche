@@ -126,9 +126,30 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if err != nil { t.Fatalf("find Web Profile for lazy resource test: %v",err) }
 	var allowedSkills []string
 	if err:=json.Unmarshal(rawAllowed,&allowedSkills);err!=nil { t.Fatalf("decode Profile Skill allowlist: %v",err) }
-	hasAllowedSkill := false
-	for _, name := range allowedSkills { if name == archiveItem.Name { hasAllowedSkill=true; break } }
-	if !hasAllowedSkill { allowedSkills=append(allowedSkills,archiveItem.Name) }
+
+	// A prior lifecycle check deliberately disabled custom-web-review. Do not
+	// carry stale, disabled managed Skills from the persisted Profile allowlist
+	// into this new configuration request; operators must explicitly re-enable
+	// a managed Skill before it can be allowlisted again.
+	builtinRegistry,err:=NewBuiltinRegistry()
+	if err!=nil { t.Fatalf("load built-in Skills for Profile allowlist: %v",err) }
+	eligibleNames:=make(map[string]struct{})
+	for _,name:=range builtinRegistry.Names() { eligibleNames[name]=struct{}{} }
+	managedSkills,err:=admin.List()
+	if err!=nil { t.Fatalf("list managed Skills for Profile allowlist: %v",err) }
+	for _,skill:=range managedSkills {
+		if skill.Status=="ACTIVE" && skill.ValidatorStatus=="VALID" { eligibleNames[skill.Name]=struct{}{} }
+	}
+	filteredSkills:=make([]string,0,len(allowedSkills)+1)
+	seenSkills:=make(map[string]struct{},len(allowedSkills)+1)
+	for _,name:=range allowedSkills {
+		if _,eligible:=eligibleNames[name];!eligible { continue }
+		if _,duplicate:=seenSkills[name];duplicate { continue }
+		seenSkills[name]=struct{}{}
+		filteredSkills=append(filteredSkills,name)
+	}
+	allowedSkills=filteredSkills
+	if _,exists:=seenSkills[archiveItem.Name];!exists { allowedSkills=append(allowedSkills,archiveItem.Name) }
 	if err:=admin.SetEnabled(ctx,archiveItem.ID,true);err!=nil { t.Fatalf("enable ZIP Skill for explicit project binding: %v",err) }
 	if err:=admin.SetProjectBinding(ctx,projectID,archiveItem.ID,userID,true);err!=nil { t.Fatalf("bind ZIP Skill to E2E Project: %v",err) }
 	if err:=admin.SetAgentProfileSkills(ctx,profileID,allowedSkills);err!=nil { t.Fatalf("allow ZIP Skill on Web Agent Profile: %v",err) }

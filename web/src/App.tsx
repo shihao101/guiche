@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { ProjectWorkspace } from "./projects/ProjectWorkspace";
@@ -53,7 +53,23 @@ function workspaceViewFor(page: string): ProjectWorkspaceView {
 
 function Dashboard() {
   const { user, logout } = useAuth();
-  const [theme, setTheme] = useState<"dark" | "light">("light");
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return window.localStorage.getItem("guiche-theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("guiche-theme", theme);
+    } catch {
+      // Theme persistence is a convenience; a restricted storage context must
+      // not prevent the authenticated workspace from rendering.
+    }
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [activePage, setActivePage] = useState("工作台");

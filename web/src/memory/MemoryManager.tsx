@@ -356,7 +356,7 @@ export function MemoryManager() {
     setRelationshipSaving(true);setError(null);setNotice(null);
     try{
       const response=await memoryRelationshipRequest(
-        "/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/relationships/"+encodeURIComponent(item.id),
+        "/api/v1/projects/"+encodeURIComponent(projectID)+"/memory/relationships/"+encodeURIComponent(item.id)+"/status",
         {method:"PATCH",body:JSON.stringify({status:"REMOVED",reason:relationshipRemovalReason.trim()})}
       );
       const payload=await response.json().catch(()=>null) as {error?:{message?:string}}|null;
