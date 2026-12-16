@@ -513,7 +513,9 @@ func (r *PostgresRepository) ListAgentDispatches(
 		       dispatch.started_at, dispatch.completed_at,
 		       COALESCE(delegation.parent_agent_run_id::text, agent.parent_agent_run_id::text, '') AS parent_agent_execution_id,
 		       COALESCE(delegation.id::text, '') AS delegation_id,
-		       COALESCE(delegation.depth, 0)::integer AS depth, dispatch.created_at
+		       COALESCE(delegation.depth, 0)::integer AS depth,
+		       COALESCE(agent.resumes_agent_run_id::text, '') AS resumes_agent_execution_id,
+		       dispatch.created_at
 		FROM control_agent_dispatches dispatch
 		JOIN control_turns turn ON turn.id = dispatch.command_turn_id
 		JOIN control_conversations conversation ON conversation.id = turn.conversation_id
@@ -533,7 +535,7 @@ func (r *PostgresRepository) ListAgentDispatches(
 		       'SPECIALIST', delegation.child_role, delegation.objective, delegation.status,
 		       COALESCE(delegation.accepted_at, delegation.created_at), delegation.completed_at,
 		       delegation.parent_agent_run_id::text, delegation.id::text,
-		       delegation.depth, delegation.created_at
+		       delegation.depth, ''::text, delegation.created_at
 		FROM agent_delegations delegation
 		JOIN runtime_runs run
 		  ON run.id = delegation.runtime_run_id AND run.project_id = delegation.project_id
@@ -560,7 +562,8 @@ func (r *PostgresRepository) ListAgentDispatches(
 		if err := rows.Scan(&item.ID, &item.CommandTurnID, &item.AgentExecutionID,
 			&item.AgentType, &item.AgentName, &item.AssignedObjective,
 			&item.Status, &item.StartedAt, &item.CompletedAt,
-			&item.ParentAgentExecutionID, &item.DelegationID, &item.Depth, &createdAt); err != nil {
+			&item.ParentAgentExecutionID, &item.DelegationID, &item.Depth,
+			&item.ResumesAgentExecutionID, &createdAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
