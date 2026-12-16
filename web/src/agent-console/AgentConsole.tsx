@@ -268,19 +268,22 @@ export function AgentConsole() {
   };
 
   const cancelCurrentRun = async () => {
-    if (!selectedProject || !currentTurn?.runtime_run_id || cancelling || !isTurnActive) return;
+    const targetConversationID = conversationID;
+    const targetTurn = currentTurn;
+    if (!selectedProject || !targetConversationID || !targetTurn?.runtime_run_id || cancelling || !isTurnActive) return;
     setCancelling(true);
     setError(null);
     try {
       const run = await api.cancelRuntimeRun(
         selectedProject.id,
-        currentTurn.runtime_run_id,
+        targetTurn.runtime_run_id,
         "Operator requested cancellation from the AI Agent Console.",
       );
-      setTurns((current) => current.map((item) => item.id === currentTurn.id
+      if (selectedConversationRef.current !== targetConversationID) return;
+      setTurns((current) => current.map((item) => item.id === targetTurn.id
         ? { ...item, status: run.status === "CANCELLED" ? "CANCELLED" : "CANCELLING", runtime_status: run.status }
         : item));
-      await loadConversationData(conversationID);
+      await loadConversationData(targetConversationID);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "取消当前 Runtime 执行失败。");
     } finally {
