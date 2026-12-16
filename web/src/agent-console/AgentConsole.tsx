@@ -96,6 +96,8 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
       return `${stringValue("child_role") || "专家 Agent"} · 深度 ${countValue("depth")} · ${stringValue("delegation_id")}`;
     case "AGENT_DELEGATION_ACCEPTED":
       return `${stringValue("child_role") || "专家 Agent"} · 子 Task ${stringValue("child_task_id")}`;
+    case "AGENT_DELEGATION_COMPLETED":
+      return `${stringValue("child_role") || "专家 Agent"} · Finding ${countValue("candidate_finding_count")} · Coverage ${countValue("coverage_update_count")} · ${stringValue("summary")}`;
     case "AGENT_DELEGATION_REJECTED":
       return `${stringValue("child_role") || "专家 Agent"} · ${stringValue("reason")}`;
     case "AGENT_DELEGATION_CANCELLED":
