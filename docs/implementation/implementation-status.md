@@ -584,3 +584,11 @@
 - Conversation-wide cursor allocation is serialized with a transaction-scoped advisory lock, preventing concurrent events from different Turns from receiving the same cursor; replay continues to use the Conversation-wide cursor.
 - This is a source-level implementation update only. No local build, test, or GitHub Actions result is claimed; the migration and event lifecycle remain pending the next unified Actions validation.
 - Replayed cancellation of an already-CANCELLED delegation now returns without rewriting descendants or publishing duplicate Runtime / Console cancellation events; the existing PG integration scenario asserts exactly one Control Turn cancellation event after repeated requests.
+
+## 2026-12-16 Agent Console WAITING_FOR_USER lifecycle consistency
+
+- Corrected the active-Turn gate: `WAITING_FOR_USER` is a nonterminal state and now blocks a second human instruction until the current Turn resumes or terminates.
+- Updated the Agent Console UI active-state set so waiting-for-user Turns remain visible as active and the composer cannot submit a conflicting second Turn.
+- Added Migration 000064 to rebuild the active-Turn lookup index with `WAITING_FOR_USER` included.
+- Extended the PostgreSQL integration scenario to transition a Turn into `WAITING_FOR_USER` and assert that a second message is rejected with `ErrTurnActive`.
+- Source-level static inspection only; no local build/tests or Actions success is claimed.
