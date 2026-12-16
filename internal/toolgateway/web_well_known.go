@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
@@ -61,8 +60,7 @@ func (h *WebWellKnownResourceHandler) Execute(ctx context.Context, request Reque
 	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
+	requestCtx := ctx
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, errors.New("could not build well-known resource request")
