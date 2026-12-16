@@ -1,8 +1,8 @@
 package agentconsole
 
 import (
-	"context"
-	"encoding/json"
+"context"
+"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -70,17 +70,13 @@ func (r *PostgresRepository) ListConversations(
 	if ownerUserID == "" {
 		return nil, ErrInvalidInput
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 40
-	}
 	rows, err := r.pool.Query(ctx, conversationSelect+`
 		WHERE conversation.owner_user_id = $1
 		  AND conversation.status = 'ACTIVE'
 		  AND ($2 = '' OR conversation.project_id = $2)
 		ORDER BY conversation.last_message_at DESC NULLS LAST,
 		         conversation.updated_at DESC, conversation.id
-		LIMIT $3
-	`, ownerUserID, projectID, limit)
+`, ownerUserID, projectID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console Conversations: %w", err)
 	}
@@ -159,9 +155,6 @@ func (r *PostgresRepository) ListMessages(
 	ownerUserID, conversationID string,
 	limit int,
 ) ([]Message, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 80
-	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT message.id::text, message.conversation_id::text,
 		       message.role, message.content, message.content_type,
@@ -172,8 +165,7 @@ func (r *PostgresRepository) ListMessages(
 		WHERE message.conversation_id = $1
 		  AND conversation.owner_user_id = $2
 		  AND conversation.status = 'ACTIVE'
-		ORDER BY message.created_at DESC, message.id DESC
-		LIMIT $3
+		ORDER BY message.created_at, message.id
 	`, conversationID, ownerUserID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Agent Console messages: %w", err)
@@ -393,8 +385,7 @@ func (r *PostgresRepository) ListTurns(
 	rows, err := r.pool.Query(ctx, turnSelect+`
 		WHERE turn.conversation_id = $1
 		  AND conversation.owner_user_id = $2
-		ORDER BY turn.created_at DESC, turn.id DESC
-		LIMIT $3
+		ORDER BY turn.created_at, turn.id
 	`, conversationID, ownerUserID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Control Turns: %w", err)
