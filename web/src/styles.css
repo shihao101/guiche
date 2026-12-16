@@ -271,6 +271,38 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
   .command-disabled-label { font-size: 8px; }
   .command-dock-footer > span { max-width: 68%; line-height: 1.5; }
 }
+/* Improve information density and readability for day-to-day enterprise use. */
+.app-shell .brand-name { font-size: 18px; letter-spacing: .02em; }
+.app-shell .brand-subtitle { font: 10px/1.4 inherit; letter-spacing: .04em; }
+.app-shell .nav-heading,
+.app-shell .section-kicker,
+.app-shell .eyebrow {
+  font: 600 11px/1.45 inherit;
+  letter-spacing: .02em;
+  text-transform: none;
+}
+.app-shell .eyebrow-line { display: none; }
+.app-shell .nav-item { min-height: 42px; font-size: 13px; }
+.app-shell .nav-heading { padding-bottom: 9px; }
+.app-shell .topbar { height: 64px; flex-basis: 64px; }
+.app-shell .breadcrumbs { font-size: 12px; }
+.app-shell .page-scroll { padding: 28px 32px 24px; }
+.app-shell h1 { font-weight: 650; letter-spacing: -.02em; }
+.app-shell .welcome-block p { font-size: 13px; }
+.app-shell .primary-button,
+.app-shell .secondary-button { min-height: 38px; font-size: 12px; }
+.app-shell .capability-card,
+.app-shell .selected-project-panel,
+.app-shell .project-root-card,
+.app-shell .project-child-card,
+.app-shell .engagement-row { border-radius: 8px; }
+.app-shell input,
+.app-shell select,
+.app-shell textarea { font-size: 13px; }
+@media (max-width: 760px) {
+  .app-shell .page-scroll { padding: 20px 16px 18px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
