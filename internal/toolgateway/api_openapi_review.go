@@ -184,6 +184,10 @@ func summarizeOpenAPIDocument(body []byte) (map[string]any, error) {
 			}
 		}
 	}
+	operationCount := 0
+	for _, count := range methodCounts {
+		operationCount += count
+	}
 	sort.Slice(routeMethods, func(i, j int) bool {
 		if routeMethods[i]["path"] != routeMethods[j]["path"] {
 			return fmt.Sprint(routeMethods[i]["path"]) < fmt.Sprint(routeMethods[j]["path"])
@@ -208,7 +212,8 @@ func summarizeOpenAPIDocument(body []byte) (map[string]any, error) {
 		"format": map[bool]string{true: "OPENAPI_3", false: "SWAGGER_2"}[openapiVersion != ""],
 		"version": openapiVersionOrSwagger(openapiVersion, swaggerVersion),
 		"path_count": len(paths),
-		"operation_count": len(routeMethods),
+		"operation_count": operationCount,
+		"operation_sample_count": len(routeMethods),
 		"method_counts": methodCounts,
 		"operations": routeMethods,
 		"security_scheme_count": len(securitySchemes),
