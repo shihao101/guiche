@@ -245,6 +245,8 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	childAgentRunID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
+	previousAgentRunID, err := identity.NewUUID()
+	if err != nil { t.Fatal(err) }
 	delegationID, err := identity.NewUUID()
 	if err != nil { t.Fatal(err) }
 	childDispatchID, err := identity.NewUUID()
@@ -269,10 +271,19 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		INSERT INTO agent_runs (
 			id, project_id, engagement_id, task_id, agent_profile_id,
 			parent_agent_run_id, status, runtime_run_id
-		) VALUES ($1, $2, $3, $4, $5, $6, 'RUNNING', $7)
-	`, childAgentRunID, createdProject.ID, readyEngagement.ID, childTaskID,
+		) VALUES ($1, $2, $3, $4, $5, $6, 'TIMED_OUT', $7)
+	`, previousAgentRunID, createdProject.ID, readyEngagement.ID, childTaskID,
 		agentProfileID, parentAgentRunID, created.RuntimeRunID); err != nil {
-		t.Fatalf("create synthetic child Agent Run: %v", err)
+		t.Fatalf("create synthetic previous Agent attempt: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_runs (
+			id, project_id, engagement_id, task_id, agent_profile_id,
+			parent_agent_run_id, resumes_agent_run_id, status, runtime_run_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'RUNNING', $8)
+	`, childAgentRunID, createdProject.ID, readyEngagement.ID, childTaskID,
+		agentProfileID, parentAgentRunID, previousAgentRunID, created.RuntimeRunID); err != nil {
+		t.Fatalf("create resumed child Agent Run: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO agent_delegations (
@@ -301,8 +312,9 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 		if dispatch.AgentExecutionID != childAgentRunID { continue }
 		childDispatchCount++
 		if dispatch.ParentAgentExecutionID != parentAgentRunID ||
-			dispatch.DelegationID != delegationID || dispatch.Depth != 1 {
-			t.Fatalf("child Console Dispatch lost its Agent hierarchy: %+v", dispatch)
+			dispatch.DelegationID != delegationID || dispatch.Depth != 1 ||
+			dispatch.ResumesAgentExecutionID != previousAgentRunID {
+			t.Fatalf("child Console Dispatch lost its Agent hierarchy/retry lineage: %+v", dispatch)
 		}
 	}
 	if childDispatchCount != 1 {
