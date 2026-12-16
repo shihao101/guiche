@@ -1060,7 +1060,8 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err != nil {
 		return fmt.Errorf("mark Runtime Run failed: %w", err)
 	}
-	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID); err != nil {
+	if err := cancelRuntimeAgentTasksInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID, lease.TaskID,
+		"RUNTIME_RUN_ABORTED", "Another task failed; remaining Agent work was cancelled."); err != nil {
 		return err
 	}
 	if err := completeManualConsoleTurnInTx(ctx, tx, lease.RuntimeRunID, lease.ProjectID,
