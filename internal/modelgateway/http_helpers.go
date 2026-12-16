@@ -102,7 +102,7 @@ func (e *ProviderHTTPError) Error() string {
 
 var (
 	providerBearerSecretPattern = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]+`)
-	providerInlineSecretPattern = regexp.MustCompile(`(?i)(api[_-]?key|access[_-]?token|token|secret|password)\s*[:=]\s*("[^"]*"|'[^']*'|[^,\s}]+)`)
+	providerInlineSecretPattern = regexp.MustCompile(`(?i)["']?(api[_-]?key|access[_-]?token|token|secret|password)["']?\s*[:=]\s*("[^"]*"|'[^']*'|[^,\s}]+)`)
 )
 
 func providerErrorSummary(raw []byte) string {
