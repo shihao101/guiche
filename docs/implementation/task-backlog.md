@@ -839,12 +839,12 @@
 - [x] 修复同一 worker_id 下旧消息代际可能误确认新投递的问题，避免任务完成时绕过租约代际 fencing。
 - [x] 扩展 PostgreSQL Runtime 集成测试：模拟同一 worker ID 下消息 lease_generation 前进，验证父 Agent Task 不能通过完成事务误 ACK 新代际，并验证消息重新领取后可按新代际确认。
 - [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试，仅进行源码静态检查。
-## 2026-12-16 追加研发记录：委派子 Agent 恢复身份指针
+## 2026-12-16 追加研发记录：委派子 Agent 恢复身份指针（最终语义）
 
-- [x] 修复 delegated child Task 在瞬时故障重试/租约过期后创建新 Agent Run，却未将 agent_delegations.child_agent_run_id 更新为新执行身份的问题。
-- [x] 恢复时仍要求委派记录指向上一个 Agent Run 且处于 RUNNING，采用条件更新把当前新 Agent Run ID 写回委派记录；旧执行身份继续通过 agent_runs.resumes_agent_run_id 保留完整历史链。
-- [x] 静态回读确认新旧 Agent Run ID、Task ID、Project ID、Runtime Run ID 参数顺序及状态条件一致。
-- [ ] 本次提交后的 GitHub Actions 尚待验证；未执行本地构建或测试。
+- [x] 核对 agent_delegations.child_agent_run_id 的 immutable ancestry trigger：该字段保留首次 child Agent Run 身份，不应在恢复时改写。
+- [x] 当前 resumed execution 通过 agent_runs.resumes_agent_run_id lineage 表达；ProposeAgentDelegation 沿完整 resume lineage 反查父委派，ListRelatedAgentRuns 也展开子 Agent 的后续执行身份。
+- [x] ClaimNextTask 恢复时只校验并推进原委派状态，不重写 child_agent_run_id；Task ID 和 Runtime/Project scope 保持不变。
+- [ ] 本次语义修正后的 GitHub Actions 尚待验证；未执行本地构建或测试。
 ## 2026-12-16 追加研发记录：委派取消树的递归边界
 
 - [x] 为取消委派子树的递归查询增加最大委派深度边界，并使用去重 UNION，避免异常层级/循环数据导致取消事务无限递归。
