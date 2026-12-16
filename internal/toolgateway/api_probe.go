@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
@@ -60,8 +59,7 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	safeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 9*time.Second)
-	defer cancel()
+	requestCtx := ctx
 	req, err := http.NewRequestWithContext(requestCtx, method, target, nil)
 	if err != nil {
 		return nil, errors.New("could not build exact API endpoint GET request")
