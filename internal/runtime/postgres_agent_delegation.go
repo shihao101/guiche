@@ -112,7 +112,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 			SELECT previous.id,previous.resumes_agent_run_id,parent_lineage.depth+1
 			FROM agent_runs previous
 			JOIN parent_lineage ON previous.id=parent_lineage.resumes_agent_run_id
-			WHERE previous.runtime_run_id=$2 AND previous.project_id=$3 AND parent_lineage.depth<8
+			WHERE previous.runtime_run_id=$2 AND previous.project_id=$3 AND parent_lineage.depth<$5
 		),
 		ancestry AS (
 			SELECT id,parent_delegation_id,depth,child_role
@@ -132,7 +132,7 @@ func (r *PostgresRepository) ProposeAgentDelegation(ctx context.Context, input A
 		       COALESCE(MAX(depth),0),
 		       COALESCE(BOOL_OR(child_role=$4),FALSE)
 		FROM ancestry
-	`, input.ParentAgentRunID, input.RuntimeRunID, input.ProjectID, input.ChildRole).Scan(
+	`, input.ParentAgentRunID, input.RuntimeRunID, input.ProjectID, input.ChildRole, r.defaultRunBudget["AGENT_DEPTH"]).Scan(
 		&parentDelegationID, &parentDepth, &roleCycle,
 	)
 	if err != nil {
