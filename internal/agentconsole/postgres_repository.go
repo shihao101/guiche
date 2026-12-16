@@ -479,11 +479,19 @@ func (r *PostgresRepository) ListAgentDispatches(
 		       dispatch.agent_execution_id::text, dispatch.agent_type,
 		       dispatch.agent_name, dispatch.assigned_objective, dispatch.status,
 		       dispatch.started_at, dispatch.completed_at,
-		       NULL::text AS parent_agent_execution_id, NULL::text AS delegation_id,
-		       0::integer AS depth, dispatch.created_at
+		       COALESCE(delegation.parent_agent_run_id::text, agent.parent_agent_run_id::text, '') AS parent_agent_execution_id,
+		       COALESCE(delegation.id::text, '') AS delegation_id,
+		       COALESCE(delegation.depth, 0)::integer AS depth, dispatch.created_at
 		FROM control_agent_dispatches dispatch
 		JOIN control_turns turn ON turn.id = dispatch.command_turn_id
 		JOIN control_conversations conversation ON conversation.id = turn.conversation_id
+		JOIN agent_runs agent
+		  ON agent.id = dispatch.agent_execution_id
+		 AND agent.project_id = dispatch.project_id
+		LEFT JOIN agent_delegations delegation
+		  ON delegation.child_task_id = agent.task_id
+		 AND delegation.project_id = agent.project_id
+		 AND delegation.runtime_run_id = agent.runtime_run_id
 		WHERE dispatch.command_turn_id = $1
 		  AND turn.conversation_id = $2
 		  AND conversation.owner_user_id = $3
