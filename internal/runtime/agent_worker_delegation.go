@@ -578,14 +578,23 @@ func delegationResultEvidenceIDs(summary map[string]any) []string {
 	}
 	values, ok := raw.([]any)
 	if !ok {
-		if strings, ok := raw.([]string); ok {
-			return appendUnique(nil, strings...)
+		stringValues, valid := raw.([]string)
+		if !valid {
+			return nil
 		}
-		return nil
+		values = make([]any, len(stringValues))
+		for index, value := range stringValues {
+			values[index] = value
+		}
 	}
 	ids := make([]string, 0, len(values))
 	for _, value := range values {
-		if id, ok := value.(string); ok && id != "" {
+		id, valid := value.(string)
+		if !valid {
+			continue
+		}
+		id = strings.TrimSpace(id)
+		if id != "" {
 			ids = appendUnique(ids, id)
 		}
 	}
