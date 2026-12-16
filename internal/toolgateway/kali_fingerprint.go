@@ -105,6 +105,8 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		TimingTemplate: timingTemplate,
 		MaxRetries: maxRetries,
 		HostTimeoutSeconds: hostTimeoutSeconds,
+		MaxDurationSeconds: int64(request.MaxDuration / time.Second),
+		MaxOutputBytes: request.MaxOutputBytes,
 		Target: target,
 	})
 	if err != nil {
