@@ -33,7 +33,7 @@ func (r *PostgresRepository) ListAgentDelegationsForParent(ctx context.Context, 
 	`+agentDelegationSelect+`
 		WHERE project_id=$1 AND runtime_run_id=$2 AND id IN (SELECT id FROM delegation_tree)
 		ORDER BY created_at,id
-	`, projectID, runtimeRunID, parentAgentRunID, maxAgentDelegationDepth)
+	`, projectID, runtimeRunID, parentAgentRunID, r.defaultRunBudget["AGENT_DEPTH"])
 	if err != nil {
 		return nil, fmt.Errorf("list Agent delegations: %w", err)
 	}
