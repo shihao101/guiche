@@ -86,6 +86,7 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
     case "AGENT_ATTEMPT_RESUMED":
       return `恢复自 Agent ${stringValue("previous_agent_run_id") || "未知 Attempt"}`;
     case "AGENT_DELEGATION_FAILED":
+    case "AGENT_TASK_FAILED":
       return `${stringValue("error_code") || "执行失败"} · ${stringValue("summary")}`;
     default:
       return null;
