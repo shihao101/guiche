@@ -73,22 +73,30 @@ func completeManualConsoleTurnInTx(
 	if finalStatus != "COMPLETED" && finalStatus != "FAILED" && finalStatus != "CANCELLED" {
 		return fmt.Errorf("unsupported terminal Control Turn status %q", finalStatus)
 	}
-	var controlTurnID, conversationID, ownerUserID string
+	var controlTurnID, conversationID, ownerUserID, currentStatus string
 	err := tx.QueryRow(ctx, `
 		SELECT run.source_control_turn_id::text,
 		       turn.conversation_id::text,
-		       turn.initiating_user_id::text
+		       turn.initiating_user_id::text,
+		       turn.status
 		FROM runtime_runs run
 		JOIN control_turns turn ON turn.id = run.source_control_turn_id
 		WHERE run.id = $1 AND run.project_id = $2
 		  AND run.source_type = 'MANUAL_CONSOLE'
 		FOR UPDATE OF turn
-	`, runtimeRunID, projectID).Scan(&controlTurnID, &conversationID, &ownerUserID)
+	`, runtimeRunID, projectID).Scan(&controlTurnID, &conversationID, &ownerUserID, &currentStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("load Manual Console Turn for finalization: %w", err)
+	}
+	// Runtime finalization may be retried after a worker crash or a lost
+	// transaction acknowledgement. A terminal Turn is authoritative: do not
+	// append another assistant message or duplicate its terminal event.
+	switch currentStatus {
+	case "COMPLETED", "FAILED", "CANCELLED":
+		return nil
 	}
 
 	planSummary, err := json.Marshal(map[string]any{
