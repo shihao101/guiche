@@ -509,7 +509,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 		}
 		planRequest, err := buildAgentPlanRequest(
 			taskContext, model, planRequestID, evidenceItems, knowledgeItems, memoryItems,
-			decisionRound, compactAgentToolResults(toolResults), skillGuidance,
+			decisionRound, toolResults, skillGuidance,
 		)
 		if err != nil {
 			_ = w.repository.ReleaseBudget(ctx, planReservation.CallID)
@@ -899,6 +899,8 @@ func (w *AgentTaskWorker) settleModelBudget(ctx context.Context, reservation mod
 	return w.repository.CommitBudget(ctx, reservation.TokenID, actual)
 }
 
+const maxAgentDelegationsPerDecisionRound = 8
+
 func agentDecisionRoundLimit(limits map[string]int64) int {
 	limit := limits["max_iterations"]
 	if limit <= 0 {
@@ -937,6 +939,21 @@ func agentToolCallFingerprint(call agentToolCall) (string, error) {
 	return hex.EncodeToString(digest[:]), nil
 }
 
+func compactAgentDelegationResults(results []agentToolResult) []agentToolResult {
+	const maxOutputBytes = 2048
+	compacted := make([]agentToolResult, 0)
+	for _, result := range results {
+		if result.CapabilityKey != "AGENT_DELEGATION" { continue }
+		item := result
+		if len(item.Output) > maxOutputBytes {
+			preview := string(item.Output[:maxOutputBytes])
+			encoded, err := json.Marshal(map[string]any{"truncated": true, "original_bytes": len(item.Output), "preview": preview})
+			if err == nil { item.Output = encoded }
+		}
+		compacted = append(compacted, item)
+	}
+	return compacted
+}
 func compactAgentToolResults(results []agentToolResult) []agentToolResult {
 	const maxResults = 12
 	const maxOutputBytes = 8192
@@ -974,7 +991,8 @@ func buildAgentPlanRequest(
 		"decision_round": decisionRound,
 		"decision_round_limit": agentDecisionRoundLimit(task.ExecutionLimits),
 		"post_delegation_review": decisionRound > agentDecisionRoundLimit(task.ExecutionLimits),
-		"prior_tool_results": priorToolResults,
+		"prior_tool_results": compactAgentToolResults(priorToolResults),
+		"delegation_outcomes": compactAgentDelegationResults(priorToolResults),
 		"agent_profile": task.AgentProfileSnapshot,
 		"allowed_capabilities": task.AgentAllowedCapabilities,
 		"available_agent_roles": task.AvailableAgentRoles,
@@ -1189,6 +1207,9 @@ func decodeStrictJSON(raw string, destination any, limit int) error {
 }
 
 func validateAgentPlan(task AgentTaskContext, evidenceItems []evidence.Record, plan agentPlan) error {
+	if len(plan.DelegationRequests) > maxAgentDelegationsPerDecisionRound {
+		return fmt.Errorf("%w: one decision round may request at most %d specialist delegations", ErrAgentCollaborationInvalid, maxAgentDelegationsPerDecisionRound)
+	}
 	allowedEvidence := make(map[string]struct{}, len(evidenceItems))
 	for _, item := range evidenceItems {
 		allowedEvidence[item.ID] = struct{}{}
