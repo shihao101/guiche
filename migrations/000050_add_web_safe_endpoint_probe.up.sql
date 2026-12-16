@@ -31,7 +31,7 @@ INSERT INTO capabilities (
 )
 VALUES (
     gen_random_uuid(),'web.safe_endpoint_probe','Web Safe Endpoint Probe',
-    'One unauthenticated HTTPS GET, HEAD or OPTIONS selected by the AI to one exact WEB_ENDPOINT included in the immutable Task target set and active authorization scope. No credentials, query, body, redirects, crawling or state-changing methods.',
+    'One unauthenticated HTTPS GET, HEAD or OPTIONS selected by the AI to one exact WEB_ENDPOINT or URL reference included in the immutable Task target set and active authorization scope. No credentials, query, body, redirects, crawling or state-changing methods.',
     '1.0.0',
     '{"type":"object","additionalProperties":false,"properties":{"method":{"type":"string","enum":["GET","HEAD","OPTIONS"],"default":"GET"},"origin":{"type":"string"},"access_control_request_method":{"type":"string","enum":["GET","HEAD","POST","PUT","PATCH","DELETE"]},"access_control_request_headers":{"type":"string"}}}'::jsonb,
     '{"type":"object","required":["status","target_ref","request","response","web_security_review","limitations"]}'::jsonb,
