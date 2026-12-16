@@ -949,42 +949,54 @@ func agentToolCallFingerprint(call agentToolCall) (string, error) {
 	return hex.EncodeToString(digest[:]), nil
 }
 
-func compactAgentDelegationResults(results []agentToolResult) []agentToolResult {
-	const maxOutputBytes = 2048
+func compactAgentDelegationResults(results []agentToolResult, limits map[string]int64) []agentToolResult {
+	maxResults, maxOutputBytes := agentContextCompactionLimits(limits)
 	compacted := make([]agentToolResult, 0)
 	for _, result := range results {
 		if result.CapabilityKey != "AGENT_DELEGATION" { continue }
 		item := result
-		if len(item.Output) > maxOutputBytes {
+		if maxOutputBytes > 0 && len(item.Output) > maxOutputBytes {
 			preview := string(item.Output[:maxOutputBytes])
 			encoded, err := json.Marshal(map[string]any{"truncated": true, "original_bytes": len(item.Output), "preview": preview})
 			if err == nil { item.Output = encoded }
 		}
 		compacted = append(compacted, item)
 	}
+	if maxResults > 0 && len(compacted) > maxResults {
+		compacted = compacted[len(compacted)-maxResults:]
+	}
 	return compacted
 }
-func compactAgentToolResults(results []agentToolResult) []agentToolResult {
-	const maxResults = 12
-	const maxOutputBytes = 8192
-	if len(results) > maxResults {
+
+func compactAgentToolResults(results []agentToolResult, limits map[string]int64) []agentToolResult {
+	maxResults, maxOutputBytes := agentContextCompactionLimits(limits)
+	if maxResults > 0 && len(results) > maxResults {
 		results = results[len(results)-maxResults:]
 	}
 	compacted := make([]agentToolResult, len(results))
 	copy(compacted, results)
+	if maxOutputBytes <= 0 { return compacted }
 	for i := range compacted {
-		if len(compacted[i].Output) <= maxOutputBytes {
-			continue
-		}
+		if len(compacted[i].Output) <= maxOutputBytes { continue }
 		preview := string(compacted[i].Output[:maxOutputBytes])
 		encoded, err := json.Marshal(map[string]any{
 			"truncated": true, "original_bytes": len(compacted[i].Output), "preview": preview,
 		})
-		if err == nil {
-			compacted[i].Output = encoded
-		}
+		if err == nil { compacted[i].Output = encoded }
 	}
 	return compacted
+}
+
+// Agent prompt context compaction follows the configured Task budgets. A zero
+// or absent value means no compaction limit is imposed by this helper.
+func agentContextCompactionLimits(limits map[string]int64) (maxResults, maxOutputBytes int) {
+	if value := limits["max_tool_calls"]; value > 0 {
+		maxResults = int(value)
+	}
+	if value := limits["max_output_bytes"]; value > 0 {
+		maxOutputBytes = int(value)
+	}
+	return maxResults, maxOutputBytes
 }
 
 
@@ -1038,8 +1050,8 @@ func buildAgentPlanRequest(
 		"decision_round": decisionRound,
 		"decision_round_limit": agentDecisionRoundLimit(task.ExecutionLimits),
 		"post_delegation_review": decisionRound > agentDecisionRoundLimit(task.ExecutionLimits),
-		"prior_tool_results": compactAgentToolResults(priorToolResults),
-		"delegation_outcomes": compactAgentDelegationResults(priorToolResults),
+		"prior_tool_results": compactAgentToolResults(priorToolResults, task.ExecutionLimits),
+		"delegation_outcomes": compactAgentDelegationResults(priorToolResults, task.ExecutionLimits),
 		"agent_profile": task.AgentProfileSnapshot,
 		"allowed_capabilities": task.AgentAllowedCapabilities,
 		"available_agent_roles": task.AvailableAgentRoles,
