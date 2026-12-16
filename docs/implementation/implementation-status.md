@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：6faf98191a6d3d6693358f2e0729e1585abb813d
-最近一次 Actions 状态：Run #2214 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
+最近一次状态记录前分支 HEAD：1303e590ccdd757f58c193f57cddd0d3dbd5f477
+最近一次 Actions 状态：Run #2244 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | P0 | 工程基线与 CI | IN_PROGRESS | 研发分支提交 `38c5a91` 的 Go、Python、Web、PostgreSQL 18 四个 CI Job 全部成功（Run #978） |
 | P1 | 服务生命周期与部署 | IN_PROGRESS | API、Worker、Executor、迁移入口及 systemd 单元存在；目标 Linux 安装、权限和故障恢复待实机验收 |
-| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 57 组版本化 Migration；Migration Runner 与 PostgreSQL 18 完整性测试需以最新 HEAD Actions 验证 |
+| P2 | PostgreSQL 18 | IN_PROGRESS | 当前研发分支包含 58 组版本化 Migration；Migration Runner 与 PostgreSQL 18 完整性测试需以最新 HEAD Actions 验证 |
 | P3 | 认证与访问控制 | PARTIAL | Argon2id、一次性图形 CAPTCHA、Session、CSRF 和数据库集成代码存在；浏览器 E2E 未完成 |
 | P4 | Workspace / Project / Engagement | PARTIAL | Repository、Service、API 和数据库生命周期基础已存在；完整 UI E2E 未完成 |
 | P5 | Authorization / Asset / Scope | PARTIAL | 用户确认授权、精确 Scope 和资产管理已接入；所有资产类型和所有工具入口的完整一致性回归仍需验收 |
@@ -404,3 +404,12 @@
 - 最新代码已推送；最新 HEAD 对应 Actions 尚待验证。未执行本地构建或测试。
 
 - 补充修复 Evidence 上下文读取：`AgentTaskWorker` 默认 `EvidenceLimit=0` 表示不限，但 Engagement Evidence Repository 原先使用 `LIMIT 0` 返回空列表；现改为 `LIMIT NULLIF(limit,0)`，与 Task Evidence、Knowledge、Memory 和 Agent Message 的零值语义一致。PostgreSQL Runtime 集成测试新增断言，零值会加载全部 Engagement Evidence。
+
+## 2026-12-16 追加：零值不限、Agent Profile 身份与 E2E 模型契约
+
+- 新增 Migration 000058，将历史 `AGENT_COUNT` / `CONCURRENCY` 计数器中的 `MaxInt64` 无限哨兵归一化为 `0`；Runtime 新计数器也以零值初始化，并在 `max_amount=0` 时按不限处理。集成测试验证未配置的 Agent 数量与并发上限均为零。
+- 资源预算进一步收敛为 Operator-only：基础 Profile 默认值和模型自行提议的正数不再创建资源上限；只有显式正数 Operator 配置才生效。委派子 Agent 继承父 Task 的完整剩余额度，父级未配置则子级保持零/不限。测试覆盖模型提议不能缩小或制造预算上限。
+- 修正 Agent 决策上下文：`decision_round_limit=0` 表示不限，不再错误地把第一轮标记为 `post_delegation_review`；Agent Decision 与 Evidence Analyst 请求均显式携带实际 `agent_profile_name`，避免静态子 Agent 被误识别为父 Agent。
+- 更新 Ollama E2E Mock：兼容只有一个消息的合法请求，并按结构化 Agent Profile / 请求字段识别 Planner、Agent Decision 与 Evidence Analyst；允许零起始决策轮次。
+- Model Gateway Provider HTTP 错误现在包含经过脱敏和长度限制的响应摘要，便于定位模型供应商错误而不直接暴露常见凭据。
+- 当前 HEAD 的 Go、Web E2E 与 PostgreSQL 18 验证仍以最新 Actions 结果为准；未执行本地构建或测试。
