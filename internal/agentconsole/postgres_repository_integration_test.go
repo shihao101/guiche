@@ -270,8 +270,8 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO agent_runs (
 			id, project_id, engagement_id, task_id, agent_profile_id,
-			parent_agent_run_id, status, runtime_run_id
-		) VALUES ($1, $2, $3, $4, $5, $6, 'TIMED_OUT', $7)
+			parent_agent_run_id, status, runtime_run_id, created_at, completed_at
+		) VALUES ($1, $2, $3, $4, $5, $6, 'TIMED_OUT', $7, NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute')
 	`, previousAgentRunID, createdProject.ID, readyEngagement.ID, childTaskID,
 		agentProfileID, parentAgentRunID, created.RuntimeRunID); err != nil {
 		t.Fatalf("create synthetic previous Agent attempt: %v", err)
