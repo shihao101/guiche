@@ -38,7 +38,8 @@ func NewPostgresRepository(pool *pgxpool.Pool, configuredDefaults ...map[string]
 	defaults := map[string]int64{
 		"max_duration_seconds": 900, "max_iterations": 4, "max_tool_calls": 12,
 		"max_model_calls": 8, "max_retries": 2, "max_concurrency": 1,
-		"max_output_bytes": 8 << 20,
+		"max_output_bytes": 8 << 20, "max_cpu_millis": 120000,
+		"max_memory_bytes": 536870912, "max_disk_bytes": 104857600,
 	}
 	if len(configuredDefaults) > 0 {
 		for key, value := range configuredDefaults[0] { defaults[key] = value }
