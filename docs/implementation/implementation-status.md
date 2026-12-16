@@ -508,3 +508,11 @@
 - Finding Candidate 与 Finding Judge 的 Evidence ID 在持久化前统一去除首尾空白，并拒绝空值和规范化后的重复 ID；证据校验、判断引用和关系表写入使用同一规范 ID。
 - 增加 Evidence 引用规范化单元测试，覆盖空白、重复和空列表。
 - 已对 PostgreSQL upsert 的状态迁移 CASE、证据 ID 规范化顺序及关系写入引用进行静态检查；未执行本地构建或测试。GitHub Actions 尚未完成。
+
+
+## 2026-12-16 Agent 委派恢复结果归并修复
+
+- 父 Agent Checkpoint 中若已存在某个委派的旧结果，恢复流程现在会以数据库最新委派状态原位替换旧快照，而不是因 Delegation ID 重复而跳过更新。
+- 覆盖失败/运行中结果转为完成、失败结果携带最新部分 Evidence、Evidence 引用去重，以及相同终态重复回放保持幂等。
+- 该修复避免子 Agent 恢复成功后，父 Agent 仍基于陈旧失败结果进行证据分析和动态重规划。
+- 本次仅进行 GitHub 源码静态检查；未执行本地构建或测试，最新提交的 GitHub Actions 结果以实际运行状态为准。
