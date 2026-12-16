@@ -685,3 +685,12 @@
 - [x] 新增确定性排序/100 项边界和特殊字段名路径回归测试。
 - [x] 更新 API Safe Endpoint Probe Skill，向 API Specialist 解释路径格式和顶层字段采样规则。
 - [ ] 仅完成源码静态审查；本地构建/测试按要求未运行，等待下一次统一 GitHub Actions 四 Job 验证。
+
+
+## 2026-12-16 追加研发记录：AI Planner 可执行 Capability / Tool 清单
+
+- [x] 扩展 Planning Capability 描述，将当前活动 Tool key、Tool category 和活动 Tool version 与 Capability 一并提供给 AI Planner。
+- [x] Capability 与多个 Tool 映射时，按活动版本创建时间及 Tool key 确定性选择一个当前实现，避免 SQL DISTINCT 产生重复 Capability 或不稳定映射。
+- [x] Planner 指令明确：Capability 清单是可执行实现库存，不代表任意命令权限；应按 Task 域和目标选择能力，不混用无关领域能力。
+- [x] 新增纯逻辑测试，验证 Planner 模型上下文确实收到 Capability 对应 Tool 信息及领域选择指导。
+- [ ] 等待 PostgreSQL 18 / Go / Web / Python Actions 验证；本地构建和测试按要求未执行。
