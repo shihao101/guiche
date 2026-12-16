@@ -2,8 +2,8 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：5acad07a58272d079e469bd4525be51e787e66e9
-最近一次 Actions 状态：Run #2255 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
+最近一次状态记录前分支 HEAD：e00713b5f4e745f26d960286c61fd82cf343f7b0
+最近一次 Actions 状态：Run #2261 对应上述 HEAD，当前为 pending；Run #2259 的 PostgreSQL Job 曾因旧测试仍期待模型自设预算而失败，该断言已改为验证零值不限，等待最新 Run 复验。历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
 ## 阶段状态
@@ -415,3 +415,6 @@
 - 当前 HEAD 的 Go、Web E2E 与 PostgreSQL 18 验证仍以最新 Actions 结果为准；未执行本地构建或测试。
 
 - PostgreSQL Runtime 集成测试同步更新：无 Operator 配置的 Planner Task 必须保持 `max_tool_calls=0`、`max_model_calls=0`；显式配置父 Task 预算时，委派子 Task 继承完整剩余额度，不再采用模型自行提议的更小正数作为隐式上限。
+
+- 动态 Agent 集成断言已同步调整：Planner 模型提出的 `budget_defaults` 不再形成隐式上限；未配置 Operator 预算时，动态 Agent 的 ExecutionLimits 与 AgentBudget 均保持零/不限，同时保留 Profile、Skills、授权范围和恢复检查点。
+- E2E Mock 进一步覆盖工具调用被阻断后的动态处理：Agent 不会无限重复同一阻断调用，而是把阻断原因和已有 Evidence 交给父 Agent，允许父 Agent重新规划；测试日志记录 Profile、决策轮次、能力调用结果与 Evidence 引用。
