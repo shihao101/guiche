@@ -577,6 +577,7 @@ export interface ConsoleAgentDispatch {
   started_at?: string;
   completed_at?: string;
   parent_agent_execution_id?: string;
+  resumes_agent_execution_id?: string;
   delegation_id?: string;
   depth: number;
 }
