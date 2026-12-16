@@ -15,7 +15,7 @@ import "./agent-console.css";
 
 const activeTurnStatuses = new Set([
   "RECEIVED", "UNDERSTANDING", "PLANNING", "WAITING_FOR_APPROVAL",
-  "DISPATCHING", "RUNNING", "PAUSED",
+  "DISPATCHING", "RUNNING", "PAUSED", "CANCELLING",
 ]);
 
 function formatTime(value?: string): string {
@@ -33,7 +33,7 @@ function statusLabel(value: string): string {
     UNDERSTANDING: "理解指令", PLANNING: "规划中", WAITING_FOR_APPROVAL: "等待审批",
     DISPATCHING: "正在分派", RUNNING: "执行中", PAUSED: "已暂停",
     WAITING_FOR_USER: "等待你补充", COMPLETED: "已完成", FAILED: "失败",
-    CANCELLED: "已取消", QUEUED: "排队中", INITIALIZING: "初始化",
+    CANCELLED: "已取消", CANCELLING: "正在取消", QUEUED: "排队中", INITIALIZING: "初始化",
     SUCCEEDED: "成功", TIMED_OUT: "超时", CREATED: "已创建",
     PROPOSED: "已提出委派", ACCEPTED: "已接受委派", REJECTED: "委派已拒绝",
     BLOCKED: "受策略阻止",
@@ -80,6 +80,7 @@ export function AgentConsole() {
   const [conversationTitle, setConversationTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [connectionState, setConnectionState] = useState<"connecting" | "connected" | "reconnecting">("connecting");
@@ -257,6 +258,27 @@ export function AgentConsole() {
     }
   };
 
+  const cancelCurrentRun = async () => {
+    if (!selectedProject || !currentTurn?.runtime_run_id || cancelling || !isTurnActive) return;
+    setCancelling(true);
+    setError(null);
+    try {
+      const run = await api.cancelRuntimeRun(
+        selectedProject.id,
+        currentTurn.runtime_run_id,
+        "Operator requested cancellation from the AI Agent Console.",
+      );
+      setTurns((current) => current.map((item) => item.id === currentTurn.id
+        ? { ...item, status: run.status === "CANCELLED" ? "CANCELLED" : "CANCELLING", runtime_status: run.status }
+        : item));
+      await loadConversationData(conversationID);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "取消当前 Runtime 执行失败。");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -357,11 +379,23 @@ export function AgentConsole() {
               <strong>{selectedConversation?.title ?? "选择或新建一个对话"}</strong>
               <span>{selectedProject?.name ?? "未选择项目"} · {selectedEngagement?.name ?? "未选择测试活动"}</span>
             </div>
-            {currentTurn && (
-              <span className={"agent-console-turn-status " + (isTurnActive ? "active" : "terminal")}>
-                {statusLabel(currentTurn.status)}
-              </span>
-            )}
+            <div className="agent-console-turn-controls">
+              {currentTurn && (
+                <span className={"agent-console-turn-status " + (isTurnActive ? "active" : "terminal")}>
+                  {statusLabel(currentTurn.status)}
+                </span>
+              )}
+              {isTurnActive && currentTurn?.runtime_run_id && (
+                <button
+                  type="button"
+                  className="agent-console-cancel-button"
+                  onClick={() => void cancelCurrentRun()}
+                  disabled={cancelling}
+                >
+                  {cancelling ? "正在取消…" : "停止执行"}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="agent-console-messages">
