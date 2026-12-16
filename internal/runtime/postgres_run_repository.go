@@ -29,6 +29,7 @@ var (
 type PostgresRepository struct {
 	pool *pgxpool.Pool
 	defaultAgentBudget map[string]int64
+	defaultRunBudget map[string]int64
 }
 
 func NewPostgresRepository(pool *pgxpool.Pool, configuredDefaults ...map[string]int64) (*PostgresRepository, error) {
@@ -44,7 +45,11 @@ func NewPostgresRepository(pool *pgxpool.Pool, configuredDefaults ...map[string]
 	if len(configuredDefaults) > 0 {
 		for key, value := range configuredDefaults[0] { defaults[key] = value }
 	}
-	return &PostgresRepository{pool: pool, defaultAgentBudget: defaults}, nil
+	runDefaults := defaultRunBudgets()
+	if len(configuredDefaults) > 1 {
+		for key, value := range configuredDefaults[1] { runDefaults[key] = value }
+	}
+	return &PostgresRepository{pool: pool, defaultAgentBudget: defaults, defaultRunBudget: runDefaults}, nil
 }
 
 func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, input StartRunInput) (RuntimeRun, error) {
@@ -81,7 +86,7 @@ func (r *PostgresRepository) StartUserRun(ctx context.Context, userID string, in
 		return RuntimeRun{}, err
 	}
 
-	budgets := defaultRunBudgets()
+	budgets := mergeRunBudgets(defaultRunBudgets(), r.defaultRunBudget)
 	budgetPolicy, _ := json.Marshal(budgets)
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -251,6 +256,13 @@ func defaultRunBudgets() map[string]int64 {
 		"CONCURRENCY":           3,
 		"OUTPUT_BYTES":          52428800,
 	}
+}
+
+func mergeRunBudgets(defaults, configured map[string]int64) map[string]int64 {
+	merged := make(map[string]int64, len(defaults)+len(configured))
+	for key, value := range defaults { merged[key] = value }
+	for key, value := range configured { merged[key] = value }
+	return merged
 }
 
 const runtimeRunSelect = `
