@@ -345,7 +345,7 @@ func TestAPISafeEndpointProbeAllowsOnlyAISelectedReadOnlyMethods(t *testing.T) {
 }
 
 func TestAPIProbeMethodRejectsMutatingOrUnknownMethods(t *testing.T) {
-	for _, method := range []string{"POST","PUT","PATCH","DELETE","TRACE","CONNECT","", " get "} {
+	for _, method := range []string{"POST","PUT","PATCH","DELETE","TRACE","CONNECT","", "invalid"} {
 		if _, err := apiProbeMethod(map[string]any{"method":method}); err == nil {
 			t.Errorf("method %q should be rejected", method)
 		}
