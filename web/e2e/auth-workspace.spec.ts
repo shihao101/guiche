@@ -785,6 +785,26 @@ test("real PostgreSQL API enforces explicit project Skill binding from the brows
   await approvedMemoryCard.getByRole("button", { name: "查看版本历史" }).click();
   await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v1");
   await expect(approvedMemoryCard.locator(".skill-version-list")).toContainText("v2");
+  await approvedMemoryCard.getByLabel("有效期（留空表示长期有效）").fill("2027-01-01T10:00");
+  await approvedMemoryCard.getByLabel("有效期调整原因").fill("Set a reviewed retention boundary for this contextual memory.");
+  await approvedMemoryCard.getByRole("button", { name: "保存有效期" }).click();
+  await expect(page.getByRole("status")).toContainText("记忆有效期已更新");
+  let expirationState = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    const payload = await response.json() as { data?: { items?: Array<{ title: string; valid_until?: string | null }> } };
+    return payload.data?.items?.find(item => item.title === "E2E seeded project memory - approve")?.valid_until ?? null;
+  }, memoryProject!.id);
+  expect(expirationState).toBeTruthy();
+  await approvedMemoryCard.getByLabel("有效期（留空表示长期有效）").fill("");
+  await approvedMemoryCard.getByLabel("有效期调整原因").fill("Clear the retention boundary after review.");
+  await approvedMemoryCard.getByRole("button", { name: "保存有效期" }).click();
+  await expect(page.getByRole("status")).toContainText("记忆有效期已清除");
+  expirationState = await page.evaluate(async (projectID) => {
+    const response = await fetch("/api/v1/projects/" + encodeURIComponent(projectID) + "/memory", { credentials: "same-origin" });
+    const payload = await response.json() as { data?: { items?: Array<{ title: string; valid_until?: string | null }> } };
+    return payload.data?.items?.find(item => item.title === "E2E seeded project memory - approve")?.valid_until ?? null;
+  }, memoryProject!.id);
+  expect(expirationState).toBeNull();
   await approvedMemoryCard.getByLabel("记忆状态变更原因").fill("Archive after human review; retain the immutable decision history.");
   await approvedMemoryCard.getByRole("button", { name: "归档" }).click();
   await expect(page.getByRole("status")).toContainText("记忆已归档");
