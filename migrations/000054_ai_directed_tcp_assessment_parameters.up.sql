@@ -49,8 +49,7 @@ output_schema = '{
 }'::jsonb,
 max_duration_seconds = 0,
 max_output_bytes = 0,
-resource_profile = '{"cpu_millis":0,"memory_bytes":0,"pids_limit":0,"concurrency":0}'::jsonb,
-updated_at = NOW()
+resource_profile = '{"cpu_millis":0,"memory_bytes":0,"pids_limit":0,"concurrency":0}'::jsonb
 FROM tools tool
 WHERE version.tool_id = tool.id
   AND tool.tool_key = 'builtin.kali.nmap_tcp_fingerprint';
