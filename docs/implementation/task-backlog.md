@@ -816,3 +816,12 @@
 - [x] 父 Agent 取消时，完成初始委派树取消后重新读取权威树并执行有界补偿扫描，清理并发取消窗口中刚提交的嵌套委派；重复取消不再因根节点已 CANCELLED 而提前跳过后代清理。
 - [x] Planner 提示明确区分非阻塞消息协作与需要执行/返回结果的工作委派；后者必须走可等待、可归并的 delegation_requests。
 - [ ] 最新提交 `c7e553e` 后的 GitHub Actions 尚待完整验证。
+
+## 2026-12-16 追加研发记录：嵌套结果上下文与子 Agent Inbox 恢复
+
+- [x] 将 ParentDelegationID、ParentAgentRunID、ChildAgentRunID、ChildTaskID 和 AgentRole 一并写入结构化 prior_tool_results，让 Planner 能理解嵌套专家结果的真实层级。
+- [x] Planner 明确使用父子委派关系解释专家结果；消息用于非阻塞观察/进度/证据引用，要求其他 Agent 执行工作时必须使用可等待的 delegation。
+- [x] AGENT_INBOX_PENDING 对 child Agent Task 使用其自身 Retry Budget 有界重试；其他 child Agent 失败仍交由父 AI 动态重规划，避免无差别自动重试。
+- [x] 增加父取消后发现并清理晚提交嵌套委派的单元测试。
+- [x] GitHub Actions Run #1577（commit `1042ff4`）Go checks、Python protocol tests、PostgreSQL 18 migration/integrity tests、Web/真实 API Browser E2E 全部通过。
+- [ ] commit `2063187` 之后的新提交等待下一轮完整 Actions 验证。
