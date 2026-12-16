@@ -16,6 +16,33 @@ func TestExecutionBudgetFromProfileDoesNotInventResourceLimits(t *testing.T) {
 	}
 }
 
+
+func TestAgentDecisionAndToolLimitsAreUnlimitedWhenUnsetOrZero(t *testing.T) {
+	t.Parallel()
+	for _, limits := range []map[string]int64{
+		nil,
+		{"max_iterations": 0, "max_tool_calls": 0},
+	} {
+		if got := agentDecisionRoundLimit(limits); got != 0 {
+			t.Fatalf("decision-round limit = %d; want zero to represent unlimited", got)
+		}
+		if got := agentToolCallLimit(limits); got != 0 {
+			t.Fatalf("tool-call limit = %d; want zero to represent unlimited", got)
+		}
+	}
+}
+
+func TestAgentDecisionAndToolLimitsHonorConfiguredValues(t *testing.T) {
+	t.Parallel()
+	limits := map[string]int64{"max_iterations": 18, "max_model_calls": 30, "max_tool_calls": 45}
+	if got := agentDecisionRoundLimit(limits); got != 18 {
+		t.Fatalf("decision-round limit = %d; want configured 18", got)
+	}
+	if got := agentToolCallLimit(limits); got != 45 {
+		t.Fatalf("tool-call limit = %d; want configured 45", got)
+	}
+}
+
 func TestExecutionBudgetFromProfileAppliesConfiguredValues(t *testing.T) {
 	t.Parallel()
 	got := executionBudgetFromProfile(map[string]int64{
