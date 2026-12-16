@@ -410,8 +410,8 @@ func TestPostgres18ManualConsoleHumanTurnAndRuntimeOrigin(t *testing.T) {
 			break
 		}
 	}
-	if projectedStatus != "DISPATCHING" {
-		t.Fatalf("Runtime-backed Control Turn status=%q, want DISPATCHING while Runtime Run is QUEUED", projectedStatus)
+	if projectedStatus != "QUEUED" {
+		t.Fatalf("Runtime-backed Control Turn status=%q, want QUEUED while Runtime Run is QUEUED", projectedStatus)
 	}
 	if _, err := service.SendMessage(ctx, admin.User.ID, SendMessageInput{
 		ConversationID: conversation.ID,
