@@ -171,7 +171,7 @@ func TestBuildCommandAcceptsFullTCPPortSetAndRejectsCommandInjection(t *testing.
 	input.Ports = "all"
 	command, _, err := buildCommandWithOptions(input)
 	if err != nil { t.Fatalf("all TCP ports should be accepted: %v", err) }
-	if !reflect.DeepEqual(command[:7], []string{"nmap", "-n", "-Pn", "-sT", "-p", "-",}) {
+	if !reflect.DeepEqual(command[:6], []string{"nmap", "-n", "-Pn", "-sT", "-p", "-"}) {
 		t.Fatalf("unexpected all-ports command prefix: %#v", command)
 	}
 	for _, ports := range []string{"", "-p 80", "80;id", "80 && whoami", "0", "65536", "80-1", "80,,443", "80/udp", "80\n--script=default"} {
