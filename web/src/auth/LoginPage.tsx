@@ -25,6 +25,13 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       return "light";
     }
   });
+  useEffect(() => {
+    // Keep the document canvas and native controls on the same theme as the
+    // authenticated workspace, including the unauthenticated login route.
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
+
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
