@@ -47,7 +47,9 @@ func TestDelegationResultEvidenceIDsRejectsUnexpectedShape(t *testing.T) {
 
 
 type recordingAgentDelegationCanceller struct {
-	ids []string
+	ids       []string
+	lateItems []AgentDelegation
+	listCalls int
 }
 
 func (r *recordingAgentDelegationCanceller) CancelAgentDelegation(ctx context.Context, projectID, runtimeRunID, delegationID, reason string) error {
@@ -68,6 +70,10 @@ func (r *recordingAgentDelegationCanceller) ListAgentDelegationsForParent(ctx co
 	if projectID != "project" || runtimeRunID != "run" || parentAgentRunID != "parent-agent-run" {
 		return nil, ErrAgentCollaborationInvalid
 	}
+	r.listCalls++
+	if r.listCalls == 1 {
+		return r.lateItems, nil
+	}
 	return nil, nil
 }
 
@@ -82,6 +88,22 @@ func TestCancelDelegatedAgentsAfterParentCancellationUsesBoundedCleanup(t *testi
 	}
 }
 
+
+func TestCancelDelegatedAgentsAfterParentCancellationSweepsLateDescendants(t *testing.T) {
+	repository := &recordingAgentDelegationCanceller{
+		lateItems: []AgentDelegation{{ID: "late-child", ParentDelegationID: "root", Status: "RUNNING"}},
+	}
+	worker := &AgentTaskWorker{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	task := AgentTaskContext{AgentRunID: "parent-agent-run", Run: RuntimeRun{ProjectID: "project", ID: "run"}}
+	worker.cancelDelegatedAgentsAfterParentCancellation(repository, task, []string{"root"})
+	want := []string{"root", "late-child"}
+	if !reflect.DeepEqual(repository.ids, want) {
+		t.Fatalf("cancelled delegation IDs = %#v, want late descendant sweep %#v", repository.ids, want)
+	}
+	if repository.listCalls != 2 {
+		t.Fatalf("delegation tree resweep count = %d, want 2", repository.listCalls)
+	}
+}
 
 func TestAgentMessageIdempotencyKeyIncludesDelegationScope(t *testing.T) {
 	content := []byte(`{"finding":"same-observation"}`)
