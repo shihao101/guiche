@@ -660,3 +660,9 @@
 - PostgreSQL 18 集成回归同时覆盖两种反向状态不一致：active Runtime + stale terminal Turn 被阻止；terminal Runtime + stale active Turn 允许创建新的人工指令和 Runtime Run。
 
 - SSE 服务端的 `stream_error` 使用命名事件，前端此前只监听默认 `message`，会漏掉回放失败原因；现在显式监听并展示回放错误，同时保持 reconnecting 状态，清理时移除监听器。
+
+
+## Agent Console Runtime Run 关联查询索引
+
+- 新增 Migration 000065，为 `runtime_runs.source_control_turn_id` 建立部分索引，覆盖 Turn 状态投影、GetTurn/ListTurns 联表和新消息活动 Run 防重入检查。
+- 索引仅包含 Manual Console 来源关联记录，不改变普通 Runtime Run 数据模型；提供对应 down migration。
