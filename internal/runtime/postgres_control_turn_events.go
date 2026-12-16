@@ -34,12 +34,21 @@ func appendControlTurnEventInTx(
 	if err != nil {
 		return fmt.Errorf("lock Control Turn event stream: %w", err)
 	}
-	var sequence int64
+	var sequence, conversationSequence int64
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(sequence_no), 0) + 1
 		FROM control_turn_events WHERE command_turn_id = $1
 	`, controlTurnID).Scan(&sequence); err != nil {
 		return fmt.Errorf("allocate Control Turn event sequence: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, conversationID); err != nil {
+		return fmt.Errorf("lock Conversation event sequence: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(conversation_sequence_no), 0) + 1
+		FROM control_turn_events WHERE conversation_id = $1
+	`, conversationID).Scan(&conversationSequence); err != nil {
+		return fmt.Errorf("allocate Conversation event sequence: %w", err)
 	}
 	eventID, err := identity.NewUUID()
 	if err != nil {
@@ -52,9 +61,9 @@ func appendControlTurnEventInTx(
 	_, err = tx.Exec(ctx, `
 		INSERT INTO control_turn_events (
 			id, conversation_id, command_turn_id, event_type,
-			sequence_no, payload, occurred_at
-		) VALUES ($1, $2, $3, $4, $5, $6, NOW())
-	`, eventID, conversationID, controlTurnID, eventType, sequence, encoded)
+			sequence_no, conversation_sequence_no, payload, occurred_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+	`, eventID, conversationID, controlTurnID, eventType, sequence, conversationSequence, encoded)
 	if err != nil {
 		return fmt.Errorf("persist Control Turn event: %w", err)
 	}
