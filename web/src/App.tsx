@@ -53,7 +53,7 @@ function workspaceViewFor(page: string): ProjectWorkspaceView {
 
 function Dashboard() {
   const { user, logout } = useAuth();
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [activePage, setActivePage] = useState("工作台");

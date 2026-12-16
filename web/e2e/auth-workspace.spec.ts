@@ -382,7 +382,7 @@ test("Project Memory relationships require an explanation and retain removal his
   await page.getByLabel("图形验证码").fill("E2E2E");
   await page.getByRole("button", {name:/登录/}).click();
   await page.getByRole("button", {name:"记忆管理"}).click();
-  await expect(page.getByRole("heading",{name:"记忆管理"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"分层记忆管理"})).toBeVisible();
 
   await page.getByLabel("项目").selectOption(projectID);
   await page.getByRole("button",{name:/读取记忆/}).click();

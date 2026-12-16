@@ -12,43 +12,43 @@ body { min-height: 100vh; }
 button, textarea { font: inherit; }
 
 .app-shell {
-  --bg: #0c1018;
-  --panel: #111722;
-  --panel-soft: #151d2a;
-  --panel-raised: #182231;
-  --line: #242f40;
-  --line-strong: #334056;
-  --text: #eaf0f8;
-  --muted: #9aa8bc;
-  --faint: #65748a;
-  --accent: #b3d77b;
-  --accent-strong: #c7ee8a;
-  --accent-ink: #17210d;
-  --blue: #91b8ee;
-  --warning: #d7b36a;
+  --bg: #eef1f5;
+  --panel: #ffffff;
+  --panel-soft: #f7f8fa;
+  --panel-raised: #edf1f5;
+  --line: #dfe4ea;
+  --line-strong: #cbd3dd;
+  --text: #202b3a;
+  --muted: #657286;
+  --faint: #8793a3;
+  --accent: #315f91;
+  --accent-strong: #244d79;
+  --accent-ink: #ffffff;
+  --blue: #315f91;
+  --warning: #9a6a22;
   min-height: 100vh;
   display: grid;
   grid-template-columns: 248px minmax(480px, 1fr) 328px;
   color: var(--text);
   background: var(--bg);
-  transition: background .2s ease, color .2s ease;
+  transition: background .12s ease, color .12s ease;
 }
 
 .app-shell.theme-light {
-  --bg: #f3f5f8;
+  --bg: #eef1f5;
   --panel: #ffffff;
-  --panel-soft: #f7f9fc;
-  --panel-raised: #edf2f7;
-  --line: #e2e7ee;
-  --line-strong: #d2dae5;
-  --text: #172130;
-  --muted: #68768a;
-  --faint: #8d99aa;
-  --accent: #5e832c;
-  --accent-strong: #4c7420;
+  --panel-soft: #f7f8fa;
+  --panel-raised: #edf1f5;
+  --line: #dfe4ea;
+  --line-strong: #cbd3dd;
+  --text: #202b3a;
+  --muted: #657286;
+  --faint: #8793a3;
+  --accent: #315f91;
+  --accent-strong: #244d79;
   --accent-ink: #ffffff;
-  --blue: #4576b5;
-  --warning: #96702a;
+  --blue: #315f91;
+  --warning: #9a6a22;
 }
 
 .sidebar {
@@ -401,3 +401,46 @@ h2 { margin: 5px 0 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em;
 
 .runtime-run-budget-summary{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
 .runtime-run-budget-summary span{font-size:11px;line-height:1.5;color:var(--muted-text,#6b7280);border:1px solid var(--border-subtle,#d1d5db);border-radius:999px;padding:2px 7px}
+
+
+/* Enterprise visual baseline: restrained surfaces, consistent controls and readable focus. */
+.app-shell { letter-spacing: 0; }
+.app-shell .brand-mark { border-radius: 8px; box-shadow: none; }
+.app-shell .workspace-switcher,
+.app-shell .project-root-card,
+.app-shell .selected-project-panel,
+.app-shell .capability-card,
+.app-shell .skill-version-row,
+.app-shell .tool-version-row {
+  box-shadow: none;
+}
+.app-shell .primary-button,
+.app-shell .secondary-button,
+.app-shell button:not(.icon-button),
+.app-shell input,
+.app-shell select,
+.app-shell textarea {
+  font-family: inherit;
+}
+.app-shell .primary-button { border-radius: 6px; font-weight: 600; }
+.app-shell .secondary-button { border-radius: 6px; }
+.app-shell button:focus-visible,
+.app-shell a:focus-visible,
+.app-shell input:focus-visible,
+.app-shell select:focus-visible,
+.app-shell textarea:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.app-shell .nav-item-active { box-shadow: inset 2px 0 var(--accent); }
+.app-shell .eyebrow,
+.app-shell .nav-tag,
+.app-shell .project-root-state { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .app-shell *, .app-shell *::before, .app-shell *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
