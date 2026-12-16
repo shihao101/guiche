@@ -2,7 +2,7 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：2ea483cbbcbf155c0c4b93033410df3820f73446
+最近一次状态记录前分支 HEAD：6cf289b27f22d0d4ad3848a0fe8822a7d0a75d1b
 最近一次 Actions 状态：Run #2196 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
@@ -382,3 +382,14 @@
 - 新增 Run 取消 API 的 CSRF、成功响应与终态冲突测试，以及 PostgreSQL 18 queued Run 取消、审计持久化和重复取消测试。
 - PostgreSQL Runtime 集成测试的预算耗尽场景现在显式配置 Run 级上限，不再把未配置预算误当成隐式限额；配置值留在测试夹具，不进入生产默认预算。
 - 目标分支已推送。最新 HEAD 的 GitHub Actions Run 尚处于 pending；未执行本地构建或测试，不能标记 CI_VERIFIED。
+
+
+## 2026-12-16 Run-wide cancellation and CI fixture alignment
+
+- Run-wide cancellation现在要求 Run Owner 或 `assessment.execute` 权限；不把只读 `project.read` 用户提升为可中止测试任务的主体。授权检查与 Run 行锁在同一 PostgreSQL 事务内执行。
+- 取消操作会统一终止未完成 Task / Agent / Delegation / Agent Message，并进一步将运行中的 Tool Run 标记为 `CANCELLED`、将活动 LLM Invocation 标记为 `CANCELLED`、关闭未完成 Agent Execution Step、撤销待处理 Approval；同时释放 Run/Task Lease 和未结算 Runtime Budget Reservation。
+- 对整个 Run 取消时使用可空 UUID 过滤器，避免空 Task ID 被 PostgreSQL 误解析为 UUID；Task 失败触发的 Runtime 级取消仍排除已经终态失败的 Task。
+- Run 取消的前端工作台操作、CSRF API、`assessment.execute` 服务端校验、Activity 事件和系统审计已接通；PG18 集成测试覆盖排队 Run 和持有活动 Task/Agent Lease 的 Run。
+- 真实 API E2E 协作模拟器已将 Domain/Role 元数据归一化，不依赖 API 专家父 Agent 的固定 Profile 名称；仍要求实际 eligible Agent Role 列表包含独立 API Evidence Reviewer。
+- PostgreSQL 集成测试中 Message Delivery Retry Exhaustion 现在显式设置 `max_attempts=1`；Agent 执行主链路测试显式配置足够的 Task/Run 测试预算，生产环境默认预算保持不设上限。
+- 最新代码已推送；最新 HEAD 对应 Actions 尚待验证。未执行本地构建或测试，不得标记 CI_VERIFIED。
