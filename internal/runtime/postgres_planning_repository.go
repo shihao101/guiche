@@ -557,14 +557,9 @@ func (r *PostgresRepository) SavePlan(ctx context.Context, lease RunLease, propo
 			baseBudget = make(map[string]int64)
 		}
 		baseBudget = mergeAgentBudgetDefaults(baseBudget, r.defaultAgentBudget)
-		for key, requested := range profileProposal.BudgetDefaults {
-			if !isAgentBudgetKey(key) || requested < 0 {
-				return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent contains an unknown or negative resource budget", ErrPlanInvalid)
-			}
-			// Resource budgets are operator-configurable; a base profile's
-			// default is not a hard ceiling. Runtime and parent reservations
-			// enforce the effective limits independently.
-			baseBudget[key] = requested
+		baseBudget, err = applyDynamicAgentBudgetOverrides(baseBudget, r.defaultAgentBudget, profileProposal.BudgetDefaults)
+		if err != nil {
+			return PlanRevision{}, nil, fmt.Errorf("%w: dynamic Agent budget: %v", ErrPlanInvalid, err)
 		}
 		budgetJSON, err := json.Marshal(baseBudget)
 		if err != nil {
