@@ -41,6 +41,7 @@ func NewPostgresRepository(pool *pgxpool.Pool, configuredDefaults ...map[string]
 		"max_model_calls": 8, "max_retries": 2, "max_concurrency": 1,
 		"max_output_bytes": 8 << 20, "max_cpu_millis": 120000,
 		"max_memory_bytes": 536870912, "max_disk_bytes": 104857600,
+		"max_model_tokens_per_call": 12000, "max_plan_output_tokens": 4000, "max_analysis_output_tokens": 6000,
 	}
 	if len(configuredDefaults) > 0 {
 		for key, value := range configuredDefaults[0] { defaults[key] = value }
