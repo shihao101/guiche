@@ -217,7 +217,7 @@ export function RuntimeRunManager({ projectID, engagementID }: { projectID: stri
       </form>
       {error && <div className="runtime-run-error" role="alert">{error}</div>}
       {notice && <div className="runtime-run-notice" role="status">{notice}</div>}
-      <div className="runtime-run-list-heading"><strong>最近运行</strong><span>最多显示最近 100 项</span></div>
+      <div className="runtime-run-list-heading"><strong>最近运行</strong><span>按创建时间倒序显示项目内可见运行</span></div>
       {loading ? <div className="runtime-run-empty">正在加载运行记录…</div> : items.length === 0 ? (
         <div className="runtime-run-empty">当前项目还没有测试运行。提交上方人工指令后，运行状态和计划结果会显示在这里。</div>
       ) : (
