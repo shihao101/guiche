@@ -333,6 +333,7 @@ func TestValidateAgentPlanAcceptsBoundedDelegationAndRelatedMessages(t *testing.
 			ProposedBudget: map[string]int64{
 				"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,
 				"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096,
+				"max_cpu_millis":10000,"max_memory_bytes":16777216,"max_disk_bytes":8388608,
 			},
 			CompletionCriteria: []string{"Return evidence-linked observations."},
 		}},
@@ -365,7 +366,7 @@ func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
 		TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/openapi.json"},
 		DependencyTaskIDs:[]string{},ContextReferences:[]map[string]any{},
 		ExpectedOutput:map[string]any{"schema":"agent_result_v1"},
-		ProposedBudget:map[string]int64{"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096},
+		ProposedBudget:map[string]int64{"max_duration_seconds":60,"max_iterations":1,"max_tool_calls":1,"max_model_calls":1,"max_retries":0,"max_concurrency":1,"max_output_bytes":4096,"max_cpu_millis":10000,"max_memory_bytes":16777216,"max_disk_bytes":8388608},
 		CompletionCriteria:[]string{"Return evidence-linked observations."},
 	}
 	cloneValid := func() agentDelegationCall {
@@ -378,7 +379,7 @@ func TestValidateAgentPlanRejectsDelegationAndMessageEscalation(t *testing.T) {
 		{name:"unknown role",plan:agentPlan{DelegationRequests:[]agentDelegationCall{{ChildRole:"Unknown Specialist"}}}},
 		{name:"capability escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.RequiredCapabilities=[]string{"builtin.shell"}; return v }()}}},
 		{name:"target escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.TargetRefs=[]string{"DOMAIN:outside.example"}; return v }()}}},
-		{name:"budget escalation",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.ProposedBudget["max_tool_calls"]=13; return v }()}}},
+		{name:"negative budget",plan:agentPlan{DelegationRequests:[]agentDelegationCall{func() agentDelegationCall { v:=cloneValid(); v.ProposedBudget["max_tool_calls"]=-1; return v }()}}},
 		{name:"unrelated message recipient",plan:agentPlan{MessagesToSend:[]agentMessageCall{{ReceiverAgentRunID:"agent-unrelated",MessageType:AgentMessageProgressUpdate,ContentSchema:"agent_message_v1",Content:map[string]any{"summary":"claim"}}}}},
 	}
 	for _, tc := range cases {
