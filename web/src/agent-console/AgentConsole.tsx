@@ -46,6 +46,7 @@ function eventLabel(value: string): string {
   const labels: Record<string, string> = {
     HUMAN_MESSAGE_RECEIVED: "收到人工指令",
     RUNTIME_RUN_CREATED: "Runtime 已创建",
+    PLAN_REVISION_CREATED: "AI 已生成或更新执行计划",
     MANUAL_CONSOLE_RUN_CREATED: "人工指令进入规划",
     AGENT_DISPATCH_QUEUED: "Agent 已分派",
     AGENT_RUN_STARTED: "Agent 开始执行",
