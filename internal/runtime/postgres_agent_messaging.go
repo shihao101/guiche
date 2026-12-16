@@ -320,7 +320,7 @@ func (r *PostgresRepository) NackAgentMessage(ctx context.Context, projectID, ru
 		SET status=CASE WHEN max_attempts > 0 AND attempts >= max_attempts THEN 'FAILED' ELSE 'PROCESSING' END,
 		    lease_owner=NULL,
 		    lease_until=CASE WHEN max_attempts > 0 AND attempts >= max_attempts THEN NULL
-		      ELSE NOW() + make_interval(secs => LEAST(900, 5 * power(2, GREATEST(0, attempts-1)))::int) END,
+		      ELSE NOW() + make_interval(secs => LEAST(900, 5 * power(2, LEAST(8, GREATEST(0, attempts-1))))::int) END,
 		    last_error_code=$7,last_error_summary=$8
 		WHERE id=$1 AND project_id=$2 AND runtime_run_id=$3 AND receiver_agent_run_id=$4
 		  AND status='PROCESSING' AND lease_owner=$5 AND lease_generation=$6 AND lease_until > NOW()
