@@ -265,7 +265,7 @@ func TestAPIJSONShapeEnforcesDepthAndNodeBudgets(t *testing.T) {
 	}
 	wide := make(map[string]any, maxAPIJSONShapeNodes*2)
 	for i := 0; i < maxAPIJSONShapeNodes*2; i++ {
-		wide[fmt.Sprintf("key_%03d", i)] = "value"
+		wide[fmt.Sprintf("key_%03d", i)] = map[string]any{"a": 1, "b": 2, "c": 3, "d": 4}
 	}
 	body, err = json.Marshal(wide)
 	if err != nil {
