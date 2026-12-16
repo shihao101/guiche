@@ -330,9 +330,7 @@ func (s *Service) markToolRunStarted(ctx context.Context, id string) error {
 
 func (s *Service) markToolRunFailed(ctx context.Context, id string, duration time.Duration, cause error) error {
 	summary := cause.Error()
-	if len(summary) > 1000 {
-		summary = summary[:1000]
-	}
+	
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin Tool Run failure: %w", err)
