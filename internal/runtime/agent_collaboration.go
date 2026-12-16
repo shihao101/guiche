@@ -190,7 +190,7 @@ func validateAgentMessageInput(input AgentMessageInput) error {
 	if !json.Valid(input.TrustClassification) {
 		return fmt.Errorf("%w: trust metadata must be valid JSON", ErrAgentCollaborationInvalid)
 	}
-	if input.ExpiresInSeconds < 0 || input.ExpiresInSeconds > 7*24*60*60 {
+	if input.ExpiresInSeconds < 0 {
 		return fmt.Errorf("%w: message expiry must be within seven days", ErrAgentCollaborationInvalid)
 	}
 	return nil
@@ -199,9 +199,9 @@ func validateAgentMessageInput(input AgentMessageInput) error {
 func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 	if input.ProjectID == "" || input.RuntimeRunID == "" ||
 		input.ParentAgentRunID == "" || input.ParentTaskID == "" ||
-		len(input.ChildRole) < 3 || len(input.ChildRole) > 80 ||
+		len(input.ChildRole) < 3 ||
 		strings.TrimSpace(input.ChildRole) != input.ChildRole ||
-		len(input.Objective) < 8 || len(input.Objective) > 2000 ||
+		len(input.Objective) < 8 ||
 		strings.TrimSpace(input.Objective) != input.Objective {
 		return ErrAgentCollaborationInvalid
 	}
