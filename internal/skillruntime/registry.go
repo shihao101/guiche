@@ -372,15 +372,13 @@ func (r *Registry) RefreshManagedSkills(ctx context.Context) error {
 // current Task Domain/Capabilities. Resource contents remain lazy.
 func (r *Registry) ListProjectAgentResources(
 	ctx context.Context,
-	projectID string,
-	allowedNames []string,
-	domain string,
+	projectID, agentProfileID, domain string,
 	requiredCapabilities []string,
 ) ([]ResourceReference, error) {
 	if r == nil {
 		return nil, errors.New("Skill Registry is unavailable")
 	}
-	if r.pool == nil || len(allowedNames) == 0 || len(requiredCapabilities) == 0 {
+	if r.pool == nil || agentProfileID == "" || len(requiredCapabilities) == 0 {
 		return []ResourceReference{}, nil
 	}
 	if !projectIDPattern.MatchString(projectID) {
@@ -391,6 +389,9 @@ func (r *Registry) ListProjectAgentResources(
 		       file.resource_type, file.media_type, file.size_bytes, file.content_hash
 		FROM project_skill_bindings binding
 		JOIN skills skill ON skill.id=binding.skill_id
+		JOIN agent_profiles profile ON profile.id=$2
+		 AND profile.allowed_skills @> jsonb_build_array(skill.name)
+		 AND (profile.project_id IS NULL OR profile.project_id=$1)
 		JOIN skill_versions bound_version
 		  ON bound_version.id=binding.skill_version_id
 		 AND bound_version.skill_id=skill.id
@@ -403,10 +404,9 @@ func (r *Registry) ListProjectAgentResources(
 		  AND skill.source_type='USER_GLOBAL'
 		  AND skill.status='ACTIVE'
 		  AND upper(skill.domain) IN (upper($3),'GENERAL')
-		  AND skill.name=ANY($2::text[])
 		  AND bound_version.validator_status='VALID'
 		  AND current_version.validator_status='VALID'
-		  AND bound_version.manifest->>'capability'=ANY($4::text[])
+		  AND bound_version.manifest->>'capability'=ANY($5::text[])
 		ORDER BY skill.name,file.relative_path
 	\`, projectID, allowedNames, domain, requiredCapabilities)
 	if err != nil {
@@ -435,14 +435,14 @@ func (r *Registry) ListProjectAgentResources(
 // Domain/Capability. A resource cannot broaden the Agent's authority.
 func (r *Registry) ReadProjectAgentResource(
 	ctx context.Context,
-	projectID, skillName, relativePath, domain string,
-	allowedNames, requiredCapabilities []string,
+	projectID, agentProfileID, skillName, relativePath, domain string,
+	requiredCapabilities []string,
 ) (ResourceContent, error) {
 	if r == nil || r.pool == nil {
 		return ResourceContent{}, ErrSkillNotFound
 	}
-	if !projectIDPattern.MatchString(projectID) || skillName == "" ||
-		!containsString(allowedNames, skillName) || len(requiredCapabilities) == 0 {
+	if !projectIDPattern.MatchString(projectID) || agentProfileID == "" || skillName == "" ||
+		len(requiredCapabilities) == 0 {
 		return ResourceContent{}, ErrSkillInvalid
 	}
 	cleaned, err := cleanSkillArchivePath(relativePath, r.limits.MaxSkillPathDepth)
@@ -455,6 +455,9 @@ func (r *Registry) ReadProjectAgentResource(
 		       file.resource_type,file.media_type,file.size_bytes,file.content_hash,file.content
 		FROM project_skill_bindings binding
 		JOIN skills skill ON skill.id=binding.skill_id
+		JOIN agent_profiles profile ON profile.id=$2
+		 AND profile.allowed_skills @> jsonb_build_array(skill.name)
+		 AND (profile.project_id IS NULL OR profile.project_id=$1)
 		JOIN skill_versions bound_version
 		  ON bound_version.id=binding.skill_version_id
 		 AND bound_version.skill_id=skill.id
@@ -466,13 +469,13 @@ func (r *Registry) ReadProjectAgentResource(
 		  AND binding.enabled=TRUE
 		  AND skill.source_type='USER_GLOBAL'
 		  AND skill.status='ACTIVE'
-		  AND skill.name=$2
-		  AND upper(skill.domain) IN (upper($3),'GENERAL')
+		  AND skill.name=$3
+		  AND upper(skill.domain) IN (upper($4),'GENERAL')
 		  AND bound_version.validator_status='VALID'
 		  AND current_version.validator_status='VALID'
-		  AND bound_version.manifest->>'capability'=ANY($4::text[])
-		  AND file.relative_path=$5
-	\`, projectID, skillName, domain, requiredCapabilities, cleaned).Scan(
+		  AND bound_version.manifest->>'capability'=ANY($5::text[])
+		  AND file.relative_path=$6
+	\`, projectID, agentProfileID, skillName, domain, requiredCapabilities, cleaned).Scan(
 		&item.SkillName, &item.SkillVersion, &item.RelativePath,
 		&item.ResourceType, &item.MediaType, &item.SizeBytes, &item.ContentHash, &item.Content,
 	)
