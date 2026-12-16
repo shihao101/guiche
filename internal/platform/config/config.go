@@ -76,7 +76,8 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 			"TOTAL_RUNTIME_SECONDS": 14400, "MODEL_CALLS": 100, "MODEL_TOKENS": 200000,
 			"TOOL_CALLS": 80, "AGENT_COUNT": 12, "AGENT_DEPTH": 2,
 			"REPLAN_COUNT": 3, "RETRY_COUNT": 5, "CONCURRENCY": 3,
-			"OUTPUT_BYTES": 52428800,
+			"OUTPUT_BYTES": 52428800, "PLANNING_MODEL_TOKENS_PER_CALL": 16000,
+			"PLANNING_OUTPUT_TOKENS": 6000,
 		},
 	}
 
@@ -119,6 +120,8 @@ func LoadFromLookup(lookup lookupEnv) (Config, error) {
 		"RETRY_COUNT": "GQ_RUNTIME_MAX_RETRY_COUNT",
 		"CONCURRENCY": "GQ_RUNTIME_MAX_CONCURRENCY",
 		"OUTPUT_BYTES": "GQ_RUNTIME_MAX_OUTPUT_BYTES",
+		"PLANNING_MODEL_TOKENS_PER_CALL": "GQ_RUNTIME_PLANNING_MODEL_TOKENS_PER_CALL",
+		"PLANNING_OUTPUT_TOKENS": "GQ_RUNTIME_PLANNING_OUTPUT_TOKENS",
 	}
 	for key, envName := range runtimeBudgetSettings {
 		if raw, ok := lookup(envName); ok && strings.TrimSpace(raw) != "" {
