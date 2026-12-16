@@ -99,6 +99,39 @@ func TestPostgres18ManagedSkillImportReviewAndLifecycle(t *testing.T) {
 	if !resourceKinds["REFERENCE"] || !resourceKinds["SCRIPT"] {
 		t.Fatalf("ZIP resource types = %v; want REFERENCE and SCRIPT", resourceKinds)
 	}
+
+	// Verify progressive loading is project-, profile-, domain- and Capability-scoped.
+	var profileID string
+	var rawAllowed []byte
+	err = pool.QueryRow(ctx, `
+		SELECT id::text,allowed_skills
+		FROM agent_profiles
+		WHERE project_id IS NULL AND is_dynamic=FALSE AND domain='WEB'
+		  AND requested_capabilities @> '["web.passive_surface_review"]'::jsonb
+		ORDER BY name LIMIT 1
+	`).Scan(&profileID,&rawAllowed)
+	if err != nil { t.Fatalf("find Web Profile for lazy resource test: %v",err) }
+	var allowedSkills []string
+	if err:=json.Unmarshal(rawAllowed,&allowedSkills);err!=nil { t.Fatalf("decode Profile Skill allowlist: %v",err) }
+	if !containsTestSkillName(allowedSkills,archiveItem.Name) { allowedSkills=append(allowedSkills,archiveItem.Name) }
+	if err:=admin.SetEnabled(ctx,archiveItem.ID,true);err!=nil { t.Fatalf("enable ZIP Skill for explicit project binding: %v",err) }
+	if err:=admin.SetProjectBinding(ctx,projectID,archiveItem.ID,userID,true);err!=nil { t.Fatalf("bind ZIP Skill to E2E Project: %v",err) }
+	if err:=admin.SetAgentProfileSkills(ctx,profileID,allowedSkills);err!=nil { t.Fatalf("allow ZIP Skill on Web Agent Profile: %v",err) }
+
+	registry,err:=NewBuiltinRegistry()
+	if err!=nil { t.Fatalf("create Skill Registry for lazy resource test: %v",err) }
+	registry.pool=pool
+	lazyCatalog,err:=registry.ListProjectAgentResources(ctx,projectID,profileID,"WEB",[]string{"web.passive_surface_review"})
+	if err!=nil { t.Fatalf("list project-bound lazy Skill resource catalog: %v",err) }
+	if len(lazyCatalog)!=2 { t.Fatalf("lazy Skill resource catalog count=%d, want 2: %+v",len(lazyCatalog),lazyCatalog) }
+	loadedReference,err:=registry.ReadProjectAgentResource(ctx,projectID,profileID,archiveItem.Name,"references/authentication.md","WEB",[]string{"web.passive_surface_review"})
+	if err!=nil { t.Fatalf("read explicitly requested Skill reference: %v",err) }
+	if string(loadedReference.Content)!="Review authentication boundaries, session ownership and token lifecycle." || loadedReference.ResourceType!="REFERENCE" {
+		t.Fatalf("lazy Skill reference content/type mismatch: %+v",loadedReference)
+	}
+	if _,err:=registry.ReadProjectAgentResource(ctx,projectID,profileID,archiveItem.Name,"../scripts/inventory.py","WEB",[]string{"web.passive_surface_review"});!errors.Is(err,ErrSkillInvalid) {
+		t.Fatalf("path traversal read error=%v, want ErrSkillInvalid",err)
+	}
 	invalid:=[]byte("---\nname: invalid-skill\ndescription: invalid domain\ndomain: UNKNOWN\ncapability: web.passive_surface_review\nversion: 1.0.0\n---\n\ninvalid\n")
 	if _,err:=admin.Import(ctx,invalid);!errors.Is(err,ErrSkillInvalid){t.Fatalf("invalid Skill import error=%v, want ErrSkillInvalid",err)}
 }
