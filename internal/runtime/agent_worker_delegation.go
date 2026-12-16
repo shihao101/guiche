@@ -142,7 +142,9 @@ func (w *AgentTaskWorker) waitForAgentDelegations(
 }
 
 func (w *AgentTaskWorker) cancelDelegatedAgentsAfterParentCancellation(
-	repository agentDelegationRuntimeRepository,
+	repository interface {
+		CancelAgentDelegation(context.Context, string, string, string, string) error
+},
 	task AgentTaskContext,
 	delegationIDs []string,
 ) {
