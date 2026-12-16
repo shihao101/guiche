@@ -129,13 +129,30 @@ func TestValidateAgentDelegationProposalAllowsConfiguredBudgetsAboveLegacyCeilin
 
 func TestValidateAgentDelegationProposalDoesNotImposeFixedListCountBudgets(t *testing.T) {
 	proposal := validDelegationProposal()
-	for i := 0; i < 24; i++ {
-		proposal.RequiredCapabilities = append(proposal.RequiredCapabilities, fmt.Sprintf("capability.extension_%02d", i))
-		proposal.TargetRefs = append(proposal.TargetRefs, fmt.Sprintf("API_ENDPOINT:https://api-%02d.example.test/openapi.json", i))
-		proposal.CompletionCriteria = append(proposal.CompletionCriteria, fmt.Sprintf("Return evidence observation %02d.", i))
-		proposal.ContextReferences = append(proposal.ContextReferences, map[string]any{"type": "EVIDENCE", "id": fmt.Sprintf("evidence-%02d", i)})
+	for i := 0; i < 130; i++ {
+		proposal.RequiredCapabilities = append(proposal.RequiredCapabilities, fmt.Sprintf("capability.extension_%03d", i))
+	}
+	for i := 0; i < 520; i++ {
+		proposal.TargetRefs = append(proposal.TargetRefs, fmt.Sprintf("API_ENDPOINT:https://api-%03d.example.test/openapi.json", i))
+	}
+	for i := 0; i < 70; i++ {
+		proposal.DependencyTaskIDs = append(proposal.DependencyTaskIDs, fmt.Sprintf("dependency-%03d", i))
+	}
+	for i := 0; i < 250; i++ {
+		proposal.CompletionCriteria = append(proposal.CompletionCriteria, fmt.Sprintf("Return evidence observation %03d.", i))
+		proposal.ContextReferences = append(proposal.ContextReferences, map[string]any{"type": "EVIDENCE", "id": fmt.Sprintf("evidence-%03d", i)})
 	}
 	if err := validateAgentDelegationProposal(proposal); err != nil {
 		t.Fatalf("valid delegation proposal was rejected by a fixed list-count ceiling: %v", err)
+	}
+}
+
+func TestValidateAgentDelegationProposalAllowsZeroAsUnlimitedBudget(t *testing.T) {
+	proposal := validDelegationProposal()
+	for key := range proposal.ProposedBudget {
+		proposal.ProposedBudget[key] = 0
+	}
+	if err := validateAgentDelegationProposal(proposal); err != nil {
+		t.Fatalf("zero-valued unlimited Agent budgets were rejected: %v", err)
 	}
 }
