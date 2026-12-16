@@ -220,21 +220,8 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 	if err := validateUniqueValues(input.CompletionCriteria, 1, 0, 240); err != nil {
 		return fmt.Errorf("%w: completion criteria: %v", ErrAgentCollaborationInvalid, err)
 	}
-	requiredBudgetKeys := []string{"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls", "max_retries", "max_concurrency", "max_output_bytes",
-		"max_cpu_millis", "max_memory_bytes", "max_disk_bytes"}
-	if len(input.ProposedBudget) != len(requiredBudgetKeys) {
-		return ErrAgentCollaborationInvalid
-	}
-	for _, key := range requiredBudgetKeys {
-		if _, ok := input.ProposedBudget[key]; !ok { return ErrAgentCollaborationInvalid }
-	}
 	for key, value := range input.ProposedBudget {
-		_, supported := map[string]struct{}{
-			"max_duration_seconds": {}, "max_iterations": {}, "max_tool_calls": {},
-			"max_model_calls": {}, "max_retries": {}, "max_concurrency": {},
-			"max_output_bytes": {}, "max_cpu_millis": {}, "max_memory_bytes": {}, "max_disk_bytes": {},
-		}[key]
-		if !supported || value < 0 {
+		if !isAgentBudgetKey(key) || value < 0 {
 			return fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
 		}
 	}
@@ -242,6 +229,54 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 		return fmt.Errorf("%w: delegation proposal is not serializable", ErrAgentCollaborationInvalid)
 	}
 	return nil
+}
+
+var agentDelegationBudgetKeys = []string{
+	"max_duration_seconds", "max_iterations", "max_tool_calls", "max_model_calls",
+	"max_retries", "max_concurrency", "max_output_bytes", "max_cpu_millis",
+	"max_memory_bytes", "max_disk_bytes",
+}
+
+func isAgentBudgetKey(key string) bool {
+	for _, supported := range agentDelegationBudgetKeys {
+		if key == supported {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeAgentDelegationBudget preserves optional operator limits. A child
+// inherits the parent's remaining configured allowance; an unlimited parent
+// leaves the corresponding child field at zero (the runtime's unlimited value).
+func normalizeAgentDelegationBudget(requested, parentMaximum, remaining map[string]int64) (map[string]int64, error) {
+	normalized := make(map[string]int64, len(agentDelegationBudgetKeys))
+	for key, value := range requested {
+		if !isAgentBudgetKey(key) || value < 0 {
+			return nil, fmt.Errorf("%w: proposed budget %s must be a supported non-negative value", ErrAgentDelegationBudget, key)
+		}
+	}
+	for _, key := range agentDelegationBudgetKeys {
+		value := requested[key]
+		maximum := parentMaximum[key]
+		available := remaining[key]
+		if value <= 0 {
+			if maximum <= 0 {
+				normalized[key] = 0
+				continue
+			}
+			if available <= 0 {
+				return nil, fmt.Errorf("%w: parent Task has exhausted its %s budget", ErrAgentDelegationBudget, key)
+			}
+			normalized[key] = available
+			continue
+		}
+		if maximum > 0 && value > available {
+			return nil, fmt.Errorf("%w: %s requested=%d remaining=%d", ErrAgentDelegationBudget, key, value, available)
+		}
+		normalized[key] = value
+	}
+	return normalized, nil
 }
 
 func validateAgentCheckpointInput(input AgentCheckpointInput) (string, error) {
