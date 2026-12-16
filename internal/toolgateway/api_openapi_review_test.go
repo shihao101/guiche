@@ -56,3 +56,33 @@ func TestAPIOpenAPIDocumentReviewRejectsInvalidContractAndRedirects(t *testing.T
 	}
 	if factoryCalls != 0 { t.Fatalf("invalid requests invoked client factory %d times", factoryCalls) }
 }
+
+
+func TestAPIOpenAPIDocumentReviewDoesNotFollowRedirect(t *testing.T) {
+	calls := 0
+	handler := &APIOpenAPIDocumentReviewHandler{
+		clientFactory: func(string) (*http.Client, error) {
+			return &http.Client{Transport: apiProbeRoundTripper(func(request *http.Request) (*http.Response, error) {
+				calls++
+				headers := make(http.Header)
+				headers.Set("Location", "https://outside.example.test/openapi.json")
+				return &http.Response{StatusCode:http.StatusFound, Header:headers, Body:io.NopCloser(strings.NewReader("redirect")), Request:request}, nil
+			})}, nil
+		},
+	}
+	output, err := handler.Execute(context.Background(), Request{Domain:"API", CapabilityKey:"api.openapi_document_review", TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/openapi.json"}})
+	if err != nil { t.Fatalf("Execute: %v", err) }
+	if calls != 1 { t.Fatalf("redirect caused %d requests, want exactly one", calls) }
+	var result map[string]any
+	if err := json.Unmarshal(output, &result); err != nil { t.Fatal(err) }
+	if result["document_status"] != "HTTP_NON_SUCCESS" { t.Fatalf("unexpected redirect status: %#v", result) }
+}
+
+func TestSummarizeOpenAPIDocumentSupportsYAML(t *testing.T) {
+	document := []byte("openapi: 3.0.3\ninfo:\n  title: sample\n  version: '1'\npaths:\n  /health:\n    get:\n      responses:\n        '200':\n          description: ok\n")
+	summary, err := summarizeOpenAPIDocument(document)
+	if err != nil { t.Fatalf("summarize YAML: %v", err) }
+	if summary["format"] != "OPENAPI_3" || summary["operation_count"] != 1 {
+		t.Fatalf("unexpected YAML summary: %#v", summary)
+	}
+}
