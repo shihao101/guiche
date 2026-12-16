@@ -732,7 +732,7 @@ func (r *PostgresRepository) CompleteTask(ctx context.Context, lease TaskLease, 
 			SELECT child.id,parent.depth+1
 			FROM agent_delegations child
 			JOIN delegation_tree parent ON child.parent_delegation_id=parent.id
-			WHERE child.project_id=$1 AND child.runtime_run_id=$2 AND parent.depth<$4
+			WHERE child.project_id=$1 AND child.runtime_run_id=$2 AND ($4<=0 OR parent.depth<$4)
 		)
 		SELECT COUNT(*)
 		FROM agent_delegations delegation
