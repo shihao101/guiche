@@ -726,3 +726,12 @@
 - [x] 对已进入终态/不可再取消的委派抑制预期性 `ErrAgentMessageUnavailable` 错误日志噪音。
 - [x] 完成变更源码静态回读，确认恢复失败与实时等待失败均在 checkpoint 后阻止父 Task 完成；未执行本地构建或测试（按研发要求）。
 - [ ] 最新代码提交 `12c65f9` 的 GitHub Actions 正在运行；待本阶段代码收敛后统一核验 Go、Python、PostgreSQL 18 与 Web/真实 API Browser E2E 全部 Job。
+
+## 2026-12-16 追加研发记录：委派完成不变量与消息幂等契约
+
+- [x] 在 PostgreSQL Task 完成事务中增加最终一致性防线：沿 Agent Run 恢复 lineage 检查所有子委派，只有 COMPLETED/FAILED/BLOCKED/CANCELLED/REJECTED 等终态才允许父 Task 完成；仍有 PROPOSED/ACCEPTED/QUEUED/RUNNING 子委派时拒绝完成。
+- [x] 新增 `ErrAgentDelegationPending` 明确错误语义；PG18 Runtime 集成测试验证父 Agent 存在 ACCEPTED 子委派时 CompleteTask 被拒绝，且父 Task 状态保持 RUNNING。
+- [x] 修复默认 Agent 消息幂等键与数据库 same-payload 契约不一致的问题：幂等键覆盖发送方、接收方、delegation ID、消息类型、Schema、正文和 trust classification；不同委派或消息契约不会互相冲突。
+- [x] 新增消息幂等键稳定性、跨委派、跨 Schema 和跨 trust classification 回归用例。
+- [x] 静态回读新增 SQL、事务检查顺序、测试断言和消息幂等调用点；未执行本地构建或测试。
+- [ ] 当前最新代码提交 `166d6e5` 尚待 GitHub Actions 对 Go、Python、PostgreSQL 18、Web/真实 API Browser E2E 的完整验证；中间提交触发的旧 Workflow 被并发 push 取消，不代表失败。
