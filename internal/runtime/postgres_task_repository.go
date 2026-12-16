@@ -872,7 +872,7 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 	if err := verifyTaskLease(ctx, tx, lease, hash[:]); err != nil {
 		return err
 	}
-	if lease.TaskType != "AGENT_DELEGATION" && retryableTaskFailureCode(errorCode) {
+	if shouldRetryTaskFailure(lease.TaskType, errorCode) {
 		var attemptCount, maxRetries int
 		if err := tx.QueryRow(ctx, `
 			SELECT task.attempt_count, COALESCE(budget.max_retries, 0)
@@ -1050,6 +1050,16 @@ func (r *PostgresRepository) FailTask(ctx context.Context, lease TaskLease, erro
 		return fmt.Errorf("commit Agent Task failure: %w", err)
 	}
 	return nil
+}
+
+func shouldRetryTaskFailure(taskType, errorCode string) bool {
+	if !retryableTaskFailureCode(errorCode) {
+		return false
+	}
+	// Delegated Agents normally report failures to their parent for AI
+	// replanning; inbox races are different because the unprocessed message
+	// may contain an instruction required to continue the child Task.
+	return taskType != "AGENT_DELEGATION" || errorCode == "AGENT_INBOX_PENDING"
 }
 
 func retryableTaskFailureCode(code string) bool {
