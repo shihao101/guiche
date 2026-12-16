@@ -32,7 +32,7 @@ func (h *WebSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	if h == nil || request.Domain != "WEB" || request.CapabilityKey != "web.safe_endpoint_probe" || len(request.TargetRefs) != 1 {
 		return nil, ErrInvalidRequest
 	}
-	method, err := apiProbeMethod(request.Parameters)
+	method, origin, preflightMethod, preflightHeaders, err := webProbeRequestOptions(request.Parameters)
 	if err != nil { return nil, err }
 	target, err := webEndpointURL(request.TargetRefs[0])
 	if err != nil { return nil, err }
@@ -54,6 +54,9 @@ func (h *WebSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.1")
 	req.Header.Set("User-Agent", "Guiche-Security-Assessment/1.0")
 	req.Header.Set("Cache-Control", "no-cache")
+	if origin != "" { req.Header.Set("Origin", origin) }
+	if preflightMethod != "" { req.Header.Set("Access-Control-Request-Method", preflightMethod) }
+	if preflightHeaders != "" { req.Header.Set("Access-Control-Request-Headers", preflightHeaders) }
 	response, err := safeClient.Do(req)
 	if err != nil { return nil, fmt.Errorf("single Web endpoint request failed: %w", err) }
 	defer response.Body.Close()
@@ -86,6 +89,8 @@ func (h *WebSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 			"authentication_supplied": false, "cookies_supplied": false,
 			"query_parameters_supplied": false, "request_body_supplied": false,
 			"caller_supplied_headers": false,
+			"origin": origin, "access_control_request_method": preflightMethod,
+			"access_control_request_headers": preflightHeaders,
 		},
 		"response": map[string]any{
 			"status_code": response.StatusCode, "final_url": finalURL,
@@ -99,7 +104,7 @@ func (h *WebSafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		"web_security_review": inspectWebResponse(response),
 		"limitations": []string{
 			"Exactly one HTTPS GET, HEAD or OPTIONS request selected by the AI was sent to the exact WEB_ENDPOINT reference already included in the Task and active authorization scope.",
-			"No credentials, cookies, query parameters, request body, custom method, redirects, crawling, route discovery or state-changing requests were used.",
+			"No credentials, cookies, query parameters, request body, custom methods, redirects, crawling, route discovery or state-changing requests were used. Optional Origin and CORS preflight headers are sent only when explicitly selected by the AI.",
 			"Only response metadata, selected security headers, a bounded body hash, JSON key names and bounded JSON value-type structure are retained; raw response values are not returned.",
 			"This single endpoint observation is not a vulnerability verdict and does not establish authenticated behavior or coverage of other routes.",
 			"Current shared outbound transport permits public-routable HTTPS hosts only; private, loopback and link-local targets require a future scope-aware isolated executor.",
@@ -120,4 +125,74 @@ func webEndpointURL(reference string) (string, error) {
 		return "", errors.New("Web endpoint must be an exact HTTPS URL without credentials, query parameters or fragments")
 	}
 	return parsed.String(), nil
+}
+
+func webProbeRequestOptions(parameters map[string]any) (string, string, string, string, error) {
+	if len(parameters) == 0 { return http.MethodGet, "", "", "", nil }
+	for key := range parameters {
+		switch key {
+		case "method", "origin", "access_control_request_method", "access_control_request_headers":
+		default:
+			return "", "", "", "", ErrInvalidRequest
+		}
+	}
+	method := http.MethodGet
+	if value, ok := parameters["method"]; ok {
+		raw, valid := value.(string)
+		if !valid { return "", "", "", "", ErrInvalidRequest }
+		switch strings.ToUpper(strings.TrimSpace(raw)) {
+		case http.MethodGet: method = http.MethodGet
+		case http.MethodHead: method = http.MethodHead
+		case http.MethodOptions: method = http.MethodOptions
+		default: return "", "", "", "", ErrInvalidRequest
+		}
+	}
+	origin := ""
+	if value, ok := parameters["origin"]; ok {
+		raw, valid := value.(string)
+		if !valid { return "", "", "", "", ErrInvalidRequest }
+		origin, valid = normalizeWebProbeOrigin(raw)
+		if !valid { return "", "", "", "", ErrInvalidRequest }
+	}
+	preflightMethod := ""
+	if value, ok := parameters["access_control_request_method"]; ok {
+		raw, valid := value.(string)
+		if !valid || method != http.MethodOptions || origin == "" { return "", "", "", "", ErrInvalidRequest }
+		switch strings.ToUpper(strings.TrimSpace(raw)) {
+		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			preflightMethod = strings.ToUpper(strings.TrimSpace(raw))
+		default: return "", "", "", "", ErrInvalidRequest
+		}
+	}
+	preflightHeaders := ""
+	if value, ok := parameters["access_control_request_headers"]; ok {
+		raw, valid := value.(string)
+		if !valid || method != http.MethodOptions || origin == "" { return "", "", "", "", ErrInvalidRequest }
+		parts := strings.Split(raw, ",")
+		normalized := make([]string, 0, len(parts))
+		for _, part := range parts {
+			header := strings.TrimSpace(part)
+			if header == "" { return "", "", "", "", ErrInvalidRequest }
+			for _, char := range header {
+				if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '-') {
+					return "", "", "", "", ErrInvalidRequest
+				}
+			}
+			normalized = append(normalized, strings.ToLower(header))
+		}
+		preflightHeaders = strings.Join(normalized, ", ")
+	}
+	return method, origin, preflightMethod, preflightHeaders, nil
+}
+
+func normalizeWebProbeOrigin(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if strings.EqualFold(value, "null") { return "null", true }
+	parsed, err := url.Parse(value)
+	if err != nil || parsed == nil || (parsed.Scheme != "https" && parsed.Scheme != "http") ||
+		parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" ||
+		parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") || parsed.Opaque != "" {
+		return "", false
+	}
+	return parsed.Scheme + "://" + parsed.Host, true
 }
