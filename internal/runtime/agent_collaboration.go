@@ -237,7 +237,7 @@ func validateAgentDelegationProposal(input AgentDelegationProposal) error {
 	for key, value := range input.ProposedBudget {
 		maximum, supported := map[string]int64{
 			"max_duration_seconds": 900,
-			"max_iterations": 4,
+			"max_iterations": 12,
 			"max_tool_calls": 12,
 			"max_model_calls": 8,
 			"max_retries": 2,
