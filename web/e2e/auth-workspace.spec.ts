@@ -406,7 +406,7 @@ test("Project Memory relationships require an explanation and retain removal his
   await page.getByLabel("建立关联原因").fill("The newer token rotation note supersedes the earlier session note.");
   await page.getByRole("button",{name:"建立关联"}).click();
   await expect(page.getByRole("status")).toContainText("关联已建立");
-  await expect(page.getByText("SUPERSEDES")).toBeVisible();
+  await expect(page.getByText("SUPERSEDES · 有效", { exact: true })).toBeVisible();
   await page.getByLabel("移除原因").fill("The two notes were later shown to describe separate contexts.");
   await page.getByRole("button",{name:"移除关联"}).click();
   await expect(page.getByRole("status")).toContainText("关联已移除");
