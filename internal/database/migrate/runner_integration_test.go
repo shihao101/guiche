@@ -68,8 +68,30 @@ func TestPostgres18MigrationsAndIntegrity(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM guiche_schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read migration count: %v", err)
 	}
-	if count != 56 {
-		t.Fatalf("applied migrations = %d, want 56", count)
+	if count != 57 {
+		t.Fatalf("applied migrations = %d, want 57", count)
+	}
+
+	var builtInProfilesWithBudgetCeilings int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM agent_profiles profile
+		WHERE profile.project_id IS NULL AND profile.is_dynamic=FALSE
+		  AND EXISTS (
+			SELECT 1 FROM jsonb_each_text(COALESCE(profile.budget_defaults, '{}'::jsonb)) budget
+			WHERE budget.key IN (
+				'max_duration_seconds','max_iterations','max_tool_calls','max_model_calls',
+				'max_retries','max_concurrency','max_output_bytes','max_cpu_millis',
+				'max_memory_bytes','max_disk_bytes','max_model_tokens_per_call',
+				'max_plan_output_tokens','max_analysis_output_tokens'
+			)
+			AND budget.value::bigint <> 0
+		  )
+	`).Scan(&builtInProfilesWithBudgetCeilings); err != nil {
+		t.Fatalf("verify built-in Agent Profiles do not impose budget ceilings: %v", err)
+	}
+	if builtInProfilesWithBudgetCeilings != 0 {
+		t.Fatalf("built-in Agent Profiles with hidden resource ceilings=%d, want 0", builtInProfilesWithBudgetCeilings)
 	}
 
 	var pinnedBindingColumns int
