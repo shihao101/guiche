@@ -1368,9 +1368,9 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	// end-to-end Agent execution scenario unlimited at Run and Task scope.
 	if _, err := pool.Exec(ctx, `
 		UPDATE runtime_budget_counters SET max_amount=0,updated_at=NOW()
-		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type='CONCURRENCY'
+		WHERE runtime_run_id=$1 AND project_id=$2 AND resource_type IN ('CONCURRENCY','TOOL_CALLS')
 	`, run.ID, createdProject.ID); err != nil {
-		t.Fatalf("restore unlimited Runtime concurrency after peer assertion: %v", err)
+		t.Fatalf("restore unlimited Runtime concurrency and Tool-call budgets after peer assertion: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
 		UPDATE task_budgets
