@@ -179,7 +179,7 @@ func TestAPIOpenAPILiveReviewSkillIsBoundToItsCapability(t *testing.T) {
 		[]string{"api.openapi_document_review"},
 	)
 	if err != nil { t.Fatalf("LoadForAgent: %v", err) }
-	for _, phrase := range []string{"one HTTPS GET", "No redirects", "Documented paths", "not a vulnerability verdict"} {
+	for _, phrase := range []string{"unauthenticated HTTPS GET", "No redirects", "Documented paths", "not a vulnerability verdict"} {
 		if !strings.Contains(strings.ToLower(guidance), strings.ToLower(phrase)) {
 			t.Errorf("live OpenAPI Skill missing %q", phrase)
 		}
