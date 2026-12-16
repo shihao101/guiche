@@ -596,7 +596,7 @@
 
 ## 2026-12-16 Agent Console Runtime/Turn lifecycle reconciliation
 
-- Agent Console Turn 查询现在以关联 Runtime Run 的权威状态计算对外生命周期状态：QUEUED/INITIALIZING → DISPATCHING、WAITING_APPROVAL → WAITING_FOR_APPROVAL、WAITING_USER → WAITING_FOR_USER、PAUSED/CANCELLING 保持可见，SUCCEEDED/FAILED/BUDGET_EXHAUSTED/CANCELLED 映射为对应终态。
+- Agent Console Turn 查询现在以关联 Runtime Run 的权威状态计算对外生命周期状态：CREATED/QUEUED → QUEUED、INITIALIZING → DISPATCHING、WAITING_APPROVAL → WAITING_FOR_APPROVAL、WAITING_USER → WAITING_FOR_USER、PAUSED/CANCELLING 保持可见，SUCCEEDED/FAILED/BUDGET_EXHAUSTED/CANCELLED 映射为对应终态。
 - 该映射用于 ListTurns/GetTurn 的统一扫描路径，避免 Runtime 已暂停、等待审批/用户或已结束，而 Console 仍展示旧 Turn 状态。
 - 新消息活动 Turn 防重入检查除检查 Control Turn 状态外，也检查关联 Runtime Run 的全部非终态状态，避免 Runtime 活跃但 Control Turn 状态滞后时创建并行指令。
 - 新增状态映射单元测试，覆盖排队、初始化、规划、运行、等待审批、等待用户、暂停、取消中、成功、失败、预算耗尽、取消及未知状态回退。
