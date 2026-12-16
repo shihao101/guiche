@@ -2,7 +2,7 @@
 
 最后更新：2026-12-16
 当前研发分支：integration/v1.0-consolidated
-最近一次状态记录前分支 HEAD：6cf289b27f22d0d4ad3848a0fe8822a7d0a75d1b
+最近一次状态记录前分支 HEAD：f44bf4ce699ea18deb04105955aec91e4e554cc3
 最近一次 Actions 状态：Run #2196 对应上述 HEAD，当前为 pending；历史 Run #1540 的通过结果不代表当前分支 HEAD 已验证。后续以 GitHub 分支与 Actions 实时状态为准。
 当前结论：**V1.0 NOT READY。** CI 通过仅证明该提交对应自动化检查通过，不代表真实用户环境 Docker/Kali、六领域实战、真实模型、多主机故障恢复或生产部署已验收。
 
@@ -393,3 +393,12 @@
 - 真实 API E2E 协作模拟器已将 Domain/Role 元数据归一化，不依赖 API 专家父 Agent 的固定 Profile 名称；仍要求实际 eligible Agent Role 列表包含独立 API Evidence Reviewer。
 - PostgreSQL 集成测试中 Message Delivery Retry Exhaustion 现在显式设置 `max_attempts=1`；Agent 执行主链路测试显式配置足够的 Task/Run 测试预算，生产环境默认预算保持不设上限。
 - 最新代码已推送；最新 HEAD 对应 Actions 尚待验证。未执行本地构建或测试，不得标记 CI_VERIFIED。
+
+
+## 2026-12-16 Migration 000057：移除全部内置 Agent Profile 隐式预算
+
+- 审查发现 Migration 000056 的内置 Profile 名单遗漏了 `SUPERVISOR`、`PLANNER_SPECIALIST` 和后续新增的 `API_EVIDENCE_REVIEWER`，这些 Profile 仍可能把历史 `budget_defaults` 作为隐式 Task 上限。
+- 新增 Migration 000057：对所有全局、非动态的内置 Agent Profile 将全部规范预算键归零；Profile 只描述角色与能力，不再施加资源上限。实际预算只能来自 Operator/Runtime/Task 的显式配置，零值表示不限。
+- 新增 down migration，恢复 000056 后仍保留正数历史值的 Supervisor、Planner Specialist 与 API Evidence Reviewer 原始默认值；不回滚 000056 已清零的领域专家 Profile。
+- Migration Runner 预期数量更新为 57；PostgreSQL 18 Migration 集成测试新增断言，所有全局静态内置 Profile 的规范预算键均不得包含正数隐式上限。
+- 最新代码已推送；最新 HEAD 对应 Actions 尚待验证。未执行本地构建或测试。
