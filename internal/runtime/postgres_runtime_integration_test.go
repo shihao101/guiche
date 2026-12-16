@@ -940,8 +940,8 @@ func TestPostgres18RuntimeHumanStartLeasePlanAndBudgetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load Runtime execution snapshot with Agent messages: %v", err)
 	}
-	if len(messageSnapshot.Messages) != 2 {
-		t.Fatalf("Runtime execution snapshot message count=%d, want original parent-child and peer messages: %+v",len(messageSnapshot.Messages),messageSnapshot.Messages)
+	if len(messageSnapshot.Messages) != 3 {
+		t.Fatalf("Runtime execution snapshot message count=%d, want parent-child, peer-review and inbox-completion messages: %+v",len(messageSnapshot.Messages),messageSnapshot.Messages)
 	}
 	foundParentChildMessage:=false
 	for _, snapshotMessage:=range messageSnapshot.Messages {
