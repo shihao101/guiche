@@ -1893,6 +1893,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	cancelCandidate, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
 		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID,
 		Objective: "Integration test: cancel a queued Runtime Run and preserve audit history.",
+		IdempotencyKey: "runtime-integration-cancel-queued-001",
 	})
 	if err != nil {
 		t.Fatalf("start queued Runtime Run for cancellation test: %v", err)
@@ -1923,6 +1924,7 @@ secondCheckpoint, err := repository.SaveAgentCheckpoint(ctx, AgentCheckpointInpu
 	activeCancelCandidate, err := repository.StartUserRun(ctx, admin.User.ID, StartRunInput{
 		ProjectID: createdProject.ID, EngagementID: readyEngagement.ID,
 		Objective: "Integration test: cancel a Run with a live Task and Agent lease.",
+		IdempotencyKey: "runtime-integration-cancel-active-001",
 	})
 	if err != nil {
 		t.Fatalf("start active Runtime Run cancellation test: %v", err)
