@@ -594,6 +594,12 @@ func (r *PostgresRepository) CancelAgentDelegation(ctx context.Context, projectI
 		if errors.Is(err, pgx.ErrNoRows) { return ErrTaskNotFound }
 		return fmt.Errorf("lock Agent delegation for cancellation: %w", err)
 	}
+	if rootStatus == "CANCELLED" {
+		// The cancellation transaction updates the full descendant tree and
+		// publishes its events atomically. A replay after commit must not
+		// append a second cancellation event or rewrite terminal descendants.
+		return nil
+	}
 	if rootStatus == "COMPLETED" || rootStatus == "FAILED" || rootStatus == "BLOCKED" || rootStatus == "REJECTED" {
 		return ErrAgentMessageUnavailable
 	}
