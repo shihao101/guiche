@@ -161,10 +161,10 @@ func (r *PostgresRepository) SendAgentMessage(ctx context.Context, input AgentMe
 	}, nil
 }
 
-// ReceiveAgentMessages leases a bounded batch from one Agent Execution mailbox.
+// ReceiveAgentMessages leases a configurable batch from one Agent Execution mailbox; zero means unlimited.
 // Delivery is at-least-once; consumers must acknowledge only after durable handling.
 func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID, runtimeRunID, receiverAgentRunID, workerID string, limit int) ([]AgentMessage, error) {
-	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || workerID == "" || limit < 1 || limit > 50 {
+	if projectID == "" || runtimeRunID == "" || receiverAgentRunID == "" || workerID == "" || limit < 0 {
 		return nil, ErrAgentCollaborationInvalid
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -211,7 +211,7 @@ func (r *PostgresRepository) ReceiveAgentMessages(ctx context.Context, projectID
 		  AND expires_at > NOW() AND (max_attempts <= 0 OR attempts < max_attempts)
 		  AND (status='PENDING' OR (status='PROCESSING' AND lease_until <= NOW()))
 		ORDER BY created_at,id
-		LIMIT $4
+		LIMIT NULLIF($4, 0)
 		FOR UPDATE SKIP LOCKED
 	`, projectID, runtimeRunID, receiverAgentRunID, limit)
 	if err != nil {
