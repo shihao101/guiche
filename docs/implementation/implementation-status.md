@@ -564,3 +564,4 @@
 - Reusing one key with different instruction content returns a dedicated HTTP 409 conflict instead of silently accepting a different command.
 - Idempotent retries preserve the persisted Control Turn status rather than regressing an in-progress or terminal Turn to `PLANNING`. If the original Runtime start failed before a Run existed, the retry returns the durable failed Turn; a new key is required to create a new attempt.
 - Added PostgreSQL integration coverage for same-key/same-content replay, stable Message/Turn/Runtime Run identity, and same-key/different-content rejection. This coverage is committed but has not been executed locally, per the requested workflow.
+- The Web composer now retains the same idempotency key after a failed submission attempt when the conversation and instruction text are unchanged; changing either creates a fresh key. This makes the backend retry guarantee reachable from the actual UI instead of generating a new key on every click.
