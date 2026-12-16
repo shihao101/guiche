@@ -139,7 +139,7 @@ func TestAPISafeEndpointProbeReturnsRedirectWithoutFollowing(t *testing.T) {
 
 
 func TestAPISafeEndpointProbeBoundsResponseAndJSONKeyMetadata(t *testing.T) {
-	body := `{"` + strings.Repeat("K", 300) + `":"` + strings.Repeat("S", maxAPIProbeResponseBytes) + `"}`
+	body := `{"payload":"` + strings.Repeat("S", maxAPIProbeResponseBytes) + `"}`
 	handler := &APISafeEndpointProbeHandler{
 		clientFactory: func(_ string) (*http.Client, error) {
 			return &http.Client{Transport: apiProbeRoundTripper(func(request *http.Request) (*http.Response, error) {
@@ -163,14 +163,36 @@ func TestAPISafeEndpointProbeBoundsResponseAndJSONKeyMetadata(t *testing.T) {
 	if response["body_truncated"] != true || response["body_bytes"] != float64(maxAPIProbeResponseBytes) {
 		t.Fatalf("response body was not bounded: %#v", response)
 	}
+	if strings.Contains(string(output), strings.Repeat("S", 256)) {
+		t.Fatal("large response value leaked into metadata output")
+	}
+
+	longKey := strings.Repeat("K", 300)
+	smallHandler := &APISafeEndpointProbeHandler{
+		clientFactory: func(_ string) (*http.Client, error) {
+			return &http.Client{Transport: apiProbeRoundTripper(func(request *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header: make(http.Header),
+					Body: io.NopCloser(strings.NewReader(`{"`+longKey+`":"value"}`)),
+					Request: request,
+				}, nil
+			})}, nil
+		},
+	}
+	smallOutput, err := smallHandler.Execute(context.Background(), Request{
+		Domain: "API", CapabilityKey: "api.safe_endpoint_probe",
+		TargetRefs: []string{"API_ENDPOINT:https://api.example.test/v1/metadata"},
+	})
+	if err != nil { t.Fatalf("Execute small response: %v", err) }
+	if err := json.Unmarshal(smallOutput, &result); err != nil { t.Fatal(err) }
+	response = result["response"].(map[string]any)
 	keys := response["json_top_level_keys"].([]any)
 	if len(keys) != 1 || len(keys[0].(string)) > 128 {
 		t.Fatalf("JSON key metadata was not bounded: %#v", keys)
 	}
-	if strings.Contains(string(output), strings.Repeat("S", 256)) {
-		t.Fatal("large response value leaked into metadata output")
-	}
 }
+
 
 type apiProbeEvidenceReader struct{}
 
