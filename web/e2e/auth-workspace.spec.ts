@@ -329,6 +329,77 @@ test("Skill ZIP upload stores inert resources and exposes version inventory", as
   await expect(importedSkill).toContainText("仅存储 · 未执行");
 });
 
+test("Project Memory relationships require an explanation and retain removal history", async ({ page }) => {
+  await mockBackend(page);
+  const projectID = "30000000-0000-4000-8000-000000000001";
+  const relationshipRows: Array<Record<string, unknown>> = [];
+  await page.route("**/api/v1/projects/*/memory**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (request.method() === "GET" && path === "/api/v1/projects/" + projectID + "/memory") {
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({data:{
+        items:[
+          {id:"50000000-0000-4000-8000-000000000001",scope_type:"PROJECT",scope_id:projectID,project_id:projectID,memory_type:"AUTHENTICATION",title:"Session ownership",content:"Sessions belong to one user context.",source_type:"USER_INPUT",source_reference:"user note",confidence:0.9,trust_level:"T2",status:"ACTIVE",version:1,metadata:{},created_at:"2026-12-16T08:00:00Z",updated_at:"2026-12-16T08:00:00Z"},
+          {id:"50000000-0000-4000-8000-000000000002",scope_type:"PROJECT",scope_id:projectID,project_id:projectID,memory_type:"AUTHENTICATION",title:"Token rotation",content:"Tokens rotate after authentication changes.",source_type:"USER_INPUT",source_reference:"user note",confidence:0.8,trust_level:"T2",status:"ACTIVE",version:1,metadata:{},created_at:"2026-12-16T08:01:00Z",updated_at:"2026-12-16T08:01:00Z"}
+        ],
+        pending_candidates:[]
+      }})});
+      return;
+    }
+    const relationshipRead = path === "/api/v1/projects/" + projectID + "/memory/50000000-0000-4000-8000-000000000001/relationships";
+    const relationshipCreate = path === "/api/v1/projects/" + projectID + "/memory/50000000-0000-4000-8000-000000000001/relationships" && request.method() === "POST";
+    const statusUpdate = path === "/api/v1/projects/" + projectID + "/memory/relationships/60000000-0000-4000-8000-000000000001" && request.method() === "PATCH";
+    if (relationshipCreate) {
+      const body = request.postDataJSON() as Record<string,string>;
+      relationshipRows.push({
+        id:"60000000-0000-4000-8000-000000000001",project_id:projectID,
+        source_memory_id:"50000000-0000-4000-8000-000000000001",source_title:"Session ownership",
+        target_memory_id:body.target_memory_id,target_title:"Token rotation",
+        relationship_type:body.relationship_type,reason:body.reason,status:"ACTIVE",
+        created_by:"20000000-0000-4000-8000-000000000001",created_at:"2026-12-16T08:02:00Z",
+        updated_at:"2026-12-16T08:02:00Z"
+      });
+      await route.fulfill({status:201,contentType:"application/json",body:JSON.stringify({data:relationshipRows[0]})});
+      return;
+    }
+    if (statusUpdate) {
+      const body = request.postDataJSON() as Record<string,string>;
+      relationshipRows[0] = {...relationshipRows[0],status:body.status,change_reason:body.reason,updated_at:"2026-12-16T08:03:00Z"};
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({data:{relationship_id:"60000000-0000-4000-8000-000000000001",status:body.status}})});
+      return;
+    }
+    if (relationshipRead) {
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({data:{items:relationshipRows}})});
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto("/");
+  await page.getByLabel("用户名").fill("e2e-admin");
+  await page.getByLabel("密码").fill("correct-horse-battery");
+  await page.getByLabel("图形验证码").fill("E2E2E");
+  await page.getByRole("button", {name:/登录/}).click();
+  await page.getByRole("button", {name:"记忆管理"}).click();
+  await expect(page.getByRole("heading",{name:"记忆管理"})).toBeVisible();
+
+  await page.getByLabel("项目").selectOption(projectID);
+  await page.getByRole("button",{name:/读取记忆/}).click();
+  await expect(page.getByText("Session ownership")).toBeVisible();
+  await page.getByLabel("源记忆").selectOption("50000000-0000-4000-8000-000000000001");
+  await page.getByLabel("目标记忆").selectOption("50000000-0000-4000-8000-000000000002");
+  await page.getByLabel("关系类型").selectOption("SUPERSEDES");
+  await page.getByLabel("建立关联原因").fill("The newer token rotation note supersedes the earlier session note.");
+  await page.getByRole("button",{name:"建立关联"}).click();
+  await expect(page.getByRole("status")).toContainText("关联已建立");
+  await expect(page.getByText("SUPERSEDES")).toBeVisible();
+  await page.getByLabel("移除原因").fill("The two notes were later shown to describe separate contexts.");
+  await page.getByRole("button",{name:"移除关联"}).click();
+  await expect(page.getByRole("status")).toContainText("关联已移除");
+  await expect(page.getByText("已移除")).toBeVisible();
+});
+
 test("project Skill binding is an explicit project-scoped opt-in", async ({ page }) => {
   const backend = await mockBackend(page);
   await page.goto("/");
