@@ -492,7 +492,7 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 				taskContext.InboxMessages = inbox
 				leasedInboxMessages = append(leasedInboxMessages, inbox...)
 				stopMessageLeaseRenewal()
-				stopMessageLeaseRenewal = w.startAgentMessageLeaseRenewal(ctx, lease, taskContext, inbox)
+				stopMessageLeaseRenewal = w.startAgentMessageLeaseRenewal(ctx, lease, taskContext, leasedInboxMessages)
 			}
 		}
 		planRequestID, err := identity.NewUUID()
@@ -676,7 +676,8 @@ func (w *AgentTaskWorker) executeTask(ctx context.Context, lease TaskLease) erro
 			waitErr := w.waitForAgentDelegations(ctx, lease, taskContext, delegationIDs, &toolResults, &blocked)
 			if waitErr != nil {
 				w.nackAgentMessagesWithTimeout(lease, taskContext, taskContext.InboxMessages, "AGENT_DELEGATION_WAIT_FAILED", waitErr.Error())
-				leasedInboxMessages = nil
+				// Keep the claim in the deferred cleanup set in case this NACK
+				// also encounters a transient storage failure.
 				stopMessageLeaseRenewal()
 				stopMessageLeaseRenewal = func() {}
 				if ctx.Err() != nil {
