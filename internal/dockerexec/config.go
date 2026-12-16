@@ -77,13 +77,13 @@ func int64Env(key string, fallback int64) int64 {
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" { return fallback }
 	value, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil { return fallback }
+	if err != nil { return -1 }
 	return value
 }
 func durationEnv(key string, fallback time.Duration) time.Duration {
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" { return fallback }
 	value, err := time.ParseDuration(raw)
-	if err != nil { return fallback }
+	if err != nil { return -1 }
 	return value
 }
