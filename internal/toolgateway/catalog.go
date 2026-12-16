@@ -3,6 +3,7 @@ package toolgateway
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 type CapabilityCatalogItem struct {
@@ -18,6 +19,7 @@ type CapabilityCatalogItem struct {
 	ToolCategory string `json:"tool_category,omitempty"`
 	ToolVersion string `json:"tool_version,omitempty"`
 	HandlerAvailable bool `json:"handler_available"`
+	AgentGuidance string `json:"agent_guidance"`
 }
 
 // ListCapabilityCatalog returns the persisted capability-to-tool contract and
@@ -51,8 +53,38 @@ func (s *Service) ListCapabilityCatalog(ctx context.Context) ([]CapabilityCatalo
 			return nil,fmt.Errorf("scan capability catalog: %w",err)
 		}
 		if item.ToolKey!="" { _,item.HandlerAvailable=s.registry.Get(item.ToolKey) }
+		item.AgentGuidance = buildAgentGuidance(item)
 		items=append(items,item)
 	}
 	if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate capability catalog: %w",err)}
 	return items,nil
+}
+
+// buildAgentGuidance exposes the registered capability as decision support for
+// the LLM. It deliberately does not prescribe an assessment sequence: the AI
+// chooses whether and when to use a capability based on the target and evidence.
+func buildAgentGuidance(item CapabilityCatalogItem) string {
+	var parts []string
+	if description := strings.TrimSpace(item.Description); description != "" {
+		parts = append(parts, "Purpose: "+description)
+	}
+	if item.ToolKey != "" {
+		parts = append(parts, fmt.Sprintf("Implementation: %s (%s), version %s.", item.ToolName, item.ToolKey, item.ToolVersion))
+	} else {
+		parts = append(parts, "Implementation: no active tool version is mapped.")
+	}
+	parts = append(parts, fmt.Sprintf("Effect class: %s; risk class: %s.", item.EffectClass, item.RiskClass))
+	if !item.Enabled {
+		parts = append(parts, "Availability: capability is disabled; do not request execution.")
+	} else if item.ToolKey == "" {
+		parts = append(parts, "Availability: no active tool implementation is mapped; do not claim this capability was executed.")
+	} else if !item.HandlerAvailable {
+		parts = append(parts, "Availability: this API process has no executable handler registered; do not request execution on this worker.")
+	} else {
+		parts = append(parts, "Availability: executable handler is registered; normal authorization, policy, scope and budget checks still apply at execution time.")
+	}
+	parts = append(parts,
+		"Decision guidance: independently decide whether this capability is relevant to the current target and unanswered assessment questions. Do not follow a fixed scan sequence or invoke it merely because it is listed.",
+		"Before requesting execution, derive parameters from the current task, authorized target scope and available evidence. After execution, inspect the returned evidence and decide the next action; tool output alone is not a vulnerability verdict.")
+	return strings.Join(parts, " ")
 }
