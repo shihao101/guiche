@@ -231,7 +231,7 @@ func requireProjectPermission(ctx context.Context, tx pgx.Tx, userID, projectID,
 }
 
 const identitySelect = `
-	SELECT item.id::text, item.project_id::text, item.engagement_id::text,
+	SELECT item.id::text, item.project_id::text, COALESCE(item.engagement_id::text, ''),
 	       item.name, item.identity_type, COALESCE(item.username, ''),
 	       item.roles, item.metadata, item.secret_ciphertext IS NOT NULL,
 	       item.status, item.created_at, item.updated_at
@@ -242,7 +242,7 @@ const identitySelect = `
 func scanIdentity(row interface{ Scan(...any) error }) (Identity, error) {
 	var item Identity
 	var roles, metadata []byte
-	var engagementID *string
+	var engagementID string
 	err := row.Scan(
 		&item.ID, &item.ProjectID, &engagementID, &item.Name, &item.IdentityType,
 		&item.Username, &roles, &metadata, &item.SecretConfigured, &item.Status,
@@ -251,7 +251,9 @@ func scanIdentity(row interface{ Scan(...any) error }) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
-	item.EngagementID = engagementID
+	if engagementID != "" {
+		item.EngagementID = &engagementID
+	}
 	if err := json.Unmarshal(roles, &item.Roles); err != nil {
 		return Identity{}, fmt.Errorf("decode test identity roles: %w", err)
 	}
