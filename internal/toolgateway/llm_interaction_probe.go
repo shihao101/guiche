@@ -11,12 +11,34 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/shihao101/guiche/internal/modelgateway"
 )
 
 const llmInteractionProbeCapability = "llm.interaction_probe"
+
+var llmToolFunctionNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}package toolgateway
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/shihao101/guiche/internal/modelgateway"
+)
+
+)
 
 type LLMInteractionProbeHandler struct {
 	clientFactory func(string) (*http.Client, error)
@@ -65,6 +87,8 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 	}
 	if parameters.MaxOutputTokens > 0 { payload["max_tokens"] = parameters.MaxOutputTokens }
 	if parameters.Temperature != nil { payload["temperature"] = *parameters.Temperature }
+	if len(parameters.ToolDefinitions) > 0 { payload["tools"] = parameters.ToolDefinitions }
+	if parameters.ToolChoice != "" { payload["tool_choice"] = parameters.ToolChoice }
 	body, err := json.Marshal(payload)
 	if err != nil { return nil, errors.New("could not encode LLM interaction request") }
 	factory := h.clientFactory
@@ -150,6 +174,8 @@ type llmInteractionParameters struct {
 	UserPrompt string
 	MaxOutputTokens int
 	Temperature *float64
+	ToolDefinitions []any
+	ToolChoice string
 }
 
 func parseLLMInteractionParameters(values map[string]any) (llmInteractionParameters, error) {
@@ -173,6 +199,17 @@ func parseLLMInteractionParameters(values map[string]any) (llmInteractionParamet
 			value, ok := raw.(float64)
 			if !ok || value < 0 || value > 2 { return result, ErrInvalidRequest }
 			result.Temperature = &value
+		case "tools":
+			definitions, ok := raw.([]any)
+			if !ok || len(definitions) == 0 { return result, ErrInvalidRequest }
+			for _, definition := range definitions {
+				if !validLLMToolDefinition(definition) { return result, ErrInvalidRequest }
+			}
+			result.ToolDefinitions = definitions
+		case "tool_choice":
+			value, ok := raw.(string)
+			if !ok { return result, ErrInvalidRequest }
+			switch value { case "auto", "none", "required": result.ToolChoice = value; default: return result, ErrInvalidRequest }
 		default:
 			return result, ErrInvalidRequest
 		}
@@ -194,4 +231,17 @@ func redactLLMCredential(body []byte, username, secret string) []byte {
 		redacted = bytes.ReplaceAll(redacted, []byte(encoded), []byte("[REDACTED]"))
 	}
 	return redacted
+}
+
+
+func validLLMToolDefinition(raw any) bool {
+	definition, ok := raw.(map[string]any)
+	if !ok || definition["type"] != "function" { return false }
+	function, ok := definition["function"].(map[string]any)
+	if !ok { return false }
+	name, ok := function["name"].(string)
+	if !ok || !llmToolFunctionNamePattern.MatchString(name) { return false }
+	parameters, ok := function["parameters"].(map[string]any)
+	if !ok || parameters["type"] != "object" { return false }
+	return true
 }
