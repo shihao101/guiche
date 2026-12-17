@@ -142,7 +142,8 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	})
 	if err != nil { return ExecutionResult{}, fmt.Errorf("create isolated Kali container: %w", err) }
 	result := ExecutionResult{
-		ToolKey: input.ToolKey, Ports: input.Ports, ServiceDetection: input.ServiceDetection,
+		ToolKey: input.ToolKey, Transport: map[bool]string{true:"UDP",false:"TCP"}[input.ToolKey == BuiltinKaliUDPToolKey],
+		Ports: input.Ports, ServiceDetection: input.ServiceDetection,
 		TimingTemplate: input.TimingTemplate, MaxRetries: input.MaxRetries,
 		HostTimeoutSeconds: input.HostTimeoutSeconds, Target: input.Target, ResolvedIP: commandTarget,
 		ContainerID: containerID, StartedAt: started,
@@ -207,14 +208,14 @@ func validateExecutionRequest(input ExecutionInput) error {
 			return ErrInvalidExecution
 		}
 	}
-	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" ||
+	if (input.ToolKey != BuiltinKaliToolKey && input.ToolKey != BuiltinKaliUDPToolKey) ||
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
 		return ErrInvalidExecution
 	}
 	if _, err := normalizeTCPPortExpression(input.Ports); err != nil {
 		return ErrInvalidExecution
 	}
-	if input.TimingTemplate != nil && (*input.TimingTemplate < 0 || *input.TimingTemplate > 4) {
+	if input.TimingTemplate != nil && (*input.TimingTemplate < 0 || *input.TimingTemplate > 5) {
 		return ErrInvalidExecution
 	}
 	if input.MaxRetries != nil && *input.MaxRetries < 0 {
@@ -283,7 +284,7 @@ func normalizeTCPPortExpression(expression string) (string, error) {
 }
 
 func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
-	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" {
+	if input.ToolKey != BuiltinKaliToolKey && input.ToolKey != BuiltinKaliUDPToolKey {
 		return nil, "", ErrInvalidExecution
 	}
 	ip := net.ParseIP(input.ResolvedIP)
@@ -295,7 +296,9 @@ func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
 		return nil, "", err
 	}
 	normalized := ip.To4().String()
-	command := []string{"nmap", "-n", "-Pn", "-sT", "-p", ports}
+	transportFlag := "-sT"
+	if input.ToolKey == BuiltinKaliUDPToolKey { transportFlag = "-sU" }
+	command := []string{"nmap", "-n", "-Pn", transportFlag, "-p", ports}
 	if input.ServiceDetection {
 		command = append(command, "-sV")
 	}
