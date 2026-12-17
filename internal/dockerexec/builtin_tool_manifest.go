@@ -3,12 +3,12 @@ package dockerexec
 import (
 	"errors"
 	"strings"
-	"time"
 )
 
 const (
 	BuiltinKaliToolKey      = "builtin.kali.nmap_tcp_fingerprint"
-	BuiltinKaliToolVersion  = "1.0.0"
+	BuiltinKaliUDPToolKey  = "builtin.kali.nmap_udp_service_fingerprint"
+	BuiltinKaliToolVersion = "1.0.0"
 	BuiltinKaliImageDigest  = "sha256:c63d9f4a94a270281234ef736c05fe6eb01190d91ecb452fd6c28823c8168142"
 )
 
@@ -23,12 +23,10 @@ type ToolDeploymentPolicy struct {
 
 // BuiltinToolDeploymentPolicies is the immutable allowlist shared by API and Executor.
 func BuiltinToolDeploymentPolicies() []ToolDeploymentPolicy {
-	return []ToolDeploymentPolicy{{
-		ToolKey: BuiltinKaliToolKey,
-		Version: BuiltinKaliToolVersion,
-		ImageDigest: BuiltinKaliImageDigest,
-		SharedRuntimeImage: true,
-	}}
+	return []ToolDeploymentPolicy{
+		{ToolKey: BuiltinKaliToolKey, Version: BuiltinKaliToolVersion, ImageDigest: BuiltinKaliImageDigest, SharedRuntimeImage: true},
+		{ToolKey: BuiltinKaliUDPToolKey, Version: BuiltinKaliToolVersion, ImageDigest: BuiltinKaliImageDigest, SharedRuntimeImage: true},
+	}
 }
 
 // BuiltinToolManifests returns the reviewed, source-controlled Tool catalog.
@@ -40,17 +38,21 @@ func BuiltinToolManifests(kaliImageReference string) ([]ToolManifest, error) {
 		!strings.HasSuffix(imageReference, "@"+BuiltinKaliImageDigest) {
 		return nil, errors.New("GQ_KALI_IMAGE must reference the built-in Tool Version digest")
 	}
-	return []ToolManifest{{
-		ToolKey: BuiltinKaliToolKey,
+	manifest := ToolManifest{
 		Version: BuiltinKaliToolVersion,
 		ImageReference: imageReference,
 		ImageDigest: BuiltinKaliImageDigest,
 		SharedRuntimeImage: true,
 		HealthcheckCommand: []string{"nmap", "--version"},
-		HealthcheckTimeout: 20 * time.Second,
+		HealthcheckTimeout: 0,
 		MemoryBytes: 0,
 		NanoCPUs: 0,
 		PidsLimit: 0,
 		OutputLimit: 0,
-	}}, nil
+	}
+	tcp := manifest
+	tcp.ToolKey = BuiltinKaliToolKey
+	udp := manifest
+	udp.ToolKey = BuiltinKaliUDPToolKey
+	return []ToolManifest{tcp, udp}, nil
 }
