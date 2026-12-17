@@ -25,7 +25,11 @@ func NewPostgresRepository(pool *pgxpool.Pool) (*PostgresRepository, error) {
 func (r *PostgresRepository) List(ctx context.Context, projectID, engagementID string) ([]Identity, error) {
 	rows, err := r.pool.Query(ctx, identitySelect+`
 		WHERE item.project_id = $1
-		  AND ($2 = '' OR item.engagement_id IS NULL OR item.engagement_id = $2::uuid)
+		  AND (
+			NULLIF($2, '') IS NULL
+			OR item.engagement_id IS NULL
+			OR item.engagement_id = NULLIF($2, '')::uuid
+		)
 		  AND project.status = 'ACTIVE'
 		ORDER BY item.created_at DESC, item.id
 	`, projectID, engagementID)
@@ -262,12 +266,17 @@ func scanIdentity(row interface{ Scan(...any) error }) (Identity, error) {
 	if err := json.Unmarshal(roles, &item.Roles); err != nil {
 		return Identity{}, fmt.Errorf("decode test identity roles: %w", err)
 	}
-	var projected map[string]string
+	var projected map[string]json.RawMessage
 	if err := json.Unmarshal(metadata, &projected); err != nil {
 		return Identity{}, fmt.Errorf("decode test identity metadata: %w", err)
 	}
-	item.HTTPAuthScheme = projected["http_auth_scheme"]
-	item.TargetOrigin = projected["target_origin"]
-	item.Notes = projected["notes"]
+	decodeString := func(key string) string {
+		var value string
+		if err := json.Unmarshal(projected[key], &value); err != nil { return "" }
+		return value
+	}
+	item.HTTPAuthScheme = decodeString("http_auth_scheme")
+	item.TargetOrigin = decodeString("target_origin")
+	item.Notes = decodeString("notes")
 	return item, nil
 }
