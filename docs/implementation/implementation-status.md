@@ -776,3 +776,10 @@
 
 
 - Closed the runtime composition gap: the Agent Worker now constructs the same encrypted Test Identity vault and passes it into `NewBuiltinRegistryWithOptions`, so APP, Mini Program, Cloud API and LLM handlers can resolve credentials during actual Agent Tool execution, not only when the API process starts.
+
+
+## 2026-12-17 Optional LLM interaction Skill
+
+- Added `llm-authenticated-interaction-probe` as concise optional guidance for deciding when a synthetic authenticated model interaction or function-call simulation adds information. It explicitly avoids a fixed sequence and forbids using real user secrets or unrelated production data in prompts.
+- The Skill tells the Agent to inspect returned tool calls as model output only; the capability never executes them. LLM remains responsible for evidence correlation, follow-up planning and final vulnerability judgment.
+- Enabled the Skill on the LLM Security Specialist and advanced the migration sequence through 000071.
