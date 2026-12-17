@@ -89,7 +89,8 @@ func validExecutionInput() ExecutionInput {
 		EngagementID:     "33333333-3333-4333-8333-333333333333",
 		TaskID:           "44444444-4444-4444-8444-444444444444",
 		AgentRunID:       "55555555-5555-4555-8555-555555555555",
-		ToolKey:          "builtin.kali.nmap_tcp_fingerprint",
+		ToolKey:          BuiltinKaliToolKey,
+		CapabilityKey:    "web.tcp_service_fingerprint",
 		Ports:            "1-65535",
 		ServiceDetection: true,
 		Target:           "192.0.2.10",
@@ -242,6 +243,7 @@ func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 func TestBuildCommandUsesUDPTransportOnlyForRegisteredUDPTool(t *testing.T) {
 	input := validExecutionInput()
 	input.ToolKey = BuiltinKaliUDPToolKey
+	input.CapabilityKey = "web.udp_service_fingerprint"
 	input.Ports = "53,123,161"
 	input.ServiceDetection = true
 	command, target, err := buildCommandWithOptions(input)
