@@ -104,25 +104,23 @@ func (s *Service) Disable(ctx context.Context, userID, projectID, identityID str
 
 // ResolveHTTPAuth is an internal execution-only path. API handlers expose only
 // Identity metadata and never return plaintext credentials.
-func (s *Service) ResolveHTTPAuth(ctx context.Context, projectID, engagementID, identityID string) (HTTPAuthCredential, error) {
+func (s *Service) ResolveHTTPAuth(ctx context.Context, projectID, engagementID, identityID string) (scheme, username, secret, targetOrigin string, err error) {
 	if s == nil || s.repository == nil || strings.TrimSpace(projectID) == "" ||
 		strings.TrimSpace(identityID) == "" || strings.TrimSpace(engagementID) == "" {
-		return HTTPAuthCredential{}, ErrCredentialUnavailable
+		return "", "", "", "", ErrCredentialUnavailable
 	}
 	credential, err := s.repository.ResolveHTTPAuth(ctx, projectID, engagementID, identityID)
 	if err != nil {
-		return HTTPAuthCredential{}, err
+		return "", "", "", "", err
 	}
 	if credential.Scheme != "BASIC" && credential.Scheme != "BEARER" {
-		return HTTPAuthCredential{}, ErrCredentialUnavailable
+		return "", "", "", "", ErrCredentialUnavailable
 	}
 	plaintext, err := s.cipher.Decrypt("test-identity:"+identityID, credential.Ciphertext)
 	if err != nil {
-		return HTTPAuthCredential{}, ErrCredentialUnavailable
+		return "", "", "", "", ErrCredentialUnavailable
 	}
-	credential.Secret = plaintext
-	credential.Ciphertext = nil
-	return credential, nil
+	return credential.Scheme, credential.Username, plaintext, credential.TargetOrigin, nil
 }
 
 func normalizeTargetOrigin(value string) (string, error) {
