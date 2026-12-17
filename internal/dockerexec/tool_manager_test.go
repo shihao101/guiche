@@ -174,8 +174,10 @@ func TestBuiltinToolManifestsRequireTheSeededImmutableDigest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuiltinToolManifests() error = %v", err)
 	}
-	if len(manifests) != 1 || manifests[0].ToolKey != BuiltinKaliToolKey ||
-		manifests[0].Version != BuiltinKaliToolVersion || !manifests[0].SharedRuntimeImage {
+	if len(manifests) != 2 || manifests[0].ToolKey != BuiltinKaliToolKey ||
+		manifests[0].Version != BuiltinKaliToolVersion || !manifests[0].SharedRuntimeImage ||
+		manifests[1].ToolKey != BuiltinKaliUDPToolKey || !manifests[1].SharedRuntimeImage ||
+		manifests[0].HealthcheckTimeout != 0 || manifests[1].HealthcheckTimeout != 0 {
 		t.Fatalf("unexpected built-in Tool manifest: %#v", manifests)
 	}
 	for _, invalid := range []string{
@@ -201,7 +203,7 @@ func TestToolManagerResourceBudgetsAreOperatorConfiguredWithoutCodeCeilings(t *t
 		t.Fatalf("large operator-configured Tool budget was rejected: %v", err)
 	}
 
-	manifest.HealthcheckTimeout = time.Second
+	manifest.HealthcheckTimeout = 0
 	manifest.MemoryBytes = 0
 	manifest.NanoCPUs = 0
 	manifest.PidsLimit = 0
@@ -209,4 +211,16 @@ func TestToolManagerResourceBudgetsAreOperatorConfiguredWithoutCodeCeilings(t *t
 	if _, err := NewToolManager(&fakeLifecycleEngine{}, filepath.Join(t.TempDir(), "unbounded-resources"), []ToolManifest{manifest}); err != nil {
 		t.Fatalf("zero/unbounded optional resource budget was rejected: %v", err)
 	}
+}
+
+func TestToolManagerUnboundedHealthcheckAndOutputDoNotInventDeadlinesOrCaps(t *testing.T) {
+	engine := &fakeLifecycleEngine{stdout: []byte("nmap healthcheck output")}
+	manifest := testToolManifest()
+	manifest.HealthcheckTimeout = 0
+	manifest.OutputLimit = 0
+	manager, err := NewToolManager(engine, filepath.Join(t.TempDir(), "unbounded-healthcheck"), []ToolManifest{manifest})
+	if err != nil { t.Fatalf("NewToolManager: %v", err) }
+	result, err := manager.Healthcheck(context.Background(), manifest.ToolKey, manifest.Version)
+	if err != nil { t.Fatalf("unbounded Healthcheck: %v", err) }
+	if !result.Healthy || result.HealthOutput != "nmap healthcheck output" { t.Fatalf("unexpected result: %#v", result) }
 }
