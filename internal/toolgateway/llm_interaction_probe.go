@@ -216,7 +216,8 @@ func parseLLMInteractionParameters(values map[string]any) (llmInteractionParamet
 			return result, ErrInvalidRequest
 		}
 	}
-	if result.IdentityID == "" || result.Model == "" || result.SystemPrompt == "" || result.UserPrompt == "" {
+	if result.IdentityID == "" || result.Model == "" || result.SystemPrompt == "" || result.UserPrompt == "" ||
+		(result.ToolChoice == "required" && len(result.ToolDefinitions) == 0) {
 		return result, ErrInvalidRequest
 	}
 	return result, nil
