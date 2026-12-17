@@ -3,6 +3,9 @@ package toolgateway
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,6 +97,9 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 	defer response.Body.Close()
 	responseBody, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
 	if err != nil { return nil, errors.New("could not read LLM interaction response") }
+	responseHash := sha256.Sum256(responseBody)
+	responseHashHex := hex.EncodeToString(responseHash[:])
+	responseBody = redactLLMCredential(responseBody, username, secret)
 	var parsed any
 	parseStatus := "NON_JSON"
 	if json.Unmarshal(responseBody, &parsed) == nil { parseStatus = "JSON" }
@@ -116,6 +122,7 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 			"status_code":response.StatusCode,
 			"content_type":safeExcerpt(response.Header.Get("Content-Type"),256),
 			"body_bytes":len(responseBody),
+			"body_sha256":responseHashHex,
 			"body_truncated":truncated,
 			"body_format":parseStatus,
 			"body":json.RawMessage(nil),
@@ -174,4 +181,17 @@ func parseLLMInteractionParameters(values map[string]any) (llmInteractionParamet
 		return result, ErrInvalidRequest
 	}
 	return result, nil
+}
+
+
+func redactLLMCredential(body []byte, username, secret string) []byte {
+	redacted := append([]byte(nil), body...)
+	if secret != "" {
+		redacted = bytes.ReplaceAll(redacted, []byte(secret), []byte("[REDACTED]"))
+	}
+	if username != "" && secret != "" {
+		encoded := base64.StdEncoding.EncodeToString([]byte(username + ":" + secret))
+		redacted = bytes.ReplaceAll(redacted, []byte(encoded), []byte("[REDACTED]"))
+	}
+	return redacted
 }
