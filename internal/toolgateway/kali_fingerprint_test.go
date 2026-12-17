@@ -24,7 +24,8 @@ func (f *fakeKaliExecutor) Execute(_ context.Context, input dockerexec.Execution
 	}
 	now := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
 	return dockerexec.ExecutionResult{
-		ToolKey: kaliTCPFingerprintTool,
+		ToolKey: input.ToolKey,
+		Transport: map[bool]string{true:"UDP",false:"TCP"}[input.ToolKey == kaliUDPServiceFingerprintTool],
 		Target: input.Target,
 		ExitCode: 0,
 		Stdout: "<nmaprun />",
@@ -147,5 +148,30 @@ func TestKaliFingerprintRejectsExcludedAndUnsupportedScope(t *testing.T) {
 	}
 	if executor.calls != 0 {
 		t.Fatalf("executor must not be called for rejected scope, calls=%d", executor.calls)
+	}
+}
+
+func TestKaliUDPServiceFingerprintUsesItsOwnToolAndCapability(t *testing.T) {
+	executor:=&fakeKaliExecutor{}
+	handler,err:=NewKaliUDPServiceFingerprintHandler(executor)
+	if err!=nil { t.Fatalf("NewKaliUDPServiceFingerprintHandler: %v",err) }
+	request:=fingerprintRequest()
+	request.CapabilityKey=kaliUDPFingerprintCapability
+	request.Parameters=map[string]any{"ports":"53,123,161","service_detection":true,"timing_template":3}
+	raw,err:=handler.Execute(context.Background(),request)
+	if err!=nil { t.Fatalf("Execute: %v",err) }
+	if executor.calls!=1 || executor.input.ToolKey!=kaliUDPServiceFingerprintTool {
+		t.Fatalf("wrong UDP Tool dispatch: %#v",executor.input)
+	}
+	if executor.input.CapabilityKey!=kaliUDPFingerprintCapability {
+		t.Fatalf("executor capability=%q",executor.input.CapabilityKey)
+	}
+	if executor.input.Ports!="53,123,161" || !executor.input.ServiceDetection {
+		t.Fatalf("wrong UDP parameters: %#v",executor.input)
+	}
+	var output map[string]any
+	if err:=json.Unmarshal(raw,&output); err!=nil { t.Fatal(err) }
+	if output["transport"]!="UDP" || output["capability"]!=kaliUDPFingerprintCapability {
+		t.Fatalf("wrong UDP evidence metadata: %s",raw)
 	}
 }
