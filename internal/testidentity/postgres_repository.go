@@ -169,8 +169,13 @@ func (r *PostgresRepository) ResolveHTTPAuth(ctx context.Context, projectID, eng
 		JOIN projects project ON project.id = item.project_id
 		WHERE item.id = $1 AND item.project_id = $2
 		  AND item.status = 'ACTIVE'
+		  AND item.secret_ciphertext IS NOT NULL
 		  AND project.status = 'ACTIVE'
 		  AND (item.engagement_id IS NULL OR item.engagement_id = $3::uuid)
+		  AND (
+			(item.metadata->>'http_auth_scheme' = 'BASIC' AND item.identity_type = 'USERNAME_PASSWORD')
+			OR (item.metadata->>'http_auth_scheme' = 'BEARER' AND item.identity_type = 'TOKEN')
+		  )
 	`, identityID, projectID, engagementID).Scan(
 		&result.Scheme, &result.Username, &ciphertext, &keyVersion, &result.TargetOrigin,
 	)
