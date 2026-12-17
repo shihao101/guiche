@@ -111,8 +111,12 @@ export function TestIdentityManager(props: { projectID: string; engagementID?: s
         <form className="test-identity-form" onSubmit={(event) => void submit(event)}>
           <div className="asset-form-grid">
             <label><span>身份名称</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required placeholder="例如：只读测试账号" /></label>
-            <label><span>身份类型</span><select value={identityType} onChange={(event) => setIdentityType(event.target.value as TestIdentityRecord["identity_type"])}>{identityTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-            <label><span>用户名（适用时填写）</span><input value={username} onChange={(event) => setUsername(event.target.value)} maxLength={240} autoComplete="off" /></label>
+            <label><span>身份类型</span><select value={identityType} onChange={(event) => (() => {
+                const nextType = event.target.value as TestIdentityRecord["identity_type"];
+                setIdentityType(nextType);
+                setScheme(nextType === "TOKEN" ? "BEARER" : nextType === "USERNAME_PASSWORD" ? "BASIC" : "");
+              })()}>{identityTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            <label><span>用户名（Basic 必填）</span><input value={username} onChange={(event) => setUsername(event.target.value)} maxLength={240} autoComplete="off" required={scheme === "BASIC"} /></label>
             <label><span>密码 / Token / 凭据内容</span><input type="password" value={secret} onChange={(event) => setSecret(event.target.value)} autoComplete="new-password" required /></label>
             <label><span>HTTP 认证方式</span><select value={scheme} onChange={(event) => setScheme(event.target.value as "" | "BASIC" | "BEARER")}><option value="">仅保存，不用于通用 HTTP 认证</option><option value="BASIC">HTTP Basic</option><option value="BEARER">Bearer Token</option></select></label>
             <label><span>绑定 HTTPS Origin</span><input value={origin} onChange={(event) => setOrigin(event.target.value)} disabled={!scheme} placeholder="https://api.example.com" required={Boolean(scheme)} /></label>
