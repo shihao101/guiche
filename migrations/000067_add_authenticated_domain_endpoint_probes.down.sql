@@ -36,16 +36,26 @@ WHERE capability.capability_key = 'api.safe_endpoint_probe'
   AND version.tool_id = tool.id
   AND version.status = 'ACTIVE';
 
--- Preserve deployment-defined nonzero Tool ceilings on rollback; only restore
--- the original schema constraint. Zero values are converted to a positive
--- sentinel to keep legacy versions valid; isolated rollback should not be used
--- to reintroduce fixed ceilings into a running environment.
-ALTER TABLE tool_versions
-    DROP CONSTRAINT IF EXISTS tool_versions_max_duration_seconds_nonnegative;
-ALTER TABLE tool_versions
-    ADD CONSTRAINT tool_versions_max_duration_seconds_check
-    CHECK (max_duration_seconds > 0);
+-- Unlimited duration remains the V1.0 default even when only the new domain
+-- capabilities are rolled back. Do not recreate the former positive-duration
+-- check or write an artificial timeout into Tool versions.
 
-UPDATE tool_versions
-SET max_duration_seconds = 1
-WHERE max_duration_seconds = 0;
+UPDATE agent_profiles
+SET requested_capabilities = COALESCE((
+    SELECT jsonb_agg(value ORDER BY value)
+    FROM jsonb_array_elements_text(
+        COALESCE(requested_capabilities, '[]'::jsonb)
+    ) AS item(value)
+    WHERE value <> CASE name
+        WHEN 'MOBILE_APP_SECURITY_SPECIALIST' THEN 'mobile.backend_endpoint_probe'
+        WHEN 'MINI_PROGRAM_SECURITY_SPECIALIST' THEN 'mini_program.backend_endpoint_probe'
+        WHEN 'CLOUD_SECURITY_SPECIALIST' THEN 'cloud.api_endpoint_probe'
+    END
+), '[]'::jsonb),
+updated_at = NOW()
+WHERE project_id IS NULL
+  AND name IN (
+    'MOBILE_APP_SECURITY_SPECIALIST',
+    'MINI_PROGRAM_SECURITY_SPECIALIST',
+    'CLOUD_SECURITY_SPECIALIST'
+  );
