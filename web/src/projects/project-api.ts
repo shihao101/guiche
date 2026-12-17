@@ -704,3 +704,55 @@ export async function cancelRuntimeDelegation(
     { method: "POST", body: JSON.stringify({ reason }) },
   );
 }
+
+export interface TestIdentityRecord {
+  id: string;
+  project_id: string;
+  engagement_id?: string;
+  name: string;
+  identity_type: "USERNAME_PASSWORD" | "TOKEN" | "CERTIFICATE" | "TEST_ACCOUNT" | "OTHER";
+  username?: string;
+  roles: string[];
+  http_auth_scheme?: "BASIC" | "BEARER";
+  target_origin?: string;
+  notes?: string;
+  secret_configured: boolean;
+  status: "ACTIVE" | "DISABLED";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTestIdentityInput {
+  engagement_id?: string;
+  name: string;
+  identity_type: TestIdentityRecord["identity_type"];
+  username?: string;
+  secret: string;
+  roles: string[];
+  http_auth_scheme?: "BASIC" | "BEARER";
+  target_origin?: string;
+  notes?: string;
+}
+
+export async function listTestIdentities(projectID: string, engagementID?: string): Promise<TestIdentityRecord[]> {
+  const query = engagementID ? "?engagement_id=" + encodeURIComponent(engagementID) : "";
+  const data = await request<{ items: TestIdentityRecord[] }>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/test-identities" + query,
+  );
+  return data.items;
+}
+
+export function createTestIdentity(projectID: string, input: CreateTestIdentityInput): Promise<TestIdentityRecord> {
+  return request<TestIdentityRecord>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/test-identities",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function disableTestIdentity(projectID: string, identityID: string): Promise<void> {
+  return request<void>(
+    "/api/v1/projects/" + encodeURIComponent(projectID) + "/test-identities/" +
+      encodeURIComponent(identityID) + "/disable",
+    { method: "POST", body: "{}" },
+  );
+}
