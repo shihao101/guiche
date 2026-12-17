@@ -31,7 +31,9 @@ VALUES (
         "system_prompt":{"type":"string","minLength":1},
         "user_prompt":{"type":"string","minLength":1},
         "max_output_tokens":{"type":"integer","minimum":1},
-        "temperature":{"type":"number","minimum":0,"maximum":2}
+        "temperature":{"type":"number","minimum":0,"maximum":2},
+        "tools":{"type":"array","items":{"type":"object"}},
+        "tool_choice":{"type":"string","enum":["auto","none","required"]}
       }
     }'::jsonb,
     '{"type":"object","required":["status","capability","target_ref","request","response","limitations"]}'::jsonb,
