@@ -230,7 +230,13 @@ func validateExecutionRequest(input ExecutionInput) error {
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
 		return ErrInvalidExecution
 	}
-	if _, err := normalizeTCPPortExpression(input.Ports); err != nil {
+	var portErr error
+	if input.ToolKey == BuiltinKaliUDPToolKey {
+		_, portErr = normalizeUDPPortExpression(input.Ports)
+	} else {
+		_, portErr = normalizeTCPPortExpression(input.Ports)
+	}
+	if portErr != nil {
 		return ErrInvalidExecution
 	}
 	if input.TimingTemplate != nil && (*input.TimingTemplate < 0 || *input.TimingTemplate > 5) {
@@ -271,12 +277,24 @@ func NormalizeTCPPortExpression(expression string) (string, error) {
 }
 
 func normalizeTCPPortExpression(expression string) (string, error) {
+	return normalizePortExpression(expression, "TCP")
+}
+
+func normalizeUDPPortExpression(expression string) (string, error) {
+	return normalizePortExpression(expression, "UDP")
+}
+
+func normalizePortExpression(expression, transport string) (string, error) {
 	if expression == "all" {
 		return "-", nil
 	}
 	value := expression
-	if strings.HasPrefix(value, "T:") {
-		value = strings.TrimPrefix(value, "T:")
+	if strings.HasPrefix(value, "T:") || strings.HasPrefix(value, "U:") {
+		prefix := value[:2]
+		if (prefix == "T:" && transport != "TCP") || (prefix == "U:" && transport != "UDP") {
+			return "", ErrInvalidExecution
+		}
+		value = value[2:]
 	}
 	if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, " \t\r\n") {
 		return "", ErrInvalidExecution
@@ -309,13 +327,16 @@ func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
 	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {
 		return nil, "", ErrInvalidExecution
 	}
-	ports, err := normalizeTCPPortExpression(input.Ports)
+	transport := "TCP"
+	transportFlag := "-sT"
+	if input.ToolKey == BuiltinKaliUDPToolKey {
+		transport, transportFlag = "UDP", "-sU"
+	}
+	ports, err := normalizePortExpression(input.Ports, transport)
 	if err != nil {
 		return nil, "", err
 	}
 	normalized := ip.To4().String()
-	transportFlag := "-sT"
-	if input.ToolKey == BuiltinKaliUDPToolKey { transportFlag = "-sU" }
 	command := []string{"nmap", "-n", "-Pn", transportFlag, "-p", ports}
 	if input.ServiceDetection {
 		command = append(command, "-sV")
