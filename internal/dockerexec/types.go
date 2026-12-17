@@ -53,6 +53,7 @@ type ExecutionInput struct {
 
 type ExecutionResult struct {
 	ToolKey     string
+	Transport  string
 	Ports              string
 	ServiceDetection   bool
 	TimingTemplate     *int
