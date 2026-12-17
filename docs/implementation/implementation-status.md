@@ -773,3 +773,6 @@
 - Response evidence is SHA-256 fingerprinted before storage and redacts echoed Bearer/Basic credential material before the body is returned to the Agent.
 - Registered the capability and mapping, exposed it to the LLM Security Specialist, and added static tests for request semantics, identity scope, origin mismatch, credential non-disclosure and parameter rejection. No local build or tests were run.
 - Migration sequence now extends through 000070.
+
+
+- Closed the runtime composition gap: the Agent Worker now constructs the same encrypted Test Identity vault and passes it into `NewBuiltinRegistryWithOptions`, so APP, Mini Program, Cloud API and LLM handlers can resolve credentials during actual Agent Tool execution, not only when the API process starts.
