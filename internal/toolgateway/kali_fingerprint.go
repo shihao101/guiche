@@ -75,7 +75,13 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 	if !ok {
 		return nil, ErrInvalidRequest
 	}
-	ports, err := dockerexec.NormalizeTCPPortExpression(rawPorts)
+	var ports string
+	var err error
+	if h.transport == "UDP" {
+		ports, err = dockerexec.NormalizeUDPPortExpression(rawPorts)
+	} else {
+		ports, err = dockerexec.NormalizeTCPPortExpression(rawPorts)
+	}
 	if err != nil {
 		return nil, ErrInvalidRequest
 	}
