@@ -745,3 +745,12 @@
 - Existing project-specific/operator-configured budgets are not overwritten. The down migration restores the previous global built-in profile defaults only for isolated rollback.
 - Added static regression coverage asserting that seeded defaults do not create Agent decision-round or tool-call limits when no Operator ceiling is configured.
 - No local build or tests were run; this change requires PostgreSQL 18 Actions validation on the new commit SHA.
+
+## 2026-12-17 Project Test Identity and authenticated domain probes
+
+- Added project-scoped Test Identity service, PostgreSQL repository, audit events and HTTP API for listing, creating and disabling credentials. Secret material is encrypted with the existing AES-256-GCM credential cipher using the identity UUID as associated data; public API projections never return plaintext or ciphertext.
+- Added authenticated read-only HTTPS endpoint probes for API, Mobile App backend, Mini Program backend and Cloud API domains. Agents pass only a Test Identity ID; the execution service checks active Project / Engagement ownership and credential type, decrypts inside the API process, binds the credential to one exact HTTPS Origin, blocks redirects and does not include the secret in tool output.
+- Registered the three new domain capability/tool mappings and exposed them to the corresponding expert Agent Profiles. They remain dynamic capabilities selected by the AI and do not create mandatory domain workflows.
+- Added the Test Identity Manager to the Project Workspace with CSRF-protected API calls, encrypted-save flow, engagement scoping and operator disable controls.
+- Migration 000067 changes omitted Tool duration/output ceilings to zero/unlimited and changes the duration schema to accept zero. Explicit deployment-level GQ_TOOL_MAX_DURATION_SECONDS / GQ_TOOL_MAX_OUTPUT_BYTES settings may still impose global ceilings.
+- Added static regression coverage for encrypted credential round-trip, origin validation, no credential leakage, current-project/Engagement resolver arguments and cross-origin request blocking. No local builds or tests were run; Actions validation is pending on the current branch.
