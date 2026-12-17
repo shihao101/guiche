@@ -284,6 +284,12 @@ func normalizeUDPPortExpression(expression string) (string, error) {
 	return normalizePortExpression(expression, "UDP")
 }
 
+// NormalizeUDPPortExpression validates an AI-selected UDP port expression
+// without accepting a TCP transport prefix.
+func NormalizeUDPPortExpression(expression string) (string, error) {
+	return normalizeUDPPortExpression(expression)
+}
+
 func normalizePortExpression(expression, transport string) (string, error) {
 	if expression == "all" {
 		return "-", nil
