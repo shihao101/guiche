@@ -754,3 +754,12 @@
 - Added the Test Identity Manager to the Project Workspace with CSRF-protected API calls, encrypted-save flow, engagement scoping and operator disable controls.
 - Migration 000067 changes omitted Tool duration/output ceilings to zero/unlimited and changes the duration schema to accept zero. Explicit deployment-level GQ_TOOL_MAX_DURATION_SECONDS / GQ_TOOL_MAX_OUTPUT_BYTES settings may still impose global ceilings.
 - Added static regression coverage for encrypted credential round-trip, origin validation, no credential leakage, current-project/Engagement resolver arguments and cross-origin request blocking. No local builds or tests were run; Actions validation is pending on the current branch.
+
+## 2026-12-17 Kali TCP/UDP execution profiles
+
+- Expanded the source-controlled Kali Tool manifest and immutable deployment allowlist to include TCP and UDP Nmap service fingerprint profiles over the same digest-pinned shared image. Install and health checks validate the shared image; per-tool uninstall remains blocked because the image is shared.
+- The executor constructs one of two fixed Nmap argv profiles from the registered Tool + Capability pair. TCP uses connect scanning without added Linux capabilities; UDP receives only NET_RAW while all other capabilities remain dropped. No executable, raw argv, shell or NSE script passthrough was introduced.
+- Added the UDP web.udp_service_fingerprint capability and Tool mapping. Migration 000069 classifies it R1 / CONTROLLED_ACTIVE because it observes service responses and does not change target state; it is not an R2 write operation and does not require a fictitious rollback snapshot.
+- The privileged Docker-boundary authorizer now binds the persisted Tool Run to the exact Tool Key, Capability Key, effect/risk class, Task and Agent capability snapshots, lease generation, active Engagement authorization and exact authorized host/IP scope.
+- TCP and UDP port expressions are transport-aware (T: is accepted only for TCP, U: only for UDP); arbitrary command strings remain rejected. Tests cover mismatched Tool/Capability pairs, UDP command construction and transport metadata.
+- The repository now contains migration sequence entries through 000069. No local build or test was run. GitHub Actions have not yet validated the current HEAD.
