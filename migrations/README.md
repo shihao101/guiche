@@ -55,6 +55,7 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 | 000067 | add_authenticated_domain_endpoint_probes | 为 API、移动 APP、小程序和云 API 增加 HTTPS Origin 绑定的项目测试身份及认证态只读观察能力；Tool 预算零值表示不设上限 |
 | 000068 | add_kali_udp_service_fingerprint | 增加 Nmap UDP 服务指纹固定执行配置及最小 NET_RAW 容器权限 |
 | 000069 | classify_udp_fingerprint_as_read_only | 将 UDP 服务指纹归类为受控只读主动观察 R1，避免错误触发 R2 状态变更/回滚要求 |
+| 000070 | add_authenticated_llm_interaction_probe | 为 LLM Specialist 增加带项目 Test Identity 的 OpenAI-compatible 单次 Chat Completion 运行时交互能力 |
 
 ## 执行
 
@@ -74,6 +75,6 @@ V1.0 默认数据库为 PostgreSQL 18。Migration 由 cmd/guiche-migrate 显式�
 
 ## 验证
 
-GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 69 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
+GitHub Actions 的 PostgreSQL 18 integration job 会从空 Schema 应用全部 70 组迁移、重复执行验证幂等，并验证项目路径不可变、授权项目隔离及 HUMAN_MESSAGE 来源约束。
 
 未获得绿色实际测试结果前，Migration 状态保持 TESTING / BLOCKED，不得标记 VERIFIED。
