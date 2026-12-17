@@ -117,6 +117,7 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		TaskID:       request.TaskID,
 		AgentRunID:   request.AgentRunID,
 		ToolKey: h.toolKey,
+		CapabilityKey: h.capabilityKey,
 		Ports: ports,
 		ServiceDetection: serviceDetection,
 		TimingTemplate: timingTemplate,
