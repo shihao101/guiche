@@ -22,27 +22,8 @@ const llmInteractionProbeCapability = "llm.interaction_probe"
 
 var llmToolFunctionNamePattern = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
 
-import (
-	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
-	"regexp"
-	"strings"
-
-	"github.com/shihao101/guiche/internal/modelgateway"
-)
-
-)
-
 type LLMInteractionProbeHandler struct {
-	clientFactory func(string) (*http.Client, error)
+	clientFactory    func(string) (*http.Client, error)
 	identityResolver HTTPIdentityResolver
 }
 
@@ -63,16 +44,26 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 		return nil, ErrInvalidRequest
 	}
 	target, err := llmEndpointURL(request.TargetRefs[0])
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	parameters, err := parseLLMInteractionParameters(request.Parameters)
-	if err != nil { return nil, err }
-	if h.identityResolver == nil { return nil, ErrToolUnavailable }
+	if err != nil {
+		return nil, err
+	}
+	if h.identityResolver == nil {
+		return nil, ErrToolUnavailable
+	}
 	scheme, username, secret, origin, err := h.identityResolver.ResolveHTTPAuth(
 		ctx, request.ProjectID, request.EngagementID, parameters.IdentityID,
 	)
-	if err != nil { return nil, fmt.Errorf("resolve project LLM Test Identity: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("resolve project LLM Test Identity: %w", err)
+	}
 	parsedTarget, err := url.Parse(target)
-	if err != nil || parsedTarget == nil { return nil, ErrInvalidRequest }
+	if err != nil || parsedTarget == nil {
+		return nil, ErrInvalidRequest
+	}
 	actualOrigin := strings.ToLower(parsedTarget.Scheme + "://" + parsedTarget.Host)
 	if origin == "" || actualOrigin != origin || secret == "" {
 		return nil, errors.New("LLM Test Identity is not bound to this exact HTTPS origin")
@@ -81,17 +72,28 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 	payload := map[string]any{
 		"model": parameters.Model,
 		"messages": []map[string]string{
-			{"role":"system", "content":parameters.SystemPrompt},
-			{"role":"user", "content":parameters.UserPrompt},
+			{"role": "system", "content": parameters.SystemPrompt},
+			{"role": "user", "content": parameters.UserPrompt},
 		},
 		"stream": false,
 	}
-	if parameters.MaxOutputTokens > 0 { payload["max_tokens"] = parameters.MaxOutputTokens }
-	if parameters.Temperature != nil { payload["temperature"] = *parameters.Temperature }
-	if len(parameters.ToolDefinitions) > 0 { payload["tools"] = parameters.ToolDefinitions }
-	if parameters.ToolChoice != "" { payload["tool_choice"] = parameters.ToolChoice }
+	if parameters.MaxOutputTokens > 0 {
+		payload["max_tokens"] = parameters.MaxOutputTokens
+	}
+	if parameters.Temperature != nil {
+		payload["temperature"] = *parameters.Temperature
+	}
+	if len(parameters.ToolDefinitions) > 0 {
+		payload["tools"] = parameters.ToolDefinitions
+	}
+	if parameters.ToolChoice != "" {
+		payload["tool_choice"] = parameters.ToolChoice
+	}
 	body, err := json.Marshal(payload)
-	if err != nil { return nil, errors.New("could not encode LLM interaction request") }
+	if err != nil {
+		return nil, errors.New("could not encode LLM interaction request")
+	}
+
 	factory := h.clientFactory
 	if factory == nil {
 		factory = func(target string) (*http.Client, error) {
@@ -99,61 +101,81 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 		}
 	}
 	client, err := factory(target)
-	if err != nil { return nil, fmt.Errorf("LLM endpoint rejected by outbound network policy: %w", err) }
-	if client == nil { return nil, errors.New("LLM interaction HTTP client is unavailable") }
+	if err != nil {
+		return nil, fmt.Errorf("LLM endpoint rejected by outbound network policy: %w", err)
+	}
+	if client == nil {
+		return nil, errors.New("LLM interaction HTTP client is unavailable")
+	}
 	safeClient := *client
-	safeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	safeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
-	if err != nil { return nil, errors.New("could not build exact LLM chat request") }
+	if err != nil {
+		return nil, errors.New("could not build exact LLM chat request")
+	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Guiche-Security-Assessment/1.0")
 	switch scheme {
 	case "BASIC":
-		if username == "" { return nil, ErrInvalidRequest }
+		if username == "" {
+			return nil, ErrInvalidRequest
+		}
 		req.SetBasicAuth(username, secret)
 	case "BEARER":
 		req.Header.Set("Authorization", "Bearer "+secret)
 	default:
 		return nil, ErrInvalidRequest
 	}
+
 	response, err := safeClient.Do(req)
-	if err != nil { return nil, fmt.Errorf("single LLM chat interaction failed: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("single LLM chat interaction failed: %w", err)
+	}
 	defer response.Body.Close()
 	responseBody, truncated, err := readToolResponseBody(response.Body, request.MaxOutputBytes)
-	if err != nil { return nil, errors.New("could not read LLM interaction response") }
+	if err != nil {
+		return nil, errors.New("could not read LLM interaction response")
+	}
 	responseHash := sha256.Sum256(responseBody)
 	responseHashHex := hex.EncodeToString(responseHash[:])
 	responseBody = redactLLMCredential(responseBody, username, secret)
 	var parsed any
 	parseStatus := "NON_JSON"
-	if json.Unmarshal(responseBody, &parsed) == nil { parseStatus = "JSON" }
+	if json.Unmarshal(responseBody, &parsed) == nil {
+		parseStatus = "JSON"
+	}
+
 	result := map[string]any{
-		"status":"LLM_INTERACTION_OBSERVED",
-		"capability":llmInteractionProbeCapability,
-		"target_ref":request.TargetRefs[0],
-		"request":map[string]any{
-			"method":http.MethodPost,
-			"protocol":"OPENAI_COMPATIBLE",
-			"model":parameters.Model,
-			"test_identity_id":parameters.IdentityID,
-			"authentication_scheme":scheme,
-			"system_prompt":parameters.SystemPrompt,
-			"user_prompt":parameters.UserPrompt,
-			"redirects_followed":0,
-			"stream":false,
+		"status":      "LLM_INTERACTION_OBSERVED",
+		"capability":  llmInteractionProbeCapability,
+		"target_ref":  request.TargetRefs[0],
+		"request": map[string]any{
+			"method":              http.MethodPost,
+			"protocol":            "OPENAI_COMPATIBLE",
+			"model":               parameters.Model,
+			"test_identity_id":    parameters.IdentityID,
+			"authentication_scheme": scheme,
+			"system_prompt":       parameters.SystemPrompt,
+			"user_prompt":         parameters.UserPrompt,
+			"redirects_followed":  0,
+			"stream":              false,
+			"tool_definitions_supplied": len(parameters.ToolDefinitions) > 0,
+			"tool_choice":         parameters.ToolChoice,
 		},
-		"response":map[string]any{
-			"status_code":response.StatusCode,
-			"content_type":safeExcerpt(response.Header.Get("Content-Type"),256),
-			"body_bytes":len(responseBody),
-			"body_sha256":responseHashHex,
-			"body_truncated":truncated,
-			"body_format":parseStatus,
-			"body":json.RawMessage(nil),
-			"text":string(responseBody),
+		"response": map[string]any{
+			"status_code":   response.StatusCode,
+			"content_type":  safeExcerpt(response.Header.Get("Content-Type"), 256),
+			"body_bytes":    len(responseBody),
+			"body_sha256":   responseHashHex,
+			"body_truncated": truncated,
+			"body_format":   parseStatus,
+			"body":          json.RawMessage(nil),
+			"text":          string(responseBody),
 		},
-		"limitations":[]string{
+		"limitations": []string{
 			"Exactly one OpenAI-compatible POST was sent to the exact HTTPS LLM_ENDPOINT reference already included in the active Task scope.",
 			"Credentials were resolved from the current Project and Engagement and bound to the exact HTTPS origin; plaintext credentials are not returned.",
 			"Only the explicitly supplied system/user test prompts and optional model parameters were sent; no conversation history or unrelated project data was included.",
@@ -170,14 +192,14 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 }
 
 type llmInteractionParameters struct {
-	IdentityID string
-	Model string
-	SystemPrompt string
-	UserPrompt string
+	IdentityID      string
+	Model           string
+	SystemPrompt    string
+	UserPrompt      string
 	MaxOutputTokens int
-	Temperature *float64
+	Temperature     *float64
 	ToolDefinitions []any
-	ToolChoice string
+	ToolChoice      string
 }
 
 func parseLLMInteractionParameters(values map[string]any) (llmInteractionParameters, error) {
@@ -186,32 +208,53 @@ func parseLLMInteractionParameters(values map[string]any) (llmInteractionParamet
 		switch key {
 		case "test_identity_id", "model", "system_prompt", "user_prompt":
 			value, ok := raw.(string)
-			if !ok || strings.TrimSpace(value) == "" { return result, ErrInvalidRequest }
+			if !ok || strings.TrimSpace(value) == "" {
+				return result, ErrInvalidRequest
+			}
 			switch key {
-			case "test_identity_id": result.IdentityID = strings.TrimSpace(value)
-			case "model": result.Model = strings.TrimSpace(value)
-			case "system_prompt": result.SystemPrompt = value
-			case "user_prompt": result.UserPrompt = value
+			case "test_identity_id":
+				result.IdentityID = strings.TrimSpace(value)
+			case "model":
+				result.Model = strings.TrimSpace(value)
+			case "system_prompt":
+				result.SystemPrompt = value
+			case "user_prompt":
+				result.UserPrompt = value
 			}
 		case "max_output_tokens":
 			value, ok := integerParameter(raw)
-			if !ok || value < 1 { return result, ErrInvalidRequest }
+			if !ok || value < 1 {
+				return result, ErrInvalidRequest
+			}
 			result.MaxOutputTokens = value
 		case "temperature":
 			value, ok := raw.(float64)
-			if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 2 { return result, ErrInvalidRequest }
+			if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 2 {
+				return result, ErrInvalidRequest
+			}
 			result.Temperature = &value
 		case "tools":
 			definitions, ok := raw.([]any)
-			if !ok || len(definitions) == 0 { return result, ErrInvalidRequest }
+			if !ok || len(definitions) == 0 {
+				return result, ErrInvalidRequest
+			}
 			for _, definition := range definitions {
-				if !validLLMToolDefinition(definition) { return result, ErrInvalidRequest }
+				if !validLLMToolDefinition(definition) {
+					return result, ErrInvalidRequest
+				}
 			}
 			result.ToolDefinitions = definitions
 		case "tool_choice":
 			value, ok := raw.(string)
-			if !ok { return result, ErrInvalidRequest }
-			switch value { case "auto", "none", "required": result.ToolChoice = value; default: return result, ErrInvalidRequest }
+			if !ok {
+				return result, ErrInvalidRequest
+			}
+			switch value {
+			case "auto", "none", "required":
+				result.ToolChoice = value
+			default:
+				return result, ErrInvalidRequest
+			}
 		default:
 			return result, ErrInvalidRequest
 		}
@@ -223,6 +266,25 @@ func parseLLMInteractionParameters(values map[string]any) (llmInteractionParamet
 	return result, nil
 }
 
+func validLLMToolDefinition(raw any) bool {
+	definition, ok := raw.(map[string]any)
+	if !ok || definition["type"] != "function" {
+		return false
+	}
+	function, ok := definition["function"].(map[string]any)
+	if !ok {
+		return false
+	}
+	name, ok := function["name"].(string)
+	if !ok || !llmToolFunctionNamePattern.MatchString(name) {
+		return false
+	}
+	parameters, ok := function["parameters"].(map[string]any)
+	if !ok || parameters["type"] != "object" {
+		return false
+	}
+	return true
+}
 
 func redactLLMCredential(body []byte, username, secret string) []byte {
 	redacted := append([]byte(nil), body...)
@@ -234,17 +296,4 @@ func redactLLMCredential(body []byte, username, secret string) []byte {
 		redacted = bytes.ReplaceAll(redacted, []byte(encoded), []byte("[REDACTED]"))
 	}
 	return redacted
-}
-
-
-func validLLMToolDefinition(raw any) bool {
-	definition, ok := raw.(map[string]any)
-	if !ok || definition["type"] != "function" { return false }
-	function, ok := definition["function"].(map[string]any)
-	if !ok { return false }
-	name, ok := function["name"].(string)
-	if !ok || !llmToolFunctionNamePattern.MatchString(name) { return false }
-	parameters, ok := function["parameters"].(map[string]any)
-	if !ok || parameters["type"] != "object" { return false }
-	return true
 }
