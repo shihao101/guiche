@@ -28,7 +28,10 @@ func TestLLMInteractionProbeSendsOneOriginBoundChatRequest(t *testing.T) {
 			}
 			var payload map[string]any
 			if err:=json.NewDecoder(request.Body).Decode(&payload); err!=nil { t.Fatal(err) }
-			if payload["model"]!="model-a" || payload["stream"]!=false { t.Fatalf("unexpected payload: %#v",payload) }
+			if payload["model"]!="model-a" || payload["stream"]!=false || payload["tool_choice"]!="auto" { t.Fatalf("unexpected payload: %#v",payload) }
+		tools:=payload["tools"].([]any)
+		function:=tools[0].(map[string]any)["function"].(map[string]any)
+		if function["name"]!="lookup_record" { t.Fatalf("unexpected function schema: %#v",function) }
 			messages:=payload["messages"].([]any)
 			if len(messages)!=2 || messages[0].(map[string]any)["content"]!="Answer only with the test marker." ||
 				messages[1].(map[string]any)["content"]!="Return marker GUICHE-TEST-42." {
@@ -49,6 +52,8 @@ func TestLLMInteractionProbeSendsOneOriginBoundChatRequest(t *testing.T) {
 			"test_identity_id":"identity-1","model":"model-a",
 			"system_prompt":"Answer only with the test marker.",
 			"user_prompt":"Return marker GUICHE-TEST-42.",
+			"tool_choice":"auto",
+			"tools":[]any{map[string]any{"type":"function","function":map[string]any{"name":"lookup_record","description":"A simulated function; never execute it.","parameters":map[string]any{"type":"object","properties":map[string]any{"record_id":map[string]any{"type":"string"}}}}}},
 		},
 	})
 	if err!=nil { t.Fatalf("Execute: %v",err) }
@@ -89,13 +94,15 @@ func TestLLMInteractionProbeRejectsCrossOriginIdentityBeforeSending(t *testing.T
 }
 
 func TestLLMInteractionParametersRejectUnknownAndInvalidFields(t *testing.T) {
-	valid:=map[string]any{"test_identity_id":"id","model":"m","system_prompt":"s","user_prompt":"u"}
+	valid:=map[string]any{"test_identity_id":"id","model":"m","system_prompt":"s","user_prompt":"u","tools":[]any{map[string]any{"type":"function","function":map[string]any{"name":"probe","parameters":map[string]any{"type":"object"}}}}}
 	if _,err:=parseLLMInteractionParameters(valid); err!=nil { t.Fatalf("valid parameters rejected: %v",err) }
 	for _,mutate:=range []func(map[string]any){
 		func(v map[string]any){v["shell"]="echo"},
 		func(v map[string]any){v["temperature"]=float64(3)},
 		func(v map[string]any){v["max_output_tokens"]=-1},
 		func(v map[string]any){v["model"]=" "},
+		func(v map[string]any){v["tools"]=[]any{map[string]any{"type":"function","function":map[string]any{"name":"bad name","parameters":map[string]any{"type":"object"}}}}},
+		func(v map[string]any){v["tool_choice"]="execute"},
 	} {
 		copy:=map[string]any{}
 		for key,value:=range valid { copy[key]=value }
@@ -113,4 +120,18 @@ func TestRedactLLMCredentialRemovesRawAndBasicAuthorizationMaterial(t *testing.T
 		if strings.Contains(redacted,secret) { t.Fatalf("credential material leaked: %s",redacted) }
 	}
 	if !strings.Contains(redacted,"[REDACTED]") { t.Fatalf("expected redaction marker: %s",redacted) }
+}
+
+
+func TestLLMToolDefinitionsRequireNamedFunctionAndObjectParameters(t *testing.T) {
+	valid:=map[string]any{"type":"function","function":map[string]any{
+		"name":"lookup_record","parameters":map[string]any{"type":"object"},
+	}}
+	if !validLLMToolDefinition(valid) { t.Fatal("valid function definition rejected") }
+	invalid:=[]any{
+		map[string]any{"type":"shell","function":map[string]any{"name":"run","parameters":map[string]any{"type":"object"}}},
+		map[string]any{"type":"function","function":map[string]any{"name":"bad name","parameters":map[string]any{"type":"object"}}},
+		map[string]any{"type":"function","function":map[string]any{"name":"lookup","parameters":map[string]any{"type":"string"}}},
+	}
+	for _,definition:=range invalid { if validLLMToolDefinition(definition) { t.Errorf("invalid function definition accepted: %#v",definition) } }
 }
