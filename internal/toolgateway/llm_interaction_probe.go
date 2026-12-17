@@ -20,7 +20,7 @@ import (
 
 const llmInteractionProbeCapability = "llm.interaction_probe"
 
-var llmToolFunctionNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}package toolgateway
+var llmToolFunctionNamePattern = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
 
 import (
 	"bytes"
