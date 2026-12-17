@@ -133,8 +133,14 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 		"com.guiche.tool_key": input.ToolKey,
 	}
 	containerName := "gq-" + strings.ReplaceAll(input.RequestID, "-", "")[:20]
+	capabilities := []string(nil)
+	if input.ToolKey == BuiltinKaliUDPToolKey {
+		// Nmap UDP raw probes need NET_RAW; TCP connect scans receive no extra capability.
+		capabilities = []string{"NET_RAW"}
+	}
 	containerID, err := m.engine.CreateContainer(runCtx, ContainerCreate{
 		Name: containerName, Image: m.config.ImageReference, Command: command,
+		Capabilities: capabilities,
 		Environment: m.environment(), Labels: labels, Network: m.config.NetworkName,
 		WorkingDirectory: "/tmp", User: "1000:1000",
 		MemoryBytes: m.config.MemoryBytes, NanoCPUs: m.config.NanoCPUs, PidsLimit: m.config.PidsLimit,
