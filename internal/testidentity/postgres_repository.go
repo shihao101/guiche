@@ -47,11 +47,7 @@ func (r *PostgresRepository) List(ctx context.Context, projectID, engagementID s
 	return items, nil
 }
 
-func (r *PostgresRepository) Create(ctx context.Context, userID string, input CreateInput, keyVersion string, ciphertext []byte) (Identity, error) {
-	id, err := identity.NewUUID()
-	if err != nil {
-		return Identity{}, err
-	}
+func (r *PostgresRepository) Create(ctx context.Context, userID, id string, input CreateInput, keyVersion string, ciphertext []byte) (Identity, error) {
 	roles, err := json.Marshal(input.Roles)
 	if err != nil {
 		return Identity{}, fmt.Errorf("encode test identity roles: %w", err)
@@ -167,6 +163,7 @@ func (r *PostgresRepository) ResolveHTTPAuth(ctx context.Context, projectID, eng
 		SELECT COALESCE(item.metadata->>'http_auth_scheme', ''),
 		       COALESCE(item.username, ''),
 		       item.secret_ciphertext,
+		       COALESCE(item.encryption_key_version, ''),
 		       COALESCE(item.metadata->>'target_origin', '')
 		FROM test_identities item
 		JOIN projects project ON project.id = item.project_id
@@ -175,7 +172,7 @@ func (r *PostgresRepository) ResolveHTTPAuth(ctx context.Context, projectID, eng
 		  AND project.status = 'ACTIVE'
 		  AND (item.engagement_id IS NULL OR item.engagement_id = $3::uuid)
 	`, identityID, projectID, engagementID).Scan(
-		&result.Scheme, &result.Username, &ciphertext, &result.TargetOrigin,
+		&result.Scheme, &result.Username, &ciphertext, &keyVersion, &result.TargetOrigin,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return HTTPAuthCredential{}, ErrCredentialUnavailable
@@ -183,17 +180,10 @@ func (r *PostgresRepository) ResolveHTTPAuth(ctx context.Context, projectID, eng
 	if err != nil {
 		return HTTPAuthCredential{}, fmt.Errorf("resolve authorized test identity: %w", err)
 	}
-	// The encryption key version is intentionally read separately from the
-	// public identity projection so no secret metadata can leak through API reads.
-	err = r.pool.QueryRow(ctx, `
-		SELECT COALESCE(encryption_key_version, '')
-		FROM test_identities
-		WHERE id = $1 AND project_id = $2
-	`, identityID, projectID).Scan(&keyVersion)
-	if err != nil || keyVersion != credentialKeyVersion {
+	if keyVersion != credentialKeyVersion {
 		return HTTPAuthCredential{}, ErrCredentialUnavailable
 	}
-	result.Secret = string(ciphertext)
+	result.Ciphertext = ciphertext
 	return result, nil
 }
 
