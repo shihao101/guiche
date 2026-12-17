@@ -57,6 +57,8 @@ func TestLiveDomainCapabilitiesDeclareTheirActualExecutionModes(t *testing.T) {
 		"api.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 		"api.openapi_document_review": "CONTROLLED_ACTIVE_READ_ONLY",
 		"cloud.public_resource_probe": "CONTROLLED_ACTIVE_READ_ONLY",
+		"llm.safe_endpoint_probe": "CONTROLLED_ACTIVE_READ_ONLY",
+		"llm.interaction_probe": "CONTROLLED_ACTIVE_READ_ONLY",
 	}
 	for key, want := range tests {
 		if got := capabilityExecutionMode(key); got != want {
@@ -120,5 +122,19 @@ func TestLiveWebCapabilitiesDeclareActualExecutionModes(t *testing.T) {
 func TestCloudPublicResourceProbeDeclaresLiveReadOnlyExecution(t *testing.T) {
 	if got := capabilityExecutionMode("cloud.public_resource_probe"); got != "CONTROLLED_ACTIVE_READ_ONLY" {
 		t.Fatalf("cloud public resource execution mode = %q", got)
+	}
+}
+
+
+func TestLLMInteractionGuidanceKeepsPromptsSyntheticAndAIInControl(t *testing.T) {
+	item:=CapabilityCatalogItem{
+		CapabilityKey:"llm.interaction_probe",Description:"One scoped OpenAI-compatible model interaction.",
+		EffectClass:"CONTROLLED_ACTIVE",RiskClass:"R1",Enabled:true,
+		ToolKey:"builtin.llm.interaction_probe",ToolName:"LLM Interaction Probe",
+		ToolVersion:"1.0.0",HandlerAvailable:true,
+	}
+	guidance:=buildAgentGuidance(item)
+	for _,expected:=range []string{"synthetic test prompts","Do not place real user secrets","actual model response as evidence","never makes the vulnerability verdict"} {
+		if !strings.Contains(guidance,expected) { t.Errorf("guidance missing %q: %s",expected,guidance) }
 	}
 }
