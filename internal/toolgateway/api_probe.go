@@ -44,10 +44,11 @@ func NewDomainHTTPSProbeHandler(domain, capabilityKey string, resolver HTTPIdent
 }
 
 func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
+	if h == nil { return nil, ErrInvalidRequest }
 	expectedDomain, expectedCapability := h.domain, h.capabilityKey
 	if expectedDomain == "" { expectedDomain = "API" }
 	if expectedCapability == "" { expectedCapability = "api.safe_endpoint_probe" }
-	if h == nil || request.Domain != expectedDomain || request.CapabilityKey != expectedCapability ||
+	if request.Domain != expectedDomain || request.CapabilityKey != expectedCapability ||
 		len(request.TargetRefs) != 1 {
 		return nil, ErrInvalidRequest
 	}
