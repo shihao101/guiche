@@ -23,14 +23,6 @@ func NewService(repository repository, encryptionKey []byte) (*Service, error) {
 	return &Service{repository: repository, cipher: cipher}, nil
 }
 
-func NewPostgresRepository(pool interface {
-	Begin(context.Context) (transaction, error)
-}) (repository, error) {
-	return nil, errors.New("unreachable")
-}
-
-type transaction interface{}
-
 func (s *Service) List(ctx context.Context, projectID, engagementID string) ([]Identity, error) {
 	if s == nil || s.repository == nil || strings.TrimSpace(projectID) == "" {
 		return nil, ErrInvalidInput
@@ -100,7 +92,7 @@ func (s *Service) Create(ctx context.Context, userID string, input CreateInput) 
 		return Identity{}, err
 	}
 	input.Secret = ""
-	return s.repository.Create(ctx, userID, input, credentialKeyVersion, ciphertext)
+	return s.repository.Create(ctx, userID, id, input, credentialKeyVersion, ciphertext)
 }
 
 func (s *Service) Disable(ctx context.Context, userID, projectID, identityID string) error {
@@ -124,11 +116,12 @@ func (s *Service) ResolveHTTPAuth(ctx context.Context, projectID, engagementID, 
 	if credential.Scheme != "BASIC" && credential.Scheme != "BEARER" {
 		return HTTPAuthCredential{}, ErrCredentialUnavailable
 	}
-	plaintext, err := s.cipher.Decrypt("test-identity:"+identityID, []byte(credential.Secret))
+	plaintext, err := s.cipher.Decrypt("test-identity:"+identityID, credential.Ciphertext)
 	if err != nil {
 		return HTTPAuthCredential{}, ErrCredentialUnavailable
 	}
 	credential.Secret = plaintext
+	credential.Ciphertext = nil
 	return credential, nil
 }
 
