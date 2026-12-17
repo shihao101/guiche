@@ -107,3 +107,25 @@ func TestParseAuthorizedTargetRefRequiresExactTargetBinding(t *testing.T) {
 		})
 	}
 }
+
+
+func TestKaliToolRiskClassRequiresExactToolCapabilityPair(t *testing.T) {
+	cases := []struct {
+		name string
+		input ExecutionInput
+		want string
+		valid bool
+	}{
+		{name:"tcp",input:ExecutionInput{ToolKey:BuiltinKaliToolKey,CapabilityKey:"web.tcp_service_fingerprint"},want:"R1",valid:true},
+		{name:"udp",input:ExecutionInput{ToolKey:BuiltinKaliUDPToolKey,CapabilityKey:"web.udp_service_fingerprint"},want:"R1",valid:true},
+		{name:"tcp with udp capability",input:ExecutionInput{ToolKey:BuiltinKaliToolKey,CapabilityKey:"web.udp_service_fingerprint"}},
+		{name:"udp with tcp capability",input:ExecutionInput{ToolKey:BuiltinKaliUDPToolKey,CapabilityKey:"web.tcp_service_fingerprint"}},
+		{name:"unregistered tool",input:ExecutionInput{ToolKey:"builtin.kali.custom",CapabilityKey:"web.tcp_service_fingerprint"}},
+	}
+	for _,tc:=range cases {
+		t.Run(tc.name,func(t *testing.T){
+			got,ok:=kaliToolRiskClass(tc.input)
+			if ok!=tc.valid || got!=tc.want { t.Fatalf("kaliToolRiskClass=%q,%v want %q,%v",got,ok,tc.want,tc.valid) }
+		})
+	}
+}
