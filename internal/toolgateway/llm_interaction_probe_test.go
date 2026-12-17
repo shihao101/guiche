@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -101,6 +102,7 @@ func TestLLMInteractionParametersRejectUnknownAndInvalidFields(t *testing.T) {
 	for _,mutate:=range []func(map[string]any){
 		func(v map[string]any){v["shell"]="echo"},
 		func(v map[string]any){v["temperature"]=float64(3)},
+		func(v map[string]any){v["temperature"]=math.NaN()},
 		func(v map[string]any){v["max_output_tokens"]=-1},
 		func(v map[string]any){v["model"]=" "},
 		func(v map[string]any){v["tools"]=[]any{map[string]any{"type":"function","function":map[string]any{"name":"bad name","parameters":map[string]any{"type":"object"}}}}},
