@@ -28,6 +28,7 @@ import (
 	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/tooldeployment"
 	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/internal/testidentity"
 )
 
 type BuildInfo struct {
@@ -55,6 +56,7 @@ type Dependencies struct {
 	SkillAdmin     *skillruntime.Admin
 	Memory         *memory.Service
 	ToolDeployments *tooldeployment.Service
+	TestIdentities *testidentity.Service
 }
 
 type Server struct {
@@ -93,6 +95,9 @@ func NewWithDependencies(
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil {
 		registerProjectRoutes(mux, dependencies.Authentication, dependencies.Projects, logger)
+	}
+	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.TestIdentities != nil {
+		registerTestIdentityRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.TestIdentities, logger)
 	}
 	if dependencies.Authentication != nil && dependencies.Projects != nil && dependencies.Evidence != nil {
 		registerEvidenceRoutes(mux, dependencies.Authentication, dependencies.Projects, dependencies.Evidence, logger)

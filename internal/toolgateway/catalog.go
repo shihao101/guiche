@@ -92,6 +92,9 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 	if item.ExecutionMode != "" && item.ExecutionMode != "UNSPECIFIED" {
 		parts = append(parts, "Execution mode: "+item.ExecutionMode+".")
 	}
+	if item.CapabilityKey == "llm.interaction_probe" {
+		parts = append(parts, "Runtime guidance: use only synthetic test prompts and data deliberately created for this assessment. Do not place real user secrets, unrelated conversation history or production personal data in the prompt. Inspect the actual model response as evidence and decide whether further targeted tests are justified; the Tool never makes the vulnerability verdict.")
+	}
 	if item.ExecutionMode == "STATIC_EVIDENCE_REVIEW" {
 		parts = append(parts, "This capability reviews evidence already attached to this project. It does not contact a live target, cloud control plane, mobile device, mini-program runtime or LLM endpoint; do not report runtime testing as performed.")
 	}
@@ -120,9 +123,11 @@ func capabilityExecutionMode(capabilityKey string) string {
 		return "PASSIVE_LIVE_READ_ONLY"
 	case "web.safe_endpoint_probe":
 		return "CONTROLLED_ACTIVE_READ_ONLY"
-	case "web.tcp_service_fingerprint":
+	case "web.tcp_service_fingerprint", "web.udp_service_fingerprint":
 		return "CONTROLLED_ACTIVE_READ_ONLY"
-	case "api.safe_endpoint_probe", "api.openapi_document_review", "cloud.public_resource_probe", "llm.safe_endpoint_probe":
+	case "api.safe_endpoint_probe", "api.openapi_document_review", "cloud.public_resource_probe",
+		"cloud.api_endpoint_probe", "mobile.backend_endpoint_probe",
+		"mini_program.backend_endpoint_probe", "llm.safe_endpoint_probe", "llm.interaction_probe":
 		return "CONTROLLED_ACTIVE_READ_ONLY"
 	case "api.schema_review", "cloud.configuration_review", "mobile.app_structure_review",
 		"mini_program.surface_review", "llm.application_surface_review":

@@ -92,14 +92,14 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 			 AND decision.agent_run_id = tool_run.agent_run_id
 			JOIN tools registered_tool
 			  ON registered_tool.id = tool_run.tool_id
-			 AND registered_tool.tool_key = 'builtin.kali.nmap_tcp_fingerprint'
+			 AND registered_tool.tool_key = $11
 			 AND registered_tool.enabled = TRUE
 			JOIN tool_versions registered_version
 			  ON registered_version.id = tool_run.tool_version_id
 			 AND registered_version.tool_id = registered_tool.id
 			 AND registered_version.status = 'ACTIVE'
 			 AND registered_version.effect_class = 'CONTROLLED_ACTIVE'
-			 AND registered_version.risk_class = 'R1'
+			 AND registered_version.risk_class = $13
 			JOIN tasks task
 			  ON task.id = tool_run.task_id
 			 AND task.project_id = tool_run.project_id
@@ -132,18 +132,18 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 			  AND tool_run.engagement_id = $4
 			  AND tool_run.task_id = $5
 			  AND tool_run.agent_run_id = $6
-			  AND tool_run.capability_key = 'web.tcp_service_fingerprint'
+			  AND tool_run.capability_key = $12
 			  AND tool_run.status = 'RUNNING'
 			  AND tool_run.target_refs = jsonb_build_array($7::text)
 			  AND decision.target_refs = tool_run.target_refs
-			  AND decision.capability_key = tool_run.capability_key
+			  AND decision.capability_key = $12
 			  AND decision.decision = 'AUTO_ALLOWED'
 			  AND decision.effect_class = 'CONTROLLED_ACTIVE'
-			  AND decision.risk_class = 'R1'
+			  AND decision.risk_class = $13
 			  AND task.status = 'RUNNING'
 			  AND task.target_refs @> tool_run.target_refs
-			  AND task.required_capabilities @> '["web.tcp_service_fingerprint"]'::jsonb
-			  AND agent_run.capability_snapshot @> '["web.tcp_service_fingerprint"]'::jsonb
+			  AND task.required_capabilities @> jsonb_build_array($12::text)
+			  AND agent_run.capability_snapshot @> jsonb_build_array($12::text)
 			  AND agent_run.status IN ('INITIALIZING', 'RUNNING', 'WAITING_TOOL')
 			  AND runtime_run.status = 'RUNNING'
 			  AND engagement.status IN ('READY', 'RUNNING')
@@ -196,7 +196,8 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 		)
 	`, input.ToolRunID, input.PolicyDecisionID, input.ProjectID,
 		input.EngagementID, input.TaskID, input.AgentRunID, input.TargetRef,
-		targetType, normalizedTarget, input.ResolvedIP).Scan(&allowed)
+		targetType, normalizedTarget, input.ResolvedIP, input.ToolKey, input.CapabilityKey,
+		mustKaliToolRiskClass(input)).Scan(&allowed)
 	if err != nil {
 		return fmt.Errorf("revalidate Kali Tool Run authorization: %w", err)
 	}
@@ -204,6 +205,12 @@ func (a *PostgresExecutionAuthorizer) Authorize(ctx context.Context, input Execu
 		return ErrExecutionNotAuthorized
 	}
 	return nil
+}
+
+func mustKaliToolRiskClass(input ExecutionInput) string {
+	riskClass, ok := kaliToolRiskClass(input)
+	if !ok { return "" }
+	return riskClass
 }
 
 func parseAuthorizedTargetRef(targetRef, target string) (string, string, error) {

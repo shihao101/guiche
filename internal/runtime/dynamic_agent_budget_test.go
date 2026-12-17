@@ -65,3 +65,23 @@ func TestApplyDynamicAgentBudgetOverridesRejectsUnknownAndNegativeBudgets(t *tes
 		}
 	}
 }
+
+func TestBuiltInProfileSeedBudgetsDoNotLimitAgentRoundsOrToolCalls(t *testing.T) {
+	seededProfileDefaults := map[string]int64{
+		"max_model_calls": 8,
+		"max_tool_calls": 12,
+		"max_iterations": 4,
+		"max_duration_seconds": 900,
+		"max_output_bytes": 1048576,
+	}
+	resolved, err := applyDynamicAgentBudgetOverrides(seededProfileDefaults, nil, nil)
+	if err != nil {
+		t.Fatalf("resolve unconfigured Operator budgets: %v", err)
+	}
+	if rounds := agentDecisionRoundLimit(resolved); rounds != 0 {
+		t.Fatalf("unconfigured Operator decision-round limit = %d, want zero/unlimited", rounds)
+	}
+	if calls := agentToolCallLimit(resolved); calls != 0 {
+		t.Fatalf("unconfigured Operator tool-call limit = %d, want zero/unlimited", calls)
+	}
+}

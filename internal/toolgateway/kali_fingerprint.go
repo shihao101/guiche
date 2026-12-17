@@ -13,6 +13,8 @@ import (
 
 const kaliTCPFingerprintCapability = "web.tcp_service_fingerprint"
 const kaliTCPFingerprintTool = "builtin.kali.nmap_tcp_fingerprint"
+const kaliUDPFingerprintCapability = "web.udp_service_fingerprint"
+const kaliUDPServiceFingerprintTool = "builtin.kali.nmap_udp_service_fingerprint"
 
 // KaliExecutor exposes schema-validated Nmap assessment parameters. It intentionally
 // has no generic command, executable, script or raw argv passthrough.
@@ -22,20 +24,34 @@ type KaliExecutor interface {
 
 type KaliTCPFingerprintHandler struct {
 	executor KaliExecutor
+	capabilityKey string
+	toolKey string
+	transport string
 }
 
 func NewKaliTCPFingerprintHandler(executor KaliExecutor) (*KaliTCPFingerprintHandler, error) {
 	if executor == nil {
 		return nil, errors.New("Kali executor is required")
 	}
-	return &KaliTCPFingerprintHandler{executor: executor}, nil
+	return &KaliTCPFingerprintHandler{
+		executor: executor, capabilityKey: kaliTCPFingerprintCapability,
+		toolKey: kaliTCPFingerprintTool, transport: "TCP",
+	}, nil
+}
+
+func NewKaliUDPServiceFingerprintHandler(executor KaliExecutor) (*KaliTCPFingerprintHandler, error) {
+	if executor == nil { return nil, errors.New("Kali executor is required") }
+	return &KaliTCPFingerprintHandler{
+		executor: executor, capabilityKey: kaliUDPFingerprintCapability,
+		toolKey: kaliUDPServiceFingerprintTool, transport: "UDP",
+	}, nil
 }
 
 func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
 	if h == nil || h.executor == nil {
 		return nil, ErrToolUnavailable
 	}
-	if request.CapabilityKey != kaliTCPFingerprintCapability || len(request.TargetRefs) != 1 {
+	if request.CapabilityKey != h.capabilityKey || len(request.TargetRefs) != 1 {
 		return nil, ErrInvalidRequest
 	}
 
@@ -59,7 +75,13 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 	if !ok {
 		return nil, ErrInvalidRequest
 	}
-	ports, err := dockerexec.NormalizeTCPPortExpression(rawPorts)
+	var ports string
+	var err error
+	if h.transport == "UDP" {
+		ports, err = dockerexec.NormalizeUDPPortExpression(rawPorts)
+	} else {
+		ports, err = dockerexec.NormalizeTCPPortExpression(rawPorts)
+	}
 	if err != nil {
 		return nil, ErrInvalidRequest
 	}
@@ -89,8 +111,8 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		hostTimeoutSeconds = int64(value)
 	}
 
-	// The AI selects the TCP port set and optional fingerprinting parameters.
-	// Only validated Nmap arguments are constructed by the isolated Executor.
+	// The AI selects the transport-specific port set and optional fingerprinting
+	// parameters. Only validated Nmap arguments are constructed by the Executor.
 	result, err := h.executor.Execute(ctx, dockerexec.ExecutionInput{
 		RequestID:        request.RequestID,
 		ToolRunID:        request.ToolRunID,
@@ -100,7 +122,8 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		EngagementID: request.EngagementID,
 		TaskID:       request.TaskID,
 		AgentRunID:   request.AgentRunID,
-		ToolKey: kaliTCPFingerprintTool,
+		ToolKey: h.toolKey,
+		CapabilityKey: h.capabilityKey,
 		Ports: ports,
 		ServiceDetection: serviceDetection,
 		TimingTemplate: timingTemplate,
@@ -120,7 +143,8 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 	}
 	return json.Marshal(map[string]any{
 		"status":       status,
-		"capability":   kaliTCPFingerprintCapability,
+		"capability":   h.capabilityKey,
+		"transport": h.transport,
 		"target":       result.Target,
 		"resolved_ip": result.ResolvedIP,
 		"ports": result.Ports,
@@ -137,7 +161,7 @@ func (h *KaliTCPFingerprintHandler) Execute(ctx context.Context, request Request
 		"limitations": []string{
 			"Single explicitly authorized host only. Domain targets are resolved once to exactly one IPv4 address.",
 			"The resolved IPv4 address must independently appear in the active INCLUDE scope and must not match any EXCLUDE scope.",
-			"AI-selected TCP port expression and validated service fingerprint options; Nmap receives the pinned IP and performs no DNS lookup. No UDP, NSE scripts, credential attacks or arbitrary commands.",
+			"AI-selected "+h.transport+" port expression and validated service fingerprint options; Nmap receives the pinned IP and performs no DNS lookup. No NSE scripts, credential attacks or arbitrary commands.",
 			"Tool output is evidence for later analysis, not a vulnerability conclusion.",
 		},
 	})

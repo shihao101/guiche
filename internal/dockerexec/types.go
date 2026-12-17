@@ -40,6 +40,7 @@ type ExecutionInput struct {
 	TaskID            string
 	AgentRunID        string
 	ToolKey           string
+	CapabilityKey     string
 	Ports              string
 	ServiceDetection   bool
 	TimingTemplate     *int
@@ -53,6 +54,7 @@ type ExecutionInput struct {
 
 type ExecutionResult struct {
 	ToolKey     string
+	Transport  string
 	Ports              string
 	ServiceDetection   bool
 	TimingTemplate     *int
@@ -84,6 +86,7 @@ type ContainerCreate struct {
 	Name string
 	Image string
 	Command []string
+	Capabilities []string
 	Environment []string
 	Labels map[string]string
 	Network string

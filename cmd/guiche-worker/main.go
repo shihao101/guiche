@@ -29,6 +29,7 @@ import (
 	"github.com/shihao101/guiche/internal/runtime"
 	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/internal/testidentity"
 	"github.com/shihao101/guiche/migrations"
 )
 
@@ -156,7 +157,18 @@ func run() error {
 		defer executorClient.CloseIdleConnections()
 		kaliExecutor = executorClient
 	}
-	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool, kaliExecutor)
+	testIdentityRepository, err := testidentity.NewPostgresRepository(pool)
+	if err != nil {
+		return fmt.Errorf("initialize Worker Test Identity repository: %w", err)
+	}
+	testIdentityService, err := testidentity.NewService(testIdentityRepository, cfg.ModelEncryptionKey)
+	if err != nil {
+		return fmt.Errorf("initialize Worker Test Identity credential vault: %w", err)
+	}
+	builtinTools, err := toolgateway.NewBuiltinRegistryWithOptions(evidenceService, pool, toolgateway.BuiltinRegistryOptions{
+		KaliExecutor: kaliExecutor,
+		HTTPIdentityResolver: testIdentityService,
+	})
 	if err != nil {
 		return err
 	}

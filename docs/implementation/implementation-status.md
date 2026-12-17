@@ -717,3 +717,69 @@
 - Console 时间线增加协作消息、检查点和委派提议/接受/拒绝/完成的结构化详情。
 
 - 下一轮浏览器 E2E 继续暴露同一 Memory 关系测试的第二个非精确文本定位：`已移除` 同时匹配状态提示和关系记录。现改为精确断言 `SUPERSEDES · 已移除`，避免 strict mode 歧义。
+
+
+## Runtime Run 与 Manual Console Turn 状态同步闭环
+
+- 修复 `TransitionRun` 只更新 `runtime_runs` 并写 Runtime Event、却不推进来源 Control Turn 的生命周期缺口。Manual Console Run 进入 QUEUED/INITIALIZING/PLANNING/RUNNING/WAITING_APPROVAL/WAITING_USER/PAUSED/CANCELLING 时，现在在同一事务中更新 Control Turn 状态并追加 `RUNTIME_RUN_STATUS_CHANGED` 对话事件。
+- Planner 等路径通过 `TransitionRun` 直接结束 Run 时，现在也会在同一事务内最终化 Control Turn，保存 Assistant 终态回复并写入 TURN_COMPLETED/TURN_FAILED/TURN_CANCELLED；BUDGET_EXHAUSTED 映射为 FAILED。已有 run-completion 和取消路径的终态幂等保护保持有效。
+- 新增状态映射单元回归，覆盖所有当前 RunStatus，包括终态走单独最终化路径，避免未来增加状态时悄悄落入错误的活动状态。
+
+
+## 2026-12-16 Tool execution budget semantics: passive Web request
+
+- Removed the passive Web metadata handler's private 9-second timeout. It now obeys the execution context supplied by Tool Gateway, so only the operator-configured Tool/Run deadline can constrain request duration; an unconfigured deadline is not silently replaced by a code-level ceiling.
+- Added a cancellation regression using a blocking HTTPS test server: caller cancellation must terminate the in-flight request and propagate `context.Canceled`.
+- This is a source-level change and test addition; no local test/build was run. It does not imply the six-domain live capability set is complete.
+
+
+## 2026-12-17 Tool Manager configurable resource budgets
+
+- Removed source-code upper and lower ceilings for Tool Manifest health-check duration, memory, CPU, PID and output budgets. The manifest is trusted deployment configuration; resource values are accepted when non-negative, with zero meaning no explicit per-tool ceiling, and the health-check deadline must be explicitly positive.
+- Digest-pinned images, source-controlled manifests, shell-free health-check argv validation, isolated `Network: none` health-check containers, non-root execution, and shared-runtime uninstall protection remain enforced.
+- Added static regression coverage for large operator-selected budgets and zero/unbounded optional resource settings. No local build or tests were run.
+
+## 2026-12-17 Built-in Agent workload defaults
+
+- Added Migration 000066 to clear seeded model-call, tool-call, decision-round, duration and output-byte ceilings from the eight built-in global Agent Profiles. Omitted or zero Operator budgets therefore remain unlimited; authorization Scope and Policy Engine decisions continue to govern permitted testing.
+- Existing project-specific/operator-configured budgets are not overwritten. The down migration restores the previous global built-in profile defaults only for isolated rollback.
+- Added static regression coverage asserting that seeded defaults do not create Agent decision-round or tool-call limits when no Operator ceiling is configured.
+- No local build or tests were run; this change requires PostgreSQL 18 Actions validation on the new commit SHA.
+
+## 2026-12-17 Project Test Identity and authenticated domain probes
+
+- Added project-scoped Test Identity service, PostgreSQL repository, audit events and HTTP API for listing, creating and disabling credentials. Secret material is encrypted with the existing AES-256-GCM credential cipher using the identity UUID as associated data; public API projections never return plaintext or ciphertext.
+- Added authenticated read-only HTTPS endpoint probes for API, Mobile App backend, Mini Program backend and Cloud API domains. Agents pass only a Test Identity ID; the execution service checks active Project / Engagement ownership and credential type, decrypts inside the API process, binds the credential to one exact HTTPS Origin, blocks redirects and does not include the secret in tool output.
+- Registered the three new domain capability/tool mappings and exposed them to the corresponding expert Agent Profiles. They remain dynamic capabilities selected by the AI and do not create mandatory domain workflows.
+- Added the Test Identity Manager to the Project Workspace with CSRF-protected API calls, encrypted-save flow, engagement scoping and operator disable controls.
+- Migration 000067 changes omitted Tool duration/output ceilings to zero/unlimited and changes the duration schema to accept zero. Explicit deployment-level GQ_TOOL_MAX_DURATION_SECONDS / GQ_TOOL_MAX_OUTPUT_BYTES settings may still impose global ceilings.
+- Added static regression coverage for encrypted credential round-trip, origin validation, no credential leakage, current-project/Engagement resolver arguments and cross-origin request blocking. No local builds or tests were run; Actions validation is pending on the current branch.
+
+## 2026-12-17 Kali TCP/UDP execution profiles
+
+- Expanded the source-controlled Kali Tool manifest and immutable deployment allowlist to include TCP and UDP Nmap service fingerprint profiles over the same digest-pinned shared image. Install and health checks validate the shared image; per-tool uninstall remains blocked because the image is shared.
+- The executor constructs one of two fixed Nmap argv profiles from the registered Tool + Capability pair. TCP uses connect scanning without added Linux capabilities; UDP receives only NET_RAW while all other capabilities remain dropped. No executable, raw argv, shell or NSE script passthrough was introduced.
+- Added the UDP web.udp_service_fingerprint capability and Tool mapping. Migration 000069 classifies it R1 / CONTROLLED_ACTIVE because it observes service responses and does not change target state; it is not an R2 write operation and does not require a fictitious rollback snapshot.
+- The privileged Docker-boundary authorizer now binds the persisted Tool Run to the exact Tool Key, Capability Key, effect/risk class, Task and Agent capability snapshots, lease generation, active Engagement authorization and exact authorized host/IP scope.
+- TCP and UDP port expressions are transport-aware (T: is accepted only for TCP, U: only for UDP); arbitrary command strings remain rejected. Tests cover mismatched Tool/Capability pairs, UDP command construction and transport metadata.
+- The repository now contains migration sequence entries through 000069. No local build or test was run. GitHub Actions have not yet validated the current HEAD.
+
+
+## 2026-12-17 Authenticated LLM runtime interaction
+
+- Added `llm.interaction_probe`, a live OpenAI-compatible chat-completions interaction selected by the AI for one exact HTTPS `LLM_ENDPOINT` already present in the active Task scope.
+- The handler resolves only a current Project + Engagement Test Identity, requires exact HTTPS Origin equality, disables redirects, sends only the explicitly authored system/user test prompts and optional model parameters, and never exposes the credential in output.
+- Captures the bounded provider response as evidence for subsequent LLM analysis; optional function definitions and tool_choice allow the AI to inspect model tool-call decisions without executing returned calls. It does not decide prompt injection, data leakage, tool abuse or vulnerability status. The model's response is not promoted to a finding by the tool.
+- Response evidence is SHA-256 fingerprinted before storage and redacts echoed Bearer/Basic credential material before the body is returned to the Agent.
+- Registered the capability and mapping, exposed it to the LLM Security Specialist, and added static tests for request semantics, identity scope, origin mismatch, credential non-disclosure and parameter rejection. No local build or tests were run.
+- Migration sequence now extends through 000070.
+
+
+- Closed the runtime composition gap: the Agent Worker now constructs the same encrypted Test Identity vault and passes it into `NewBuiltinRegistryWithOptions`, so APP, Mini Program, Cloud API and LLM handlers can resolve credentials during actual Agent Tool execution, not only when the API process starts.
+
+
+## 2026-12-17 Optional LLM interaction Skill
+
+- Added `llm-authenticated-interaction-probe` as concise optional guidance for deciding when a synthetic authenticated model interaction or function-call simulation adds information. It explicitly avoids a fixed sequence and forbids using real user secrets or unrelated production data in prompts.
+- The Skill tells the Agent to inspect returned tool calls as model output only; the capability never executes them. LLM remains responsible for evidence correlation, follow-up planning and final vulnerability judgment.
+- Enabled the Skill on the LLM Security Specialist and advanced the migration sequence through 000071.

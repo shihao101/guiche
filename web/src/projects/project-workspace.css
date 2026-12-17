@@ -368,3 +368,24 @@
 .runtime-run-step-list li { display:grid; gap:3px; color:var(--text); font-size:10px; }
 .runtime-run-step-list code { overflow-wrap:anywhere; color:var(--text-muted,#9299a8); font-size:9px; }
 .runtime-run-agent pre,.runtime-run-delegation pre { max-height:220px; overflow:auto; margin:0; padding:8px; border-radius:6px; background:var(--surface-muted,rgba(148,163,184,.06)); color:var(--text); font-size:9px; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.test-identity-panel { display:flex; flex-direction:column; gap:12px; padding:15px; border:1px solid var(--line-strong); border-radius:11px; background:var(--panel); }
+.test-identity-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.test-identity-heading > div,.test-identity-main,.test-identity-meta { display:flex; flex-direction:column; gap:5px; }
+.test-identity-heading strong { font-size:13px; }
+.test-identity-heading span,.test-identity-note,.test-identity-main span,.test-identity-main small,.test-identity-meta { color:var(--muted); font-size:10px; line-height:1.55; }
+.test-identity-note { margin:0; max-width:100ch; }
+.test-identity-form { display:flex; flex-direction:column; gap:12px; padding:13px; border:1px solid var(--line); border-radius:9px; background:var(--panel-soft); }
+.test-identity-scope { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:11px; }
+.test-identity-list { display:flex; flex-direction:column; gap:8px; }
+.test-identity-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:11px 12px; border:1px solid var(--line); border-radius:9px; background:var(--panel-soft); }
+.test-identity-main { min-width:0; }
+.test-identity-main strong { color:var(--text); font-size:12px; }
+.test-identity-main code { overflow-wrap:anywhere; color:var(--muted); font:10px var(--font-mono); }
+.test-identity-meta { align-items:flex-end; flex-shrink:0; text-align:right; }
+.test-identity-meta .test-identity-active { color:var(--accent); font-weight:700; }
+@media (max-width:700px) {
+  .test-identity-row { align-items:flex-start; flex-direction:column; }
+  .test-identity-meta { align-items:flex-start; text-align:left; }
+  .test-identity-heading { align-items:flex-start; flex-direction:column; }
+}

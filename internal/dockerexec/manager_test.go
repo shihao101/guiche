@@ -89,7 +89,8 @@ func validExecutionInput() ExecutionInput {
 		EngagementID:     "33333333-3333-4333-8333-333333333333",
 		TaskID:           "44444444-4444-4444-8444-444444444444",
 		AgentRunID:       "55555555-5555-4555-8555-555555555555",
-		ToolKey:          "builtin.kali.nmap_tcp_fingerprint",
+		ToolKey:          BuiltinKaliToolKey,
+		CapabilityKey:    "web.tcp_service_fingerprint",
 		Ports:            "1-65535",
 		ServiceDetection: true,
 		Target:           "192.0.2.10",
@@ -222,6 +223,7 @@ func TestManagerExecuteUsesIsolatedContainerAndSelectedParameters(t *testing.T) 
 	}
 	want := []string{"nmap", "-n", "-Pn", "-sT", "-p", "80,443", "-sV", "--reason", "-oX", "-", "192.0.2.10"}
 	if !reflect.DeepEqual(engine.created.Command, want) { t.Fatalf("command = %#v, want %#v", engine.created.Command, want) }
+	if len(engine.created.Capabilities) != 0 { t.Fatalf("TCP profile unexpectedly received Linux capabilities: %#v", engine.created.Capabilities) }
 	if engine.created.User != "1000:1000" || engine.created.MemoryBytes != 1024*1024*1024 ||
 		engine.created.PidsLimit != 256 || engine.created.Network != "guiche-test-egress" {
 		t.Fatalf("unexpected container restrictions: %#v", engine.created)
@@ -239,4 +241,40 @@ func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 	}
 }
 
+func TestBuildCommandUsesUDPTransportOnlyForRegisteredUDPTool(t *testing.T) {
+	input := validExecutionInput()
+	input.ToolKey = BuiltinKaliUDPToolKey
+	input.CapabilityKey = "web.udp_service_fingerprint"
+	input.Ports = "53,123,161"
+	input.ServiceDetection = true
+	command, target, err := buildCommandWithOptions(input)
+	if err != nil { t.Fatalf("buildCommandWithOptions: %v", err) }
+	want := []string{"nmap", "-n", "-Pn", "-sU", "-p", "53,123,161", "-sV", "--reason", "-oX", "-", "192.0.2.10"}
+	if !reflect.DeepEqual(command, want) { t.Fatalf("UDP command = %#v, want %#v", command, want) }
+	if target != "192.0.2.10" { t.Fatalf("target = %q", target) }
+}
 
+func TestManagerExecuteGrantsNETRAWOnlyToUDPProfile(t *testing.T) {
+	engine:=&fakeEngine{stdout:[]byte("<nmaprun />")}
+	manager,err:=NewManagerWithEngine(testConfig(t),engine)
+	if err!=nil { t.Fatalf("NewManagerWithEngine: %v",err) }
+	input:=validExecutionInput()
+	input.ToolKey=BuiltinKaliUDPToolKey
+	input.CapabilityKey="web.udp_service_fingerprint"
+	input.Ports="U:53,123,161"
+	if _,err:=manager.Execute(context.Background(),input); err!=nil { t.Fatalf("Execute UDP: %v",err) }
+	if !reflect.DeepEqual(engine.created.Capabilities,[]string{"NET_RAW"}) {
+		t.Fatalf("UDP container capabilities=%#v, want only NET_RAW",engine.created.Capabilities)
+	}
+	if !reflect.DeepEqual(engine.created.Command[:4],[]string{"nmap","-n","-Pn","-sU"}) {
+		t.Fatalf("unexpected UDP command: %#v",engine.created.Command)
+	}
+}
+
+func TestPortExpressionsRejectWrongTransportPrefix(t *testing.T) {
+	if _,err:=NormalizeTCPPortExpression("U:53"); err==nil { t.Fatal("TCP profile accepted UDP prefix") }
+	if _,err:=NormalizeUDPPortExpression("T:53"); err==nil { t.Fatal("UDP profile accepted TCP prefix") }
+	if got,err:=NormalizeUDPPortExpression("U:53,123"); err!=nil || got!="53,123" {
+		t.Fatalf("NormalizeUDPPortExpression=%q,%v",got,err)
+	}
+}

@@ -60,8 +60,8 @@ func TestBuiltinRegistryLoadsDomainSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	if len(registry.Names()) != 14 {
-		t.Fatalf("loaded %d Skills, want 14: %#v", len(registry.Names()), registry.Names())
+	if len(registry.Names()) != 15 {
+		t.Fatalf("loaded %d Skills, want 15: %#v", len(registry.Names()), registry.Names())
 	}
 	context, err := registry.LoadForAgent(
 		[]string{"web-passive-surface-review", "evidence-analysis"},
@@ -304,4 +304,28 @@ func TestWebSafeEndpointProbeSkillIsBoundToItsCapability(t *testing.T) {
 	)
 	if err != nil { t.Fatal(err) }
 	if withoutCapability != "" { t.Fatal("Web endpoint Skill must not load without its exact capability") }
+}
+
+
+func TestLLMAuthenticatedInteractionSkillIsOptionalAndCapabilityBound(t *testing.T) {
+	registry,err:=NewBuiltinRegistry()
+	if err!=nil { t.Fatalf("NewBuiltinRegistry: %v",err) }
+	guidance,err:=registry.LoadForAgent(
+		[]string{"llm-authenticated-interaction-probe"},
+		"LLM",
+		[]string{"llm.interaction_probe"},
+	)
+	if err!=nil { t.Fatalf("LoadForAgent: %v",err) }
+	for _,phrase:=range []string{"synthetic prompts","Test Identity","tool-call requests","never executed","not a required stage"} {
+		if !strings.Contains(strings.ToLower(guidance),strings.ToLower(phrase)) {
+			t.Errorf("LLM interaction Skill missing %q",phrase)
+		}
+	}
+	withoutCapability,err:=registry.LoadForAgent(
+		[]string{"llm-authenticated-interaction-probe"},
+		"LLM",
+		[]string{"llm.safe_endpoint_probe"},
+	)
+	if err!=nil { t.Fatal(err) }
+	if withoutCapability!="" { t.Fatal("LLM interaction Skill loaded without its exact capability") }
 }

@@ -98,7 +98,7 @@ func (m *Manager) Prepare(ctx context.Context, input ExecutionInput) (ExecutionI
 	return input, nil
 }
 
-// Execute runs one authorized TCP fingerprint assessment with AI-selected,
+// Execute runs one authorized TCP or UDP fingerprint assessment with AI-selected,
 // schema-validated port and scan settings. Executable and argv construction
 // remain source-controlled; no arbitrary command or Nmap script is accepted.
 func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
@@ -133,8 +133,14 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 		"com.guiche.tool_key": input.ToolKey,
 	}
 	containerName := "gq-" + strings.ReplaceAll(input.RequestID, "-", "")[:20]
+	capabilities := []string(nil)
+	if input.ToolKey == BuiltinKaliUDPToolKey {
+		// Nmap UDP raw probes need NET_RAW; TCP connect scans receive no extra capability.
+		capabilities = []string{"NET_RAW"}
+	}
 	containerID, err := m.engine.CreateContainer(runCtx, ContainerCreate{
 		Name: containerName, Image: m.config.ImageReference, Command: command,
+		Capabilities: capabilities,
 		Environment: m.environment(), Labels: labels, Network: m.config.NetworkName,
 		WorkingDirectory: "/tmp", User: "1000:1000",
 		MemoryBytes: m.config.MemoryBytes, NanoCPUs: m.config.NanoCPUs, PidsLimit: m.config.PidsLimit,
@@ -142,7 +148,8 @@ func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionR
 	})
 	if err != nil { return ExecutionResult{}, fmt.Errorf("create isolated Kali container: %w", err) }
 	result := ExecutionResult{
-		ToolKey: input.ToolKey, Ports: input.Ports, ServiceDetection: input.ServiceDetection,
+		ToolKey: input.ToolKey, Transport: map[bool]string{true:"UDP",false:"TCP"}[input.ToolKey == BuiltinKaliUDPToolKey],
+		Ports: input.Ports, ServiceDetection: input.ServiceDetection,
 		TimingTemplate: input.TimingTemplate, MaxRetries: input.MaxRetries,
 		HostTimeoutSeconds: input.HostTimeoutSeconds, Target: input.Target, ResolvedIP: commandTarget,
 		ContainerID: containerID, StartedAt: started,
@@ -198,6 +205,18 @@ func (m *Manager) environment() []string {
 	return values
 }
 
+
+func kaliToolRiskClass(input ExecutionInput) (string, bool) {
+	switch {
+	case input.ToolKey == BuiltinKaliToolKey && input.CapabilityKey == "web.tcp_service_fingerprint":
+		return "R1", true
+	case input.ToolKey == BuiltinKaliUDPToolKey && input.CapabilityKey == "web.udp_service_fingerprint":
+		return "R1", true
+	default:
+		return "", false
+	}
+}
+
 func validateExecutionRequest(input ExecutionInput) error {
 	for _, id := range []string{
 		input.RequestID, input.ToolRunID, input.PolicyDecisionID,
@@ -207,14 +226,20 @@ func validateExecutionRequest(input ExecutionInput) error {
 			return ErrInvalidExecution
 		}
 	}
-	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" ||
+	if _, ok := kaliToolRiskClass(input); !ok ||
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
 		return ErrInvalidExecution
 	}
-	if _, err := normalizeTCPPortExpression(input.Ports); err != nil {
+	var portErr error
+	if input.ToolKey == BuiltinKaliUDPToolKey {
+		_, portErr = normalizeUDPPortExpression(input.Ports)
+	} else {
+		_, portErr = normalizeTCPPortExpression(input.Ports)
+	}
+	if portErr != nil {
 		return ErrInvalidExecution
 	}
-	if input.TimingTemplate != nil && (*input.TimingTemplate < 0 || *input.TimingTemplate > 4) {
+	if input.TimingTemplate != nil && (*input.TimingTemplate < 0 || *input.TimingTemplate > 5) {
 		return ErrInvalidExecution
 	}
 	if input.MaxRetries != nil && *input.MaxRetries < 0 {
@@ -252,12 +277,30 @@ func NormalizeTCPPortExpression(expression string) (string, error) {
 }
 
 func normalizeTCPPortExpression(expression string) (string, error) {
+	return normalizePortExpression(expression, "TCP")
+}
+
+func normalizeUDPPortExpression(expression string) (string, error) {
+	return normalizePortExpression(expression, "UDP")
+}
+
+// NormalizeUDPPortExpression validates an AI-selected UDP port expression
+// without accepting a TCP transport prefix.
+func NormalizeUDPPortExpression(expression string) (string, error) {
+	return normalizeUDPPortExpression(expression)
+}
+
+func normalizePortExpression(expression, transport string) (string, error) {
 	if expression == "all" {
 		return "-", nil
 	}
 	value := expression
-	if strings.HasPrefix(value, "T:") {
-		value = strings.TrimPrefix(value, "T:")
+	if strings.HasPrefix(value, "T:") || strings.HasPrefix(value, "U:") {
+		prefix := value[:2]
+		if (prefix == "T:" && transport != "TCP") || (prefix == "U:" && transport != "UDP") {
+			return "", ErrInvalidExecution
+		}
+		value = value[2:]
 	}
 	if value == "" || strings.TrimSpace(value) != value || strings.ContainsAny(value, " \t\r\n") {
 		return "", ErrInvalidExecution
@@ -283,19 +326,24 @@ func normalizeTCPPortExpression(expression string) (string, error) {
 }
 
 func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
-	if input.ToolKey != "builtin.kali.nmap_tcp_fingerprint" {
+	if _, ok := kaliToolRiskClass(input); !ok {
 		return nil, "", ErrInvalidExecution
 	}
 	ip := net.ParseIP(input.ResolvedIP)
 	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsMulticast() {
 		return nil, "", ErrInvalidExecution
 	}
-	ports, err := normalizeTCPPortExpression(input.Ports)
+	transport := "TCP"
+	transportFlag := "-sT"
+	if input.ToolKey == BuiltinKaliUDPToolKey {
+		transport, transportFlag = "UDP", "-sU"
+	}
+	ports, err := normalizePortExpression(input.Ports, transport)
 	if err != nil {
 		return nil, "", err
 	}
 	normalized := ip.To4().String()
-	command := []string{"nmap", "-n", "-Pn", "-sT", "-p", ports}
+	command := []string{"nmap", "-n", "-Pn", transportFlag, "-p", ports}
 	if input.ServiceDetection {
 		command = append(command, "-sV")
 	}

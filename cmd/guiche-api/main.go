@@ -35,6 +35,7 @@ import (
 	"github.com/shihao101/guiche/internal/skillruntime"
 	"github.com/shihao101/guiche/internal/tooldeployment"
 	"github.com/shihao101/guiche/internal/toolgateway"
+	"github.com/shihao101/guiche/internal/testidentity"
 	"github.com/shihao101/guiche/migrations"
 )
 
@@ -149,7 +150,13 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	builtinTools, err := toolgateway.NewBuiltinRegistry(evidenceService, pool)
+	testIdentityRepository, err := testidentity.NewPostgresRepository(pool)
+	if err != nil { return fmt.Errorf("initialize test identity repository: %w", err) }
+	testIdentityService, err := testidentity.NewService(testIdentityRepository, cfg.ModelEncryptionKey)
+	if err != nil { return fmt.Errorf("initialize test identity credential vault: %w", err) }
+	builtinTools, err := toolgateway.NewBuiltinRegistryWithOptions(evidenceService, pool, toolgateway.BuiltinRegistryOptions{
+		HTTPIdentityResolver: testIdentityService,
+	})
 	if err != nil { return fmt.Errorf("initialize API capability catalog: %w", err) }
 	toolPolicy := policy.NewEngine("policy-v1", nil)
 	toolService, err := toolgateway.NewService(pool, evidenceService, toolPolicy, builtinTools)
@@ -226,7 +233,7 @@ func run(logger *slog.Logger) error {
 	api := httpapi.NewWithDependencies(cfg, httpapi.BuildInfo{
 		Version: buildVersion,
 		BuildID: buildIdentifier,
-	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, Memory: memoryService, ToolDeployments: toolDeploymentService},
+	}, logger, httpapi.Dependencies{Authentication: authService, Projects: projectService, ModelGateway: modelService, Runtime: runtimeRepository, Evidence: evidenceService, AgentConsole: agentConsoleService, Activity: activityService, Assessment: assessmentService, Assets: assetService, Reporting: reportService, ToolGateway: toolService, SkillAdmin: skillAdmin, Memory: memoryService, ToolDeployments: toolDeploymentService, TestIdentities: testIdentityService},
 		httpapi.ReadinessCheck{
 			Name: "postgres",
 			Check: func(ctx context.Context) error {

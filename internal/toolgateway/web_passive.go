@@ -66,9 +66,7 @@ func (h *WebPassiveMetadataHandler) Execute(ctx context.Context, request Request
 	safeClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, 9*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, errors.New("could not build passive HTTP request")
 	}

@@ -50,6 +50,7 @@ function eventLabel(value: string): string {
     PLAN_REVISION_CREATED: "AI 已生成或更新执行计划",
     REPLAN_QUEUED: "AI 根据执行结果安排动态重规划",
     MANUAL_CONSOLE_RUN_CREATED: "人工指令进入规划",
+    RUNTIME_RUN_STATUS_CHANGED: "Runtime 生命周期状态更新",
     TURN_START_FAILED: "指令启动失败",
     AGENT_DISPATCH_QUEUED: "Agent 已分派",
     AGENT_RUN_STARTED: "Agent 开始执行",
@@ -80,6 +81,8 @@ function eventDetail(item: ConsoleTurnEvent): string | null {
   const stringValue = (key: string) => typeof payload[key] === "string" ? String(payload[key]) : "";
   const countValue = (key: string) => typeof payload[key] === "number" ? String(payload[key]) : "0";
   switch (item.event_type) {
+    case "RUNTIME_RUN_STATUS_CHANGED":
+      return `${stringValue("from")} → ${stringValue("to")} · Turn ${stringValue("turn_status") || "状态已同步"}`;
     case "PLAN_REVISION_CREATED":
       return `修订 #${countValue("revision_number")} · ${countValue("task_count")} 个任务`;
     case "REPLAN_QUEUED":

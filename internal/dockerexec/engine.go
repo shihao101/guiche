@@ -210,7 +210,7 @@ func (e *HTTPDockerEngine) CreateContainer(ctx context.Context,input ContainerCr
 		"AttachStdout":true,"AttachStderr":true,"Tty":false,"OpenStdin":false,
 		"HostConfig":map[string]any{
 			"AutoRemove":false,"ReadonlyRootfs":true,"NetworkMode":input.Network,
-			"CapDrop":[]string{"ALL"},"SecurityOpt":[]string{"no-new-privileges:true"},
+			"CapDrop":[]string{"ALL"},"CapAdd":input.Capabilities,"SecurityOpt":[]string{"no-new-privileges:true"},
 			"Memory":input.MemoryBytes,"NanoCpus":input.NanoCPUs,"PidsLimit":input.PidsLimit,
 			"Tmpfs":map[string]string{"/tmp":"rw,nosuid,nodev,noexec"},
 			"Binds":[]string{input.InputPath+":/input:ro",input.OutputPath+":/output:rw"},
