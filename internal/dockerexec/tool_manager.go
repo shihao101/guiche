@@ -97,7 +97,7 @@ func validateToolManifest(manifest ToolManifest) error {
 		!strings.HasSuffix(manifest.ImageReference, "@"+manifest.ImageDigest) ||
 		!regexp.MustCompile(`^sha256:[a-fA-F0-9]{64}$`).MatchString(manifest.ImageDigest) ||
 		len(manifest.ImageReference) > 512 || len(manifest.HealthcheckCommand) == 0 || len(manifest.HealthcheckCommand) > 16 ||
-		manifest.HealthcheckTimeout <= 0 ||
+		manifest.HealthcheckTimeout < 0 ||
 		manifest.MemoryBytes < 0 || manifest.NanoCPUs < 0 ||
 		manifest.PidsLimit < 0 || manifest.OutputLimit < 0 {
 		return ErrInvalidConfig
@@ -197,7 +197,11 @@ func (m *ToolManager) runHealthcheck(ctx context.Context, manifest ToolManifest)
 	if err := os.Mkdir(outputPath, 0700); err != nil {
 		return "", err
 	}
-	runCtx, cancel := context.WithTimeout(ctx, manifest.HealthcheckTimeout)
+	runCtx := ctx
+	cancel := func() {}
+	if manifest.HealthcheckTimeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, manifest.HealthcheckTimeout)
+	}
 	defer cancel()
 	containerID, err := m.engine.CreateContainer(runCtx, ContainerCreate{
 		Name: filepath.Base(workspace),
@@ -229,7 +233,7 @@ func (m *ToolManager) runHealthcheck(ctx context.Context, manifest ToolManifest)
 	if err != nil {
 		return "", fmt.Errorf("collect Tool health-check output: %w", err)
 	}
-	if int64(len(stdout)+len(stderr)) > manifest.OutputLimit {
+	if manifest.OutputLimit > 0 && int64(len(stdout)+len(stderr)) > manifest.OutputLimit {
 		return "", ErrOutputLimit
 	}
 	output := string(stdout)
