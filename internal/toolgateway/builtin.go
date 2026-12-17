@@ -121,6 +121,12 @@ func NewBuiltinRegistryWithOptions(store EvidenceReader, pool *pgxpool.Pool, opt
 			key     string
 			handler Handler
 		}{kaliTCPFingerprintTool, handler})
+		udpHandler, err := NewKaliUDPServiceFingerprintHandler(options.KaliExecutor)
+		if err != nil { return nil, err }
+		handlers = append(handlers, struct {
+			key string
+			handler Handler
+		}{kaliUDPServiceFingerprintTool, udpHandler})
 	}
 	for _, item := range handlers {
 		if err := registry.Register(item.key, item.handler); err != nil {
