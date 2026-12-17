@@ -239,4 +239,14 @@ func TestValidateExecutionRequiresUUIDContext(t *testing.T) {
 	}
 }
 
-
+func TestBuildCommandUsesUDPTransportOnlyForRegisteredUDPTool(t *testing.T) {
+	input := validExecutionInput()
+	input.ToolKey = BuiltinKaliUDPToolKey
+	input.Ports = "53,123,161"
+	input.ServiceDetection = true
+	command, target, err := buildCommandWithOptions(input)
+	if err != nil { t.Fatalf("buildCommandWithOptions: %v", err) }
+	want := []string{"nmap", "-n", "-Pn", "-sU", "-p", "53,123,161", "-sV", "--reason", "-oX", "-", "192.0.2.10"}
+	if !reflect.DeepEqual(command, want) { t.Fatalf("UDP command = %#v, want %#v", command, want) }
+	if target != "192.0.2.10" { t.Fatalf("target = %q", target) }
+}
