@@ -85,6 +85,7 @@ type ContainerCreate struct {
 	Name string
 	Image string
 	Command []string
+	Capabilities []string
 	Environment []string
 	Labels map[string]string
 	Network string
