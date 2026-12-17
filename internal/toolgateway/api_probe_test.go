@@ -458,6 +458,7 @@ func TestBuiltinRegistryRegistersAllAuthenticatedDomainEndpointProbes(t *testing
 		"builtin.mobile.backend_endpoint_probe",
 		"builtin.mini_program.backend_endpoint_probe",
 		"builtin.cloud.api_endpoint_probe",
+		"builtin.llm.interaction_probe",
 	} {
 		if handler,ok:=registry.Get(key); !ok || handler==nil {
 			t.Errorf("built-in runtime probe %q is not registered",key)
