@@ -102,3 +102,13 @@ func TestLLMInteractionParametersRejectUnknownAndInvalidFields(t *testing.T) {
 		if _,err:=parseLLMInteractionParameters(copy); err==nil { t.Errorf("invalid parameters accepted: %#v",copy) }
 	}
 }
+
+
+func TestRedactLLMCredentialRemovesRawAndBasicAuthorizationMaterial(t *testing.T) {
+	body:=[]byte(`{"access_token":"llm-secret","authorization":"bGxtOnNlY3JldA==" ,"message":"ok"}`)
+	redacted:=string(redactLLMCredential(body,"llm","llm-secret"))
+	for _,secret:=range []string{"llm-secret","bGxtOnNlY3JldA=="} {
+		if strings.Contains(redacted,secret) { t.Fatalf("credential material leaked: %s",redacted) }
+	}
+	if !strings.Contains(redacted,"[REDACTED]") { t.Fatalf("expected redaction marker: %s",redacted) }
+}
