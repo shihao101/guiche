@@ -108,6 +108,7 @@ func NewBuiltinRegistryWithOptions(store EvidenceReader, pool *pgxpool.Pool, opt
 		{"builtin.mini_program.static_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.llm.application_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.llm.safe_endpoint_probe", NewLLMSafeEndpointProbeHandler()},
+		{"builtin.llm.interaction_probe", NewLLMInteractionProbeHandler(options.HTTPIdentityResolver)},
 		{"builtin.evidence.analysis", HandlerFunc(staticReview.Execute)},
 		{"builtin.coverage.review", coverage},
 		{"builtin.report.draft", ReportDraftHandler{}},
