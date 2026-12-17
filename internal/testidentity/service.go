@@ -52,7 +52,7 @@ func (s *Service) Create(ctx context.Context, userID string, input CreateInput) 
 		return Identity{}, ErrInvalidInput
 	}
 	if input.Secret == "" {
-		return Identity{}, errors.New("test identity secret is required")
+		return Identity{}, ErrInvalidInput
 	}
 	if input.HTTPAuthScheme != "" {
 		switch input.HTTPAuthScheme {
