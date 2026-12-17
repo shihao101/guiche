@@ -92,6 +92,9 @@ func buildAgentGuidance(item CapabilityCatalogItem) string {
 	if item.ExecutionMode != "" && item.ExecutionMode != "UNSPECIFIED" {
 		parts = append(parts, "Execution mode: "+item.ExecutionMode+".")
 	}
+	if item.CapabilityKey == "llm.interaction_probe" {
+		parts = append(parts, "Runtime guidance: use only synthetic test prompts and data deliberately created for this assessment. Do not place real user secrets, unrelated conversation history or production personal data in the prompt. Inspect the actual model response as evidence and decide whether further targeted tests are justified; the Tool never makes the vulnerability verdict.")
+	}
 	if item.ExecutionMode == "STATIC_EVIDENCE_REVIEW" {
 		parts = append(parts, "This capability reviews evidence already attached to this project. It does not contact a live target, cloud control plane, mobile device, mini-program runtime or LLM endpoint; do not report runtime testing as performed.")
 	}
