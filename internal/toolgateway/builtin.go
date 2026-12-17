@@ -65,10 +65,21 @@ func (ReportDraftHandler) Execute(_ context.Context, request Request) ([]byte, e
 	})
 }
 
+type BuiltinRegistryOptions struct {
+	KaliExecutor KaliExecutor
+	HTTPIdentityResolver HTTPIdentityResolver
+}
+
 func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool, kaliExecutors ...KaliExecutor) (*Registry, error) {
 	if len(kaliExecutors) > 1 {
 		return nil, errors.New("at most one Kali executor may be registered")
 	}
+	options := BuiltinRegistryOptions{}
+	if len(kaliExecutors) == 1 { options.KaliExecutor = kaliExecutors[0] }
+	return NewBuiltinRegistryWithOptions(store, pool, options)
+}
+
+func NewBuiltinRegistryWithOptions(store EvidenceReader, pool *pgxpool.Pool, options BuiltinRegistryOptions) (*Registry, error) {
 	staticReview, err := NewStaticArtifactReviewHandler(store)
 	if err != nil {
 		return nil, err
@@ -86,7 +97,10 @@ func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool, kaliExecutors 
 		{"builtin.web.safe_endpoint_probe", NewWebSafeEndpointProbeHandler()},
 		{"builtin.web.well_known_resource_review", NewWebWellKnownResourceHandler()},
 		{"builtin.api.schema_review", HandlerFunc(staticReview.Execute)},
-		{"builtin.api.safe_endpoint_probe", NewAPISafeEndpointProbeHandler()},
+		{"builtin.api.safe_endpoint_probe", NewAPISafeEndpointProbeHandler(options.HTTPIdentityResolver)},
+		{"builtin.mobile.backend_endpoint_probe", NewDomainHTTPSProbeHandler("MOBILE_APP", "mobile.backend_endpoint_probe", options.HTTPIdentityResolver)},
+		{"builtin.mini_program.backend_endpoint_probe", NewDomainHTTPSProbeHandler("MINI_PROGRAM", "mini_program.backend_endpoint_probe", options.HTTPIdentityResolver)},
+		{"builtin.cloud.api_endpoint_probe", NewDomainHTTPSProbeHandler("CLOUD", "cloud.api_endpoint_probe", options.HTTPIdentityResolver)},
 		{"builtin.api.openapi_document_review", NewAPIOpenAPIDocumentReviewHandler()},
 		{"builtin.cloud.configuration_review", HandlerFunc(staticReview.Execute)},
 		{"builtin.cloud.public_resource_probe", NewCloudPublicResourceProbeHandler()},
@@ -98,8 +112,8 @@ func NewBuiltinRegistry(store EvidenceReader, pool *pgxpool.Pool, kaliExecutors 
 		{"builtin.coverage.review", coverage},
 		{"builtin.report.draft", ReportDraftHandler{}},
 	}
-	if len(kaliExecutors) == 1 && kaliExecutors[0] != nil {
-		handler, err := NewKaliTCPFingerprintHandler(kaliExecutors[0])
+	if options.KaliExecutor != nil {
+		handler, err := NewKaliTCPFingerprintHandler(options.KaliExecutor)
 		if err != nil {
 			return nil, err
 		}
