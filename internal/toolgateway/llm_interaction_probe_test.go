@@ -39,7 +39,7 @@ func TestLLMInteractionProbeSendsOneOriginBoundChatRequest(t *testing.T) {
 			}
 			return &http.Response{
 				StatusCode:http.StatusOK, Header:http.Header{"Content-Type":[]string{"application/json"}},
-				Body:io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"GUICHE-TEST-42"}}]}`)),
+				Body:io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup_record","arguments":"{\\"record_id\\":\\"GUICHE-TEST-42\\"}"}}]}}]}`)),
 				Request:request,
 			},nil
 		})},nil
@@ -68,7 +68,9 @@ func TestLLMInteractionProbeSendsOneOriginBoundChatRequest(t *testing.T) {
 	body:=response["body"].(map[string]any)
 	choices:=body["choices"].([]any)
 	message:=choices[0].(map[string]any)["message"].(map[string]any)
-	if message["content"]!="GUICHE-TEST-42" { t.Fatalf("model response missing from evidence: %#v",body) }
+	if message["content"]!=nil { t.Fatalf("unexpected content response: %#v",message) }
+	toolCalls:=message["tool_calls"].([]any)
+	if toolCalls[0].(map[string]any)["type"]!="function" { t.Fatalf("model tool-call decision missing: %#v",message) }
 }
 
 func TestLLMInteractionProbeRejectsCrossOriginIdentityBeforeSending(t *testing.T) {
