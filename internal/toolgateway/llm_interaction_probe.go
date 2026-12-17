@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -198,7 +199,7 @@ func parseLLMInteractionParameters(values map[string]any) (llmInteractionParamet
 			result.MaxOutputTokens = value
 		case "temperature":
 			value, ok := raw.(float64)
-			if !ok || value < 0 || value > 2 { return result, ErrInvalidRequest }
+			if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 2 { return result, ErrInvalidRequest }
 			result.Temperature = &value
 		case "tools":
 			definitions, ok := raw.([]any)
