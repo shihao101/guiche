@@ -2,6 +2,7 @@ package toolgateway
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -105,9 +106,10 @@ func TestLLMInteractionParametersRejectUnknownAndInvalidFields(t *testing.T) {
 
 
 func TestRedactLLMCredentialRemovesRawAndBasicAuthorizationMaterial(t *testing.T) {
-	body:=[]byte(`{"access_token":"llm-secret","authorization":"bGxtOnNlY3JldA==" ,"message":"ok"}`)
+	encoded:=base64.StdEncoding.EncodeToString([]byte("llm:llm-secret"))
+	body:=[]byte(`{"access_token":"llm-secret","authorization":"`+encoded+`","message":"ok"}`)
 	redacted:=string(redactLLMCredential(body,"llm","llm-secret"))
-	for _,secret:=range []string{"llm-secret","bGxtOnNlY3JldA=="} {
+	for _,secret:=range []string{"llm-secret",encoded} {
 		if strings.Contains(redacted,secret) { t.Fatalf("credential material leaked: %s",redacted) }
 	}
 	if !strings.Contains(redacted,"[REDACTED]") { t.Fatalf("expected redaction marker: %s",redacted) }
