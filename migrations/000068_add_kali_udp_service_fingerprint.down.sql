@@ -6,6 +6,11 @@ WHERE mapping.capability_id = capability.id
 DELETE FROM capabilities
 WHERE capability_key = 'web.udp_service_fingerprint';
 
+DELETE FROM tool_versions
+WHERE tool_id = (
+    SELECT id FROM tools WHERE tool_key = 'builtin.kali.nmap_udp_service_fingerprint'
+);
+
 DELETE FROM tools
 WHERE tool_key = 'builtin.kali.nmap_udp_service_fingerprint';
 
