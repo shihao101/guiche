@@ -46,6 +46,7 @@ type HTTPAuthCredential struct {
 	Scheme string
 	Username string
 	Secret string
+	Ciphertext []byte
 	TargetOrigin string
 }
 
@@ -56,7 +57,7 @@ type Service struct {
 
 type repository interface {
 	List(context.Context, string, string) ([]Identity, error)
-	Create(context.Context, string, CreateInput, string, []byte) (Identity, error)
+	Create(context.Context, string, string, CreateInput, string, []byte) (Identity, error)
 	Disable(context.Context, string, string, string) error
 	ResolveHTTPAuth(context.Context, string, string, string) (HTTPAuthCredential, error)
 }
