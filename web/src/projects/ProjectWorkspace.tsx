@@ -8,6 +8,7 @@ import { ProjectActivityTimeline } from "./ProjectActivityTimeline";
 import { AssetInventory } from "./AssetInventory";
 import { ReportManager } from "./ReportManager";
 import { RuntimeRunManager } from "./RuntimeRunManager";
+import { TestIdentityManager } from "./TestIdentityManager";
 
 const domains = [
   ["WEB", "Web"], ["API", "API"], ["CLOUD", "云"],
@@ -321,6 +322,9 @@ export function ProjectWorkspace({ view = "all" }: { view?: ProjectWorkspaceView
               engagements={engagements}
               onEngagementReady={(ready) => setEngagements((items) => items.map((item) => item.id === ready.id ? ready : item))}
             />
+          )}
+          {(visible("all") || visible("authorization")) && (
+            <TestIdentityManager projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />
           )}
           {visible("assets") && <AssetInventory projectID={selectedProject.id} engagementID={selectedEngagementID || undefined} />}
           {visible("all") || visible("engagements") ? (
