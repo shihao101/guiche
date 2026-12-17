@@ -49,12 +49,12 @@ Worker 的同一环境文件中设置 `GQ_EXECUTOR_SOCKET=/run/guiche/guiche-exe
 
 ## V1.0 当前执行能力边界
 
-当前接入的主动工具是固定的单主机 TCP 服务指纹：
+当前接入的 Kali 主动工具包含固定配置的 TCP 和 UDP 单主机服务指纹。两者仍是受控 Tool Profile，而不是任意 Shell 执行器：
 
 - 一个任务调用最多允许一个已授权的 DOMAIN、SUBDOMAIN 或 IPv4 目标。
-- 固定 TCP Top 100 端口，Nmap Service Detection，单次重试，25 秒 host timeout。
-- 不允许 Agent 传递命令、可执行文件名、Nmap 参数、脚本、端口范围或第二个目标。
-- 暂不支持 IPv6、CIDR/IP 段、UDP、漏洞利用脚本、口令攻击、DoS 或状态变更。
+- TCP/UDP 由 AI 选择传输类型和端口表达式，使用固定 Nmap argv Profile；UDP 容器仅额外获得 NET_RAW，TCP 不增加 Linux capability。
+- 不允许 Agent 传递任意 shell、可执行文件名、Nmap 脚本或第二个目标；命令由注册的 Tool + Capability Profile 构造。
+- 暂不支持通用 Kali CLI Profile、动态 apt 安装、IPv6、CIDR/IP 段、漏洞利用脚本、口令攻击、DoS 或状态变更；这些能力不得被误报为已接通。
 - 工具输出只作为不可变 Evidence 保存；不直接认定漏洞。Finding 仍须经 LLM 结合证据进行独立判断。
 - Tool Gateway 仍先验证当前用户、活动项目、有效授权、任务目标、排除范围和执行预算。Unix Socket 并不替代 Policy Engine。
 
