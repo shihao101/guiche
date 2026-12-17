@@ -15,6 +15,16 @@ WHERE capability_key IN (
     'cloud.api_endpoint_probe'
   );
 
+DELETE FROM tool_versions
+WHERE tool_id IN (
+    SELECT id FROM tools
+    WHERE tool_key IN (
+        'builtin.mobile.backend_endpoint_probe',
+        'builtin.mini_program.backend_endpoint_probe',
+        'builtin.cloud.api_endpoint_probe'
+    )
+);
+
 DELETE FROM tools
 WHERE tool_key IN (
     'builtin.mobile.backend_endpoint_probe',
