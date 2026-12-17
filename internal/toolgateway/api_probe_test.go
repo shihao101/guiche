@@ -465,3 +465,28 @@ func TestBuiltinRegistryRegistersAllAuthenticatedDomainEndpointProbes(t *testing
 		}
 	}
 }
+
+
+func TestBuiltinRegistryInjectsTestIdentityResolverIntoLLMInteractionHandler(t *testing.T) {
+	resolver:=&staticHTTPIdentityResolver{scheme:"BEARER",secret:"runtime-secret",origin:"https://llm.example.test"}
+	registry,err:=NewBuiltinRegistryWithOptions(apiProbeEvidenceReader{},&pgxpool.Pool{},BuiltinRegistryOptions{HTTPIdentityResolver:resolver})
+	if err!=nil { t.Fatalf("NewBuiltinRegistryWithOptions: %v",err) }
+	raw,ok:=registry.Get("builtin.llm.interaction_probe")
+	if !ok { t.Fatal("LLM interaction handler missing from registry") }
+	handler,ok:=raw.(*LLMInteractionProbeHandler)
+	if !ok { t.Fatalf("unexpected handler type %T",raw) }
+	handler.clientFactory=func(string)(*http.Client,error) {
+		return &http.Client{Transport:apiProbeRoundTripper(func(request *http.Request)(*http.Response,error){
+			if request.Header.Get("Authorization")!="Bearer runtime-secret" { t.Fatal("registry did not inject credential resolver") }
+			return &http.Response{StatusCode:http.StatusOK,Header:make(http.Header),Body:io.NopCloser(strings.NewReader(`{"choices":[]}`)),Request:request},nil
+		})},nil
+	}
+	_,err=handler.Execute(context.Background(),Request{
+		ProjectID:"project-1",EngagementID:"engagement-1",Domain:"LLM",
+		CapabilityKey:llmInteractionProbeCapability,
+		TargetRefs:[]string{"LLM_ENDPOINT:https://llm.example.test/v1/chat/completions"},
+		Parameters:map[string]any{"test_identity_id":"identity-1","model":"model","system_prompt":"test","user_prompt":"test"},
+	})
+	if err!=nil { t.Fatalf("LLM registry execution: %v",err) }
+	if resolver.calls!=1 || resolver.identityID!="identity-1" { t.Fatalf("resolver not used by registered handler: %#v",resolver) }
+}
