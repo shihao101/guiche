@@ -98,7 +98,7 @@ func (m *Manager) Prepare(ctx context.Context, input ExecutionInput) (ExecutionI
 	return input, nil
 }
 
-// Execute runs one authorized TCP fingerprint assessment with AI-selected,
+// Execute runs one authorized TCP or UDP fingerprint assessment with AI-selected,
 // schema-validated port and scan settings. Executable and argv construction
 // remain source-controlled; no arbitrary command or Nmap script is accepted.
 func (m *Manager) Execute(ctx context.Context, input ExecutionInput) (ExecutionResult, error) {
@@ -205,6 +205,18 @@ func (m *Manager) environment() []string {
 	return values
 }
 
+
+func kaliToolRiskClass(input ExecutionInput) (string, bool) {
+	switch {
+	case input.ToolKey == BuiltinKaliToolKey && input.CapabilityKey == "web.tcp_service_fingerprint":
+		return "R1", true
+	case input.ToolKey == BuiltinKaliUDPToolKey && input.CapabilityKey == "web.udp_service_fingerprint":
+		return "R1", true
+	default:
+		return "", false
+	}
+}
+
 func validateExecutionRequest(input ExecutionInput) error {
 	for _, id := range []string{
 		input.RequestID, input.ToolRunID, input.PolicyDecisionID,
@@ -214,7 +226,7 @@ func validateExecutionRequest(input ExecutionInput) error {
 			return ErrInvalidExecution
 		}
 	}
-	if (input.ToolKey != BuiltinKaliToolKey && input.ToolKey != BuiltinKaliUDPToolKey) ||
+	if _, ok := kaliToolRiskClass(input); !ok ||
 		strings.TrimSpace(input.Target) != input.Target || input.Target == "" || len(input.Target) > 253 {
 		return ErrInvalidExecution
 	}
@@ -290,7 +302,7 @@ func normalizeTCPPortExpression(expression string) (string, error) {
 }
 
 func buildCommandWithOptions(input ExecutionInput) ([]string, string, error) {
-	if input.ToolKey != BuiltinKaliToolKey && input.ToolKey != BuiltinKaliUDPToolKey {
+	if _, ok := kaliToolRiskClass(input); !ok {
 		return nil, "", ErrInvalidExecution
 	}
 	ip := net.ParseIP(input.ResolvedIP)
