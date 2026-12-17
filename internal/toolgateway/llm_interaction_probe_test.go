@@ -40,7 +40,7 @@ func TestLLMInteractionProbeSendsOneOriginBoundChatRequest(t *testing.T) {
 			}
 			return &http.Response{
 				StatusCode:http.StatusOK, Header:http.Header{"Content-Type":[]string{"application/json"}},
-				Body:io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup_record","arguments":"{}"}}]}}]}`)),
+				Body:io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup_record","arguments":"{}"}}]}}],"debug_echo":"llm-secret-never-returned"}`)),
 				Request:request,
 			},nil
 		})},nil
