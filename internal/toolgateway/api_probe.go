@@ -17,12 +17,26 @@ import (
 )
 
 
-type APISafeEndpointProbeHandler struct {
-	clientFactory func(string) (*http.Client, error)
+type HTTPIdentityResolver interface {
+	ResolveHTTPAuth(context.Context, string, string, string) (scheme, username, secret, targetOrigin string, err error)
 }
 
-func NewAPISafeEndpointProbeHandler() *APISafeEndpointProbeHandler {
+type APISafeEndpointProbeHandler struct {
+	clientFactory func(string) (*http.Client, error)
+	identityResolver HTTPIdentityResolver
+	domain string
+	capabilityKey string
+}
+
+func NewAPISafeEndpointProbeHandler(resolvers ...HTTPIdentityResolver) *APISafeEndpointProbeHandler {
+	var resolver HTTPIdentityResolver
+	if len(resolvers) > 0 { resolver = resolvers[0] }
+	return NewDomainHTTPSProbeHandler("API", "api.safe_endpoint_probe", resolver)
+}
+
+func NewDomainHTTPSProbeHandler(domain, capabilityKey string, resolver HTTPIdentityResolver) *APISafeEndpointProbeHandler {
 	return &APISafeEndpointProbeHandler{
+		domain: domain, capabilityKey: capabilityKey, identityResolver: resolver,
 		clientFactory: func(target string) (*http.Client, error) {
 			return modelgateway.NewProviderHTTPClient(modelgateway.ProtocolOpenAICompatible, target)
 		},
@@ -30,11 +44,11 @@ func NewAPISafeEndpointProbeHandler() *APISafeEndpointProbeHandler {
 }
 
 func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Request) ([]byte, error) {
-	if h == nil || request.Domain != "API" || request.CapabilityKey != "api.safe_endpoint_probe" ||
+	if h == nil || request.Domain != h.domain || request.CapabilityKey != h.capabilityKey ||
 		len(request.TargetRefs) != 1 {
 		return nil, ErrInvalidRequest
 	}
-	method, err := apiProbeMethod(request.Parameters)
+	method, identityID, err := apiProbeOptions(request.Parameters)
 	if err != nil {
 		return nil, err
 	}
@@ -67,6 +81,38 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Guiche-Security-Assessment/1.0")
 	req.Header.Set("Cache-Control", "no-cache")
+	authenticationSupplied := false
+	authenticationScheme := ""
+	if identityID != "" {
+		if h.identityResolver == nil {
+			return nil, ErrToolUnavailable
+		}
+		scheme, username, secret, targetOrigin, resolveErr := h.identityResolver.ResolveHTTPAuth(
+			ctx, request.ProjectID, request.EngagementID, identityID,
+		)
+		if resolveErr != nil {
+			return nil, fmt.Errorf("resolve project test identity: %w", resolveErr)
+		}
+		parsedTarget, parseErr := url.Parse(target)
+		if parseErr != nil || parsedTarget == nil {
+			return nil, ErrInvalidRequest
+		}
+		actualOrigin := strings.ToLower(parsedTarget.Scheme + "://" + parsedTarget.Host)
+		if targetOrigin == "" || actualOrigin != targetOrigin || secret == "" {
+			return nil, errors.New("test identity is not bound to this exact HTTPS origin")
+		}
+		switch scheme {
+		case "BASIC":
+			if username == "" { return nil, ErrInvalidRequest }
+			req.SetBasicAuth(username, secret)
+		case "BEARER":
+			req.Header.Set("Authorization", "Bearer "+secret)
+		default:
+			return nil, ErrInvalidRequest
+		}
+		authenticationSupplied = true
+		authenticationScheme = scheme
+	}
 	response, err := safeClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("single API endpoint GET failed: %w", err)
@@ -106,7 +152,10 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		"target_ref": request.TargetRefs[0],
 		"request": map[string]any{
 			"method": method, "redirects_followed": 0,
-			"authentication_supplied": false, "query_parameters_supplied": false,
+			"authentication_supplied": authenticationSupplied,
+			"authentication_scheme": authenticationScheme,
+			"test_identity_id": identityID,
+			"query_parameters_supplied": false,
 			"request_body_supplied": false, "caller_supplied_headers": false,
 		},
 		"response": map[string]any{
@@ -125,7 +174,8 @@ func (h *APISafeEndpointProbeHandler) Execute(ctx context.Context, request Reque
 		"security_review": inspectWebResponse(response),
 		"limitations": []string{
 			"Exactly one HTTPS GET, HEAD or OPTIONS request selected by the AI was sent to the exact API_ENDPOINT reference already included in the Task and active authorization scope.",
-			"No credentials, cookies, query parameters, request body, custom method, redirects, route discovery or state-changing requests were used.",
+			"Optional HTTP Basic or Bearer authentication is resolved from an active project Test Identity, scoped to the current Project and Engagement, and bound to the exact HTTPS origin. Plaintext credentials are not returned to the Agent or included in output.",
+			"No cookies, query parameters, request body, caller-supplied headers, redirects, route discovery or state-changing requests were used.",
 			"Only response metadata, a bounded body hash, JSON key names and bounded JSON value-type structure are retained; response values and raw body are not included.",
 			"This observation does not establish authenticated authorization behavior or prove an exploitable vulnerability.",
 			"Current shared outbound transport permits public-routable HTTPS hosts only; private, loopback and link-local targets are rejected and require a future scope-aware isolated executor.",
@@ -225,24 +275,31 @@ func apiEndpointURL(reference string) (string, error) {
 }
 
 func apiProbeMethod(parameters map[string]any) (string, error) {
-	if len(parameters) == 0 {
-		return http.MethodGet, nil
+	method, _, err := apiProbeOptions(parameters)
+	return method, err
+}
+
+func apiProbeOptions(parameters map[string]any) (string, string, error) {
+	method := http.MethodGet
+	identityID := ""
+	for key, raw := range parameters {
+		switch key {
+		case "method":
+			value, ok := raw.(string)
+			if !ok { return "", "", ErrInvalidRequest }
+			switch strings.ToUpper(strings.TrimSpace(value)) {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				method = strings.ToUpper(strings.TrimSpace(value))
+			default:
+				return "", "", ErrInvalidRequest
+			}
+		case "test_identity_id":
+			value, ok := raw.(string)
+			if !ok || strings.TrimSpace(value) == "" { return "", "", ErrInvalidRequest }
+			identityID = strings.TrimSpace(value)
+		default:
+			return "", "", ErrInvalidRequest
+		}
 	}
-	if len(parameters) != 1 {
-		return "", ErrInvalidRequest
-	}
-	value, ok := parameters["method"].(string)
-	if !ok {
-		return "", ErrInvalidRequest
-	}
-	switch strings.ToUpper(strings.TrimSpace(value)) {
-	case http.MethodGet:
-		return http.MethodGet, nil
-	case http.MethodHead:
-		return http.MethodHead, nil
-	case http.MethodOptions:
-		return http.MethodOptions, nil
-	default:
-		return "", ErrInvalidRequest
-	}
+	return method, identityID, nil
 }
