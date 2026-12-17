@@ -40,6 +40,7 @@ type ExecutionInput struct {
 	TaskID            string
 	AgentRunID        string
 	ToolKey           string
+	CapabilityKey     string
 	Ports              string
 	ServiceDetection   bool
 	TimingTemplate     *int
