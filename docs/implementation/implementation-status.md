@@ -763,3 +763,12 @@
 - The privileged Docker-boundary authorizer now binds the persisted Tool Run to the exact Tool Key, Capability Key, effect/risk class, Task and Agent capability snapshots, lease generation, active Engagement authorization and exact authorized host/IP scope.
 - TCP and UDP port expressions are transport-aware (T: is accepted only for TCP, U: only for UDP); arbitrary command strings remain rejected. Tests cover mismatched Tool/Capability pairs, UDP command construction and transport metadata.
 - The repository now contains migration sequence entries through 000069. No local build or test was run. GitHub Actions have not yet validated the current HEAD.
+
+
+## 2026-12-17 Authenticated LLM runtime interaction
+
+- Added `llm.interaction_probe`, a live OpenAI-compatible chat-completions interaction selected by the AI for one exact HTTPS `LLM_ENDPOINT` already present in the active Task scope.
+- The handler resolves only a current Project + Engagement Test Identity, requires exact HTTPS Origin equality, disables redirects, sends only the explicitly authored system/user test prompts and optional model parameters, and never exposes the credential in output.
+- Captures the bounded provider response as evidence for subsequent LLM analysis; it does not decide prompt injection, data leakage, tool abuse or vulnerability status. The model's response is not promoted to a finding by the tool.
+- Registered the capability and mapping, exposed it to the LLM Security Specialist, and added static tests for request semantics, identity scope, origin mismatch, credential non-disclosure and parameter rejection. No local build or tests were run.
+- Migration sequence now extends through 000070.
