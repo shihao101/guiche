@@ -356,3 +356,111 @@ func TestBuiltinRegistryRegistersWebSafeEndpointProbe(t *testing.T) {
 		t.Fatal("Web safe endpoint probe handler is missing from the production builtin registry")
 	}
 }
+
+type staticHTTPIdentityResolver struct {
+	scheme string
+	username string
+	secret string
+	origin string
+	projectID string
+	engagementID string
+	identityID string
+	calls int
+}
+
+func (r *staticHTTPIdentityResolver) ResolveHTTPAuth(_ context.Context, projectID, engagementID, identityID string) (string,string,string,string,error) {
+	r.calls++
+	r.projectID,r.engagementID,r.identityID=projectID,engagementID,identityID
+	return r.scheme,r.username,r.secret,r.origin,nil
+}
+
+func TestDomainHTTPSProbeUsesOnlyOriginBoundProjectIdentity(t *testing.T) {
+	resolver:=&staticHTTPIdentityResolver{
+		scheme:"BEARER",secret:"runtime-secret-never-persisted-in-output",
+		origin:"https://api.example.test",
+	}
+	requests:=0
+	handler:=NewDomainHTTPSProbeHandler("MOBILE_APP","mobile.backend_endpoint_probe",resolver)
+	handler.clientFactory=func(string)(*http.Client,error) {
+		return &http.Client{Transport:apiProbeRoundTripper(func(request *http.Request)(*http.Response,error) {
+			requests++
+			if got:=request.Header.Get("Authorization"); got!="Bearer runtime-secret-never-persisted-in-output" {
+				t.Fatalf("wrong credential header %q",got)
+			}
+			if request.Method!=http.MethodGet || request.URL.RawQuery!="" || request.Body!=nil {
+				t.Fatalf("unexpected authenticated request: method=%s url=%s",request.Method,request.URL)
+			}
+			return &http.Response{
+				StatusCode:http.StatusOK,Header:make(http.Header),
+				Body:io.NopCloser(strings.NewReader(`{"status":"ok"}`)),Request:request,
+			},nil
+		})},nil
+	}
+	output,err:=handler.Execute(context.Background(),Request{
+		ProjectID:"project-1",EngagementID:"engagement-1",Domain:"MOBILE_APP",
+		CapabilityKey:"mobile.backend_endpoint_probe",
+		TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/v1/profile"},
+		Parameters:map[string]any{"test_identity_id":"identity-1"},
+	})
+	if err!=nil { t.Fatalf("Execute: %v",err) }
+	if requests!=1 || resolver.calls!=1 { t.Fatalf("requests=%d resolver calls=%d",requests,resolver.calls) }
+	if resolver.projectID!="project-1" || resolver.engagementID!="engagement-1" || resolver.identityID!="identity-1" {
+		t.Fatalf("identity resolution escaped the current execution context: %#v",resolver)
+	}
+	for _,secret:=range []string{"runtime-secret-never-persisted-in-output","Bearer runtime-secret"} {
+		if strings.Contains(string(output),secret) { t.Fatalf("credential leaked into Tool output: %q",secret) }
+	}
+	if !strings.Contains(string(output),"identity-1") || !strings.Contains(string(output),"authentication_supplied") {
+		t.Fatalf("Tool output omitted safe identity provenance: %s",output)
+	}
+}
+
+func TestDomainHTTPSProbeRejectsIdentityBoundToDifferentOriginBeforeRequest(t *testing.T) {
+	resolver:=&staticHTTPIdentityResolver{
+		scheme:"BASIC",username:"tester",secret:"password",
+		origin:"https://other.example.test",
+	}
+	requests:=0
+	handler:=NewDomainHTTPSProbeHandler("MINI_PROGRAM","mini_program.backend_endpoint_probe",resolver)
+	handler.clientFactory=func(string)(*http.Client,error) {
+		return &http.Client{Transport:apiProbeRoundTripper(func(request *http.Request)(*http.Response,error) {
+			requests++
+			return nil,errors.New("must not send credentials to another origin")
+		})},nil
+	}
+	_,err:=handler.Execute(context.Background(),Request{
+		ProjectID:"project-1",EngagementID:"engagement-1",Domain:"MINI_PROGRAM",
+		CapabilityKey:"mini_program.backend_endpoint_probe",
+		TargetRefs:[]string{"API_ENDPOINT:https://api.example.test/v1/profile"},
+		Parameters:map[string]any{"test_identity_id":"identity-2"},
+	})
+	if err==nil { t.Fatal("cross-origin Test Identity was accepted") }
+	if requests!=0 { t.Fatalf("credential was sent %d times to a different origin",requests) }
+}
+
+func TestDomainHTTPSProbeRejectsIdentityWithoutResolver(t *testing.T) {
+	handler:=NewDomainHTTPSProbeHandler("CLOUD","cloud.api_endpoint_probe",nil)
+	_,err:=handler.Execute(context.Background(),Request{
+		Domain:"CLOUD",CapabilityKey:"cloud.api_endpoint_probe",
+		TargetRefs:[]string{"API_ENDPOINT:https://cloud.example.test/v1/status"},
+		Parameters:map[string]any{"test_identity_id":"identity-3"},
+	})
+	if !errors.Is(err,ErrToolUnavailable) {
+		t.Fatalf("missing credential vault error=%v, want ErrToolUnavailable",err)
+	}
+}
+
+func TestBuiltinRegistryRegistersAllAuthenticatedDomainEndpointProbes(t *testing.T) {
+	registry,err:=NewBuiltinRegistryWithOptions(apiProbeEvidenceReader{},&pgxpool.Pool{},BuiltinRegistryOptions{})
+	if err!=nil { t.Fatalf("NewBuiltinRegistryWithOptions: %v",err) }
+	for _,key:=range []string{
+		"builtin.api.safe_endpoint_probe",
+		"builtin.mobile.backend_endpoint_probe",
+		"builtin.mini_program.backend_endpoint_probe",
+		"builtin.cloud.api_endpoint_probe",
+	} {
+		if handler,ok:=registry.Get(key); !ok || handler==nil {
+			t.Errorf("built-in runtime probe %q is not registered",key)
+		}
+	}
+}
