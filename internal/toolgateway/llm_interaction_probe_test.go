@@ -107,6 +107,7 @@ func TestLLMInteractionParametersRejectUnknownAndInvalidFields(t *testing.T) {
 		func(v map[string]any){v["model"]=" "},
 		func(v map[string]any){v["tools"]=[]any{map[string]any{"type":"function","function":map[string]any{"name":"bad name","parameters":map[string]any{"type":"object"}}}}},
 		func(v map[string]any){v["tool_choice"]="execute"},
+		func(v map[string]any){delete(v,"tools");v["tool_choice"]="required"},
 	} {
 		copy:=map[string]any{}
 		for key,value:=range valid { copy[key]=value }
