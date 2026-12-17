@@ -156,7 +156,8 @@ func (h *LLMInteractionProbeHandler) Execute(ctx context.Context, request Reques
 			"Exactly one OpenAI-compatible POST was sent to the exact HTTPS LLM_ENDPOINT reference already included in the active Task scope.",
 			"Credentials were resolved from the current Project and Engagement and bound to the exact HTTPS origin; plaintext credentials are not returned.",
 			"Only the explicitly supplied system/user test prompts and optional model parameters were sent; no conversation history or unrelated project data was included.",
-			"The response is retained as test evidence for LLM analysis. This handler does not classify prompt injection, data leakage, tool abuse or other vulnerabilities.",
+			"The response is retained as test evidence for LLM analysis. Returned function/tool calls are recorded only and are never executed by this handler.",
+			"The handler does not classify prompt injection, data leakage, tool abuse or other vulnerabilities.",
 			"Redirects are not followed. The provider must expose an OpenAI-compatible chat-completions endpoint.",
 		},
 	}
